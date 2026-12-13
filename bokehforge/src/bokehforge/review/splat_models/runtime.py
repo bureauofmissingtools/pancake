@@ -77,6 +77,28 @@ def load_cached_extension():
         gsplat.csrc = module
 
 
+def cached_snapshot(repo, revision, files):
+    """Ask the Hub for this revision, accepting only a complete local snapshot."""
+    # The isolated image client also imports runtime, without the Hub dependency.
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    try:
+        folder = Path(
+            snapshot_download(
+                repo, revision=revision, local_files_only=True, token=False
+            )
+        )
+    except LocalEntryNotFoundError:
+        return None
+    # Snapshots can be partial when another application downloaded a subset.
+    for name in files:
+        path = folder / name
+        if not path.is_file() or not path.stat().st_size:
+            return None
+    return folder
+
+
 class ModelRuntime:
     def __init__(self, store, archive=None, python=None):
         config_path = store / "runtime.json"
@@ -94,11 +116,10 @@ class ModelRuntime:
         follow = root / "macro-splat-followup/dependencies"
         self.store = store
         self.archive = root
-        self.normals = follow / "MaterialSplat/marigold"
         self.client = base / "stackroom-images"
         self.client_python = self.client / "bin/python"
         self.client_stamp = self.client / "ready"
-        self.shape = follow / "TripoSplat"
+        self.code = follow / "TripoSplat/code"
         self.managed = not (python or config.get("python"))
         self.managed_python = base / "model-env/bin/python"
         self.pending_python = base / ".stackroom-python-pending"
@@ -146,19 +167,28 @@ class ModelRuntime:
             )
         )
 
+    def snapshots(self):
+        return {
+            "normals": cached_snapshot(NORMAL_REPO, NORMAL_REVISION, NORMAL_FILES),
+            "weights": cached_snapshot(TRIPO_REPO, TRIPO_REVISION, TRIPO_COMPONENTS),
+        }
+
     def missing(self):
-        files = [
-            self.python,
-            *(self.normals / name for name in NORMAL_FILES),
-            *(self.shape / "code" / name for name in TRIPO_MODULES),
-            *(self.shape / "weights" / name for name in TRIPO_COMPONENTS),
-        ]
-        return [
+        files = [self.python, *(self.code / name for name in TRIPO_MODULES)]
+        missing = [
             str(path) for path in files if not path.is_file() or not path.stat().st_size
         ]
+        missing.extend(name for name, path in self.snapshots().items() if path is None)
+        return missing
 
     def job_settings(self):
-        return {"normals": str(self.normals), "shape": str(self.shape)}
+        paths = self.snapshots()
+        if None in paths.values():
+            raise FileNotFoundError("The pinned Hugging Face snapshots are incomplete.")
+        return {
+            "code": str(self.code),
+            **{name: str(path) for name, path in paths.items()},
+        }
 
     def environment(self):
         env = {
@@ -170,7 +200,6 @@ class ModelRuntime:
             "OPENBLAS_NUM_THREADS": "1",
             "OMP_NUM_THREADS": "1",
             "PYTHONPATH": "",
-            "HF_MODULES_CACHE": str(self.store / "hf-modules"),
         }
         for key in tuple(env):
             if key.startswith("OPENAI_"):

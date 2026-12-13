@@ -30,25 +30,38 @@ from runtime import (
     TRIPO_SOURCE,
     TRIPO_SOURCE_REVISION,
     ModelRuntime,
+    cached_snapshot,
     sha256,
     stage,
 )
 
 
-def install_weights(label, repo, revision, folder, files, digests):
+def install_weights(label, repo, revision, files, digests):
     from huggingface_hub import hf_hub_download, snapshot_download
 
-    stage(f"Downloading {label}")
-    options = {"revision": revision, "local_dir": folder, "token": False}
-    snapshot_download(repo, allow_patterns=list(files), **options)
+    folder = cached_snapshot(repo, revision, files)
+    if folder is None:
+        stage(f"Downloading {label}")
+        folder = Path(
+            snapshot_download(
+                repo,
+                revision=revision,
+                token=False,
+                allow_patterns=[*files, "LICENSE*"],
+            )
+        )
     stage(f"Verifying {label} weights")
     for name, expected in digests.items():
         path = folder / name
         if path.is_file() and sha256(path) == expected:
             continue
-        # Local Hub metadata can outlive a truncated download.
+        # A cached blob may have been truncated after download.
         stage(f"Repairing {label} weight file {name}")
-        hf_hub_download(repo, name, force_download=True, **options)
+        path = Path(
+            hf_hub_download(
+                repo, name, revision=revision, token=False, force_download=True
+            )
+        )
         if sha256(path) != expected:
             raise ValueError(f"Digest mismatch for {name}")
 
@@ -58,7 +71,6 @@ def prepare(runtime):
         "Marigold",
         NORMAL_REPO,
         NORMAL_REVISION,
-        runtime.normals,
         NORMAL_FILES,
         NORMAL_DIGESTS,
     )
@@ -66,13 +78,12 @@ def prepare(runtime):
         "TripoSplat",
         TRIPO_REPO,
         TRIPO_REVISION,
-        runtime.shape / "weights",
-        [*TRIPO_COMPONENTS, "LICENSE*"],
+        TRIPO_COMPONENTS,
         TRIPO_COMPONENTS,
     )
     stage("Installing TripoSplat inference code")
-    code = runtime.shape / "code"
-    code.mkdir(exist_ok=True)
+    code = runtime.code
+    code.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=code) as staging:
         for name, expected in TRIPO_MODULES.items():
             destination = code / name
@@ -89,7 +100,7 @@ def prepare(runtime):
         raise FileNotFoundError(
             f"The pinned runtime is incomplete. Missing {missing[0]}"
         )
-    print(f"Prepared the prompt-to-splat models at {runtime.archive}")
+    print("Prepared the pinned Hugging Face snapshots and TripoSplat inference code")
 
 
 # NVIDIA CUDA 12.5.1 redistributable manifest.
@@ -324,7 +335,7 @@ def bootstrap(runtime):
     if runtime.missing() or runtime.pending_models.exists():
         runtime.pending_models.parent.mkdir(parents=True, exist_ok=True)
         runtime.pending_models.touch()
-        env.pop("HF_HUB_OFFLINE", None)
+        env["HF_HUB_OFFLINE"] = os.environ.get("HF_HUB_OFFLINE", "0")
         # Hub uses tqdm for both HTTP and Xet byte callbacks. Enable these even on
         # the job pipe and terminate the stage before any terminal cursor escapes.
         env.update(

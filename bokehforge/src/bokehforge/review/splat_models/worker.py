@@ -45,14 +45,13 @@ SETTINGS = {
 }
 
 
-def load(root):
+def load(code, weights):
     for name, expected in TRIPO_MODULES.items():
-        if sha256(root / "code" / name) != expected:
+        if sha256(code / name) != expected:
             raise ValueError(f"TripoSplat code digest mismatch for {name}")
-    sys.path.insert(0, str(root / "code"))
+    sys.path.insert(0, str(code))
     from triposplat import TripoSplatPipeline
 
-    weights = root / "weights"
     return TripoSplatPipeline(
         str(weights / "diffusion_models/triposplat_fp16.safetensors"),
         str(weights / "vae/triposplat_vae_decoder_fp16.safetensors"),
@@ -106,7 +105,8 @@ def shape(folder, job):
 
     start = monotonic()
     stage("Loading TripoSplat")
-    pipe = load(Path(job["model_paths"]["shape"]))
+    paths = job["model_paths"]
+    pipe = load(Path(paths["code"]), Path(paths["weights"]))
     settings = SETTINGS.copy()
     with Image.open(folder / "studio.png") as image:
         xyz, dc, alpha, logs, rot, camera, pixels = decode(

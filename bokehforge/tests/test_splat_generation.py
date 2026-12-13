@@ -351,9 +351,28 @@ def test_photo_stages_use_the_same_subject_and_each_generated_pose(tmp_path):
 
 
 def test_cache_detects_interrupted_setup_and_missing_weights(tmp_path, monkeypatch):
-    from runtime import IMAGE_PACKAGES, ModelRuntime
+    from runtime import (
+        IMAGE_PACKAGES,
+        NORMAL_FILES,
+        NORMAL_REPO,
+        TRIPO_COMPONENTS,
+        TRIPO_REPO,
+        ModelRuntime,
+    )
 
-    runtime = ModelRuntime(tmp_path)
+    hub = tmp_path / "shared hub"
+    for repo, names in ((NORMAL_REPO, NORMAL_FILES), (TRIPO_REPO, TRIPO_COMPONENTS)):
+        for name in names:
+            path = hub / repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+
+    def lookup(repo, *, revision, local_files_only, token):
+        assert local_files_only and token is False
+        return str(hub / repo)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lookup)
+    runtime = ModelRuntime(tmp_path / "store")
     monkeypatch.delenv("BOKEHFORGE_GSPLAT_EXTENSION", raising=False)
     assert runtime.needs_setup()
     for missing in runtime.missing():
@@ -375,5 +394,9 @@ def test_cache_detects_interrupted_setup_and_missing_weights(tmp_path, monkeypat
         marker.touch()
         assert runtime.needs_setup()
         marker.unlink()
-    (runtime.normals / "model_index.json").unlink()
+    other = ModelRuntime(tmp_path / "other store")
+    assert other.snapshots() == runtime.snapshots()
+    assert other.code != runtime.code
+    assert runtime.job_settings()["weights"] == str(hub / TRIPO_REPO)
+    (hub / NORMAL_REPO / "model_index.json").unlink()
     assert runtime.needs_setup()
