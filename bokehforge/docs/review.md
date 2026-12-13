@@ -133,6 +133,10 @@ in the job list while the files install. The job starts as soon as setup
 finishes. Later jobs reuse the installed environment and models. Initial setup
 needs a working NVIDIA driver, build tools and internet access on the Linux
 x86-64 host. Stackroom installs its own copy of uv when the host lacks one.
+TripoSplat and Marigold weights use the host’s shared Hugging Face Hub
+cache, usually `~/.cache/huggingface/hub`. Worktrees using the same cache
+reuse those files. Set `HF_HOME` or `HF_HUB_CACHE` before starting Stackroom
+to change the cache location.
 
 Jobs run serially on the Stackroom host. Cancel a queued or running job from
 the job list. The log shows model setup, inference, and any failures. Completed

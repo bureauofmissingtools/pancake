@@ -179,8 +179,9 @@ assert "OPENAI_API_KEY" not in os.environ and "OPENAI_BASE_URL" not in os.enviro
 assert set(job) == {{"model_paths", "prompt", "seed", "extent_m"}}
 assert job["extent_m"] == .032
 assert job["model_paths"] == {{
-    "normals": {str(archive / "macro-splat-followup/dependencies/MaterialSplat/marigold")!r},
-    "shape": {str(archive / "macro-splat-followup/dependencies/TripoSplat")!r},
+    "normals": {str(tmp_path / "hub/normals")!r},
+    "weights": {str(tmp_path / "hub/weights")!r},
+    "code": {str(archive / "macro-splat-followup/dependencies/TripoSplat/code")!r},
 }}
 assert job["prompt"] == "A 32 mm jewel beetle" and 0 <= job["seed"] < 2**32
 print("STACKROOM_STAGE Inferring octree geometry and Gaussian appearance", flush=True)
@@ -215,6 +216,9 @@ def install(runtime):
 
 setup.__file__ = __file__
 class TestRuntime(setup.ModelRuntime):
+    def snapshots(self):
+        return {{"normals": path.parent / "hub/normals", "weights": path.parent / "hub/weights"}}
+
     def needs_setup(self):
         self.client_python = Path(sys.executable)
         return not path.exists()
@@ -383,17 +387,50 @@ def test_setup_repairs_only_corrupt_weights_and_checks_the_replacement(tmp_path,
     bad.write_bytes(b"partial")
     hashes = {name: splat_setup.sha256(good) for name in ("good", "bad")}
 
-    def fetch(repo, filename, *, force_download, revision, local_dir, token):
+    def fetch(repo, filename, *, force_download, revision, token):
         assert repo == "model" and revision == "rev" and force_download and token is False
         repaired.append(filename)
         if len(repaired) == 2:
-            (local_dir / filename).write_bytes(good.read_bytes())
+            (tmp_path / filename).write_bytes(good.read_bytes())
+        return str(tmp_path / filename)
 
-    hub = SimpleNamespace(snapshot_download=lambda *args, **kwargs: None, hf_hub_download=fetch)
-    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
-    args = ("Fixture", "model", "rev", tmp_path, hashes.keys(), hashes)
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *a, **kw: str(tmp_path))
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", fetch)
+    args = ("Fixture", "model", "rev", hashes.keys(), hashes)
     with pytest.raises(ValueError, match="Digest mismatch"):
         splat_setup.install_weights(*args)
     splat_setup.install_weights(*args)
     splat_setup.install_weights(*args)
     assert repaired == ["bad", "bad"]
+
+
+def test_setup_uses_default_hub_for_partial_and_missing_snapshots(tmp_path, monkeypatch, splat_setup):
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    snapshot = tmp_path / "hub" / "pinned revision"
+    calls = []
+
+    def download(repo, *, revision, token, local_files_only=False, allow_patterns=None):
+        assert (repo, revision, token) == ("fixture/repo", "pinned", False)
+        calls.append(local_files_only)
+        if local_files_only:
+            if not snapshot.exists():
+                raise LocalEntryNotFoundError("empty cache")
+        else:
+            assert "weights" in allow_patterns and "config" in allow_patterns
+            snapshot.mkdir(parents=True, exist_ok=True)
+            (snapshot / "config").write_bytes(b"config")
+            (snapshot / "weights").write_bytes(b"fixture")
+        return str(snapshot)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", download)
+    args = ("Fixture", "fixture/repo", "pinned", ("config", "weights"), {})
+    splat_setup.install_weights(*args)
+    assert calls == [True, False]
+    calls.clear()
+    splat_setup.install_weights(*args)
+    assert calls == [True]
+    calls.clear()
+    (snapshot / "config").unlink()
+    splat_setup.install_weights(*args)
+    assert calls == [True, False]

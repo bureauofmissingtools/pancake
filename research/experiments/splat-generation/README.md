@@ -11,12 +11,19 @@ for the models. Stackroom uses the host's uv or downloads a verified local copy.
 It installs the pinned Python 3.11.9 environment with
 PyTorch 2.6.0 and CUDA 12.4 runtime libraries. When gsplat needs compiling,
 Stackroom installs the CUDA 12.5.1 build components locally. Set `CUDA_HOME`
-to use an existing toolkit. By default, the installation lives under
-`models/` in the Stackroom splat store.
+to use an existing toolkit.
 
-Use `--splat-model-archive` to use a different archive directory or a previously
-installed archive. Use `--splat-model-python` for an existing CUDA Python
-environment. An explicit environment needs the pinned Python packages.
+Hugging Face Hub manages TripoSplat and Marigold weights in its normal cache
+(typically `~/.cache/huggingface/hub`). Worktrees and other applications
+using the same cache can reuse the pinned revisions. Stackroom respects
+`HF_HOME` and `HF_HUB_CACHE`. Setup checks for the required files locally
+before requesting a download. Inference reads the cached snapshots offline.
+
+Stackroom keeps inference code, Python environments and CUDA tools under
+`models/` in the splat store. Use `--splat-model-archive` to relocate these
+runtime files or reuse an existing installation. The Hub cache is independent
+of that option. Use `--splat-model-python` for a CUDA Python environment
+with the pinned packages installed.
 
 To prepare an archive ahead of time, run from the repository root:
 
