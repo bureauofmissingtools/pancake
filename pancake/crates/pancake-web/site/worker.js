@@ -1,6 +1,5 @@
-import init, { BrowserImage, BrowserRetouch, BrowserStacker, app_version, decode_stack_camera, preview_file, source_order } from "./engine.js";
-import { stackDecodeQueue } from "./local-files.js";
-import { fetchStartupWasm } from "./startup-wasm.js";
+// The build includes the classic wasm-bindgen bindings and both worker helpers.
+const { BrowserImage, BrowserRetouch, BrowserStacker, app_version, decode_stack_camera, preview_file, source_order } = wasm_bindgen;
 
 // Leave room for the shared stack working set, preview conversion and exports.
 const maxRetainedBytes = 512 * 1024 * 1024;
@@ -19,6 +18,8 @@ let retainedBytes = 0;
 let active = null;
 let previewing = null;
 let sourceInspector = null;
+// Retain only the current thumbnail band and latest preview per target until answered.
+const inspecting = new Map();
 let viewport = [1, 1];
 const previews = new Map();
 let wiggle = null;
@@ -27,21 +28,29 @@ const thumbnails = new Map();
 const nearby = new Map();
 
 // Source inspection can decode on a separate worker while this one owns a stack.
-const workerMode = new URL(import.meta.url).searchParams;
+const workerMode = new URL(self.location.href).searchParams;
 const sourceOnly = workerMode.has("sources");
 const decodeOnly = workerMode.has("decode");
-const bindings = (sourceOnly || decodeOnly) ? init() : init({
+let inspectLocally = sourceOnly;
+const engineUrl = new URL("./engine_bg.wasm", self.location.href);
+const bindings = wasm_bindgen({
     // Let the workspace preload lead while both modules are downloading.
-    module_or_path: fetchStartupWasm(new URL("./engine_bg.wasm", import.meta.url),
+    module_or_path: (sourceOnly || decodeOnly) ? engineUrl : fetchStartupWasm(engineUrl,
         received => postMessage({ type: "startup-download", received }), "low"),
 });
 const wasm = bindings.then(() => {
     if (!sourceOnly && !decodeOnly) postMessage({ type: "version", version: app_version() });
 });
+if (sourceOnly) void wasm.catch(() => postMessage({ type: "inspector-unavailable" }));
 let engine = (sourceOnly || decodeOnly) ? null : openDevice();
 
 function openDevice() {
-    const opening = wasm.then(() => BrowserStacker.open());
+    const opening = wasm.then(() => {
+        if (!navigator.gpu) {
+            throw new Error("This browser doesn’t provide WebGPU for stacking. Open the workspace to preview photos and save a project for desktop.");
+        }
+        return BrowserStacker.open();
+    });
     opening.then(
         (stacker) => postMessage({ type: "ready", maxBufferBytes: stacker.max_buffer_bytes }),
         (error) => postMessage({ type: "unavailable", message: diagnostic(error) }),
@@ -68,7 +77,7 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "preview":
             nearby.delete(data.id);
-            if (active) {
+            if (active && !inspectLocally) {
                 inspectSource(data);
                 break;
             }
@@ -90,10 +99,11 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "drop-preview":
             previews.delete(data.target);
+            inspecting.delete(data.target);
             sourceInspector?.postMessage(data);
             break;
         case "thumbnail":
-            if (!sourceOnly) {
+            if (!inspectLocally) {
                 inspectSource(data);
                 break;
             }
@@ -101,7 +111,10 @@ self.addEventListener("message", ({ data }) => {
             decodeNextPreview();
             break;
         case "drop-thumbnails":
-            for (const id of data.ids) thumbnails.delete(id);
+            for (const id of data.ids) {
+                thumbnails.delete(id);
+                inspecting.delete(id);
+            }
             sourceInspector?.postMessage(data);
             break;
         case "retry-device":
@@ -190,6 +203,7 @@ self.addEventListener("message", ({ data }) => {
             });
             thumbnails.clear();
             previews.clear();
+            inspecting.clear();
             sourceInspector?.terminate();
             sourceInspector = null;
             nearby.clear();
@@ -215,18 +229,47 @@ function sendRaster(message, raster) {
     }
 }
 
+// A sandbox can reject nested workers synchronously or fail their script load
+// later. Reuse this worker's Wasm and defer decoding until any stack has finished.
+function useLocalInspector() {
+    sourceInspector?.terminate();
+    sourceInspector = null;
+    inspectLocally = true;
+    for (const request of inspecting.values()) {
+        if (request.type === "thumbnail") thumbnails.set(request.id, request);
+        else if (!previews.has(request.target)) previews.set(request.target, request);
+    }
+    inspecting.clear();
+    decodeNextPreview();
+}
+
 function inspectSource(request) {
+    inspecting.set(request.type === "thumbnail" ? request.id : request.target, request);
     try {
         if (!sourceInspector) {
-            sourceInspector = new Worker(new URL("./worker.js?sources", import.meta.url), { type: "module" });
-            sourceInspector.addEventListener("message", ({ data }) => {
-                if (data.type === "preview" || data.type === "thumbnail") sendBytes(data, data.bytes);
-                else if (data.type === "preview-error" || data.type === "thumbnail-error") postMessage(data);
+            const inspector = new Worker(new URL("./worker.js?sources", self.location.href));
+            sourceInspector = inspector;
+            inspector.addEventListener("error", event => {
+                event.preventDefault();
+                if (sourceInspector === inspector) useLocalInspector();
+            });
+            inspector.addEventListener("message", ({ data }) => {
+                if (sourceInspector !== inspector) return;
+                if (data.type === "inspector-unavailable") return useLocalInspector();
+                if (data.type === "thumbnail" || data.type === "thumbnail-error") {
+                    inspecting.delete(data.id);
+                } else {
+                    for (const [key, pending] of inspecting) {
+                        if (pending.type === "preview" && pending.id === data.id) inspecting.delete(key);
+                    }
+                }
+                if (data.bytes) sendBytes(data, data.bytes);
+                else postMessage(data);
             });
         }
         sourceInspector.postMessage(request);
-    } catch (error) {
-        postMessage({ type: `${request.type}-error`, id: request.id, message: diagnostic(error) });
+    } catch {
+        useLocalInspector();
     }
 }
 
@@ -297,7 +340,7 @@ function openFileDecoders() {
     const readers = [];
     for (let index = 0; index < count; ++index) {
         try {
-            const worker = new Worker(new URL("./worker.js?decode", import.meta.url), { type: "module" });
+            const worker = new Worker(new URL("./worker.js?decode", self.location.href));
             let received = null;
             let available = true;
             function finish(frame) {
@@ -526,7 +569,7 @@ function releaseEffect() {
 
 function wiggleWorker() {
     if (wiggle) return wiggle;
-    const worker = new Worker(new URL("./wiggle-worker.js", import.meta.url), { type: "module" });
+    const worker = new Worker(new URL("./wiggle-worker.js", self.location.href), { type: "module" });
     const renderer = { worker, result: null, pending: null };
     wiggle = renderer;
     worker.addEventListener("message", ({ data }) => {

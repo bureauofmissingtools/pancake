@@ -20,23 +20,17 @@ cargo build "${wasm_build[@]}" -p pancake-workspace
 distribution=$(mktemp -d "$build/web-stage.XXXXXXXX")
 trap 'rm -rf -- "$distribution"' EXIT
 mkdir "$distribution/fonts"
-bindgen=(wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$distribution")
-"${bindgen[@]}" --out-name engine "$compiled/pancake_web.wasm"
-# Initialize the engine once in the generated initializer shared by all its workers.
-python3 -B - "$distribution/engine.js" <<'PY'
-from pathlib import Path
-import sys
-
-engine = Path(sys.argv[1])
-source = engine.read_text(encoding="utf-8")
-start = "    wasm.__wbindgen_start();"
-if source.count(start) != 1:
-    raise SystemExit("The generated engine initializer must contain exactly one start call.")
-engine.write_text(source.replace(start, "    wasm.__wasm_call_ctors();\n" + start), encoding="utf-8")
-PY
-"${bindgen[@]}" --out-name slint-workspace "$compiled/pancake_workspace.wasm"
+bindgen=(wasm-bindgen --no-typescript --remove-name-section)
+"${bindgen[@]}" --target web --out-dir "$distribution" --out-name engine "$compiled/pancake_web.wasm"
+# The classic worker and the ES module used by Wiggle must share one Wasm binary.
+"${bindgen[@]}" --target no-modules --out-dir "$distribution/classic" --out-name engine "$compiled/pancake_web.wasm"
+cmp "$distribution/engine_bg.wasm" "$distribution/classic/engine_bg.wasm"
+mv "$distribution/classic/engine.js" "$distribution/worker.js"
+rm -r "$distribution/classic"
+python3 -B scripts/build_web_worker.py "$distribution"
+"${bindgen[@]}" --target web --out-dir "$distribution" --out-name slint-workspace "$compiled/pancake_workspace.wasm"
 install -m 644 crates/pancake-web/site/{404.html,slint-host.js,slint-files.js,slint-accessibility.js} "$distribution/"
-install -m 644 crates/pancake-web/site/{worker.js,wiggle-worker.js,local-files.js,sample-catalog.js,startup-wasm.js,favicon.png} "$distribution/"
+install -m 644 crates/pancake-web/site/{wiggle-worker.js,local-files.js,sample-catalog.js,startup-wasm.js,favicon.png} "$distribution/"
 python3 -B scripts/build_web_index.py "$distribution"
 install -m 644 workspace.json "$distribution/"
 install -m 644 ../bokehforge/src/bokehforge/review/static/fonts/*-OFL.txt "$distribution/fonts/"

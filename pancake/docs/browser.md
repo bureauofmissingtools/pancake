@@ -101,9 +101,13 @@ through a save picker gets a confirmed receipt after the write completes. When
 Pancake requests a download, your browser manages the location and the final
 filename. Check the browser's downloads. Select **Confirm download** in the export sheet when the file is available.
 
-A working WebGPU adapter is required. A stack's supported resolution depends
-on the adapter's buffer limits, the chosen method, and working memory. The workspace
-can retain up to 512 MiB of full-resolution results. Export results you want to
+Stacking requires WebGPU. If your browser doesn’t provide it, choose **Open
+workspace** to preview your photos or save a project for desktop. If the
+compute worker itself can’t load, choose **Reload** or try another browser.
+
+A stack's supported resolution depends on the adapter's buffer limits,
+the chosen method, and working memory. The workspace can retain up to
+512 MiB of full-resolution results. Export results you want to
 keep before choosing **New**.
 
 Pancake checks image headers against the browser's limits before blending. If

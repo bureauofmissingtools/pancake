@@ -742,6 +742,106 @@ test("browser startup paints early and publishes progress until WebGPU is ready"
     assert.deepEqual(failures, []);
 });
 
+test("browser startup qualifies WebGPU without module workers", { timeout: 40_000 }, async (t) => {
+    const { evaluate, failures } = await openBrowser(t, `
+        window.Worker = class extends Worker {
+            constructor(url, options) {
+                super(options?.type === "module" ? "/blocked-module-worker.js" : url, options);
+            }
+        };
+    `, softwareWebGpu, "/", {
+        viewport: { width: 393, height: 672, deviceScaleFactor: 2, mobile: true },
+    });
+    assert.equal(await evaluate('id("startup-error").textContent'), "");
+    assert.equal(await evaluate('id("startup-progress").value'), 100);
+    assert.deepEqual(failures, []);
+});
+
+test("a worker script failure offers reload without opening a dead workspace", { timeout: 40_000 }, async (t) => {
+    const { evaluate } = await openBrowser(t, undefined, softwareWebGpu, "/", {
+        inspectStartup: true,
+        respond(path, response) {
+            if (!path.endsWith("/worker.js")) return false;
+            response.writeHead(503).end();
+            return true;
+        },
+    });
+    await evaluate('until(() => !id("startup-error").hidden)');
+    assert.match(await evaluate('id("startup-error").textContent'), /worker.*reload/i);
+    assert.ok(await evaluate('id("workspace").inert && id("startup-continue").hidden && !id("startup-reload").hidden'));
+});
+
+test("missing worker WebGPU explains which workspace features remain available", { timeout: 40_000 }, async (t) => {
+    const { evaluate, failures } = await openBrowser(t, undefined, softwareWebGpu, "/", {
+        inspectStartup: true,
+        respond(path, response, data, contentType) {
+            if (!path.endsWith("/worker.js")) return false;
+            response.writeHead(200, { "Content-Type": contentType })
+                .end('Object.defineProperty(navigator, "gpu", { value: undefined });\n' + data.toString("utf8"));
+            return true;
+        },
+    });
+    await evaluate('until(() => !id("startup-continue").hidden)');
+    assert.match(await evaluate('id("startup-error").textContent'), /WebGPU.*preview.*desktop/i);
+    assert.deepEqual(failures, []);
+});
+
+for (const failure of ["blocked", "load error", "Wasm failure"]) {
+    test(`source previews survive unavailable WebGPU and a nested worker ${failure}`, { timeout: 40_000 }, async (t) => {
+        const { evaluate } = await openBrowser(t, undefined, softwareWebGpu, "/fixtures/focus-far.png", {
+            respond(path, response, data, contentType) {
+                if (!path.endsWith("/worker.js")) return false;
+                const nested = failure === "blocked" ? "undefined" : failure === "Wasm failure" ? "Worker"
+                    : `class extends EventTarget {
+                        postMessage({ type }) {
+                            if (type === "drop-thumbnails") this.dispatchEvent(new Event("error"));
+                        }
+                        terminate() {}
+                    }`;
+                response.writeHead(200, { "Content-Type": contentType }).end(`
+                    Object.defineProperty(navigator, "gpu", { value: undefined });
+                    self.Worker = ${nested};
+                    if (location.search === "?sources") self.fetch = async () => new Response(null, { status: 503 });
+                ` + data.toString("utf8"));
+                return true;
+            },
+        });
+        const sizes = await evaluate(`
+            (async () => {
+                const file = new File([await (await fetch("/fixtures/focus-far.png")).blob()], "frame.png");
+                const worker = new Worker(runtimeAsset("worker.js"));
+                try {
+                    return await new Promise((resolve, reject) => {
+                        const images = {};
+                        worker.onerror = event => reject(new Error(event.message));
+                        worker.onmessage = ({ data }) => {
+                            if (data.type === "unavailable") {
+                                worker.postMessage({ type: "thumbnail", id: 1, file });
+                                if (${failure === "load error"}) {
+                                    worker.postMessage({ type: "thumbnail", id: 2, file });
+                                    worker.postMessage({ type: "drop-thumbnails", ids: [2] });
+                                }
+                                worker.postMessage({ type: "thumbnail", id: 4, file });
+                                worker.postMessage({ type: "preview", id: 3, file, target: "source", viewport: [400, 400] });
+                            } else if (data.type.endsWith("-error")) {
+                                reject(new Error(data.message));
+                            } else if (data.bytes) {
+                                images[data.id] = [data.type, data.bytes.length];
+                                if (images[1] && images[3] && images[4]) resolve(images);
+                            }
+                        };
+                    });
+                } finally {
+                    worker.terminate();
+                }
+            })()
+        `);
+        assert.deepEqual(sizes, {
+            1: ["thumbnail", 96 * 64 * 4], 3: ["preview", 192 * 128 * 4], 4: ["thumbnail", 96 * 64 * 4],
+        });
+    });
+}
+
 test("browser startup offers a keyboard exit when the engine cannot load", { timeout: 40_000 }, async (t) => {
     const { evaluate, page, failures } = await openBrowser(t, undefined, softwareWebGpu, "/", {
         inspectStartup: true,
@@ -884,7 +984,7 @@ test("the worker rejects an oversized capture from its header before blending", 
     const { evaluate } = await openBrowser(t, undefined, softwareWebGpu, "/fixtures/focus-far.png");
     const result = await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             try {
                 await new Promise((resolve, reject) => {
                     worker.onmessage = ({ data }) => {
@@ -958,7 +1058,7 @@ test("the packaged worker qualifies software WebGPU, reports provenance, and exp
         (async () => {
             const adapter = await navigator.gpu?.requestAdapter();
             if (!adapter?.info.isFallbackAdapter) throw new Error("Chromium must expose software WebGPU.");
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             try {
                 const wait = (...types) => new Promise((resolve, reject) => {
                     worker.onmessage = ({ data }) => { if (types.includes(data.type)) resolve(data); };
@@ -1105,7 +1205,7 @@ test("aligned Parfait paints previews with a reserved WebGPU binding and rejects
                 new File([await (await fetch("/fixtures/" + name)).blob()], name)));
             const colored = ({ bytes }) => bytes.some((value, index) => index % 4 !== 3 && value > 0);
             async function run(script) {
-                const worker = new Worker(runtimeAsset(script), { type: "module" });
+                const worker = new Worker(runtimeAsset(script));
                 try {
                     return await new Promise((resolve, reject) => {
                         let live = false;
@@ -2543,7 +2643,7 @@ test("the browser engine keeps a failed frame and aligns peripheral detail after
     const { evaluate } = await openBrowser(t, undefined, softwareWebGpu);
     const outcomes = await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const wait = (type) => new Promise((resolve, reject) => {
                 worker.onmessage = ({ data }) => {
                     if (data.type === type) resolve(data);
@@ -2599,7 +2699,7 @@ test("software WebGPU suppresses stripe aliases during aligned reduction", { tim
     const { evaluate } = await openBrowser(t, undefined, softwareWebGpu);
     const [legacy, cubic] = await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const wait = type => new Promise((resolve, reject) => {
                 worker.onmessage = ({ data }) => {
                     if (data.type === type) resolve(data);
@@ -2651,7 +2751,7 @@ test("software WebGPU preserves sole coverage across focus slabs and exposure ba
     const { evaluate } = await openBrowser(t, undefined, softwareWebGpu);
     const results = await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const wait = (type) => new Promise((resolve, reject) => {
                 worker.onmessage = ({ data }) => {
                     if (data.type === type) resolve(data);
@@ -3969,7 +4069,7 @@ test("the real Wasm worker supplies separate thumbnail and high-DPI viewer raste
     const { evaluate, failures } = await openBrowser(t);
     const sizes = await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js?sources"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js?sources"));
             try {
                 const fileBlob = await fetch("./fixtures/focus-far.png").then(response => response.blob());
                 const file = new File([fileBlob], "frame.png");
@@ -4014,7 +4114,7 @@ test("the packaged worker preserves methods, checkpoints, crops, and precise cod
         (async () => {
             const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
             if (!adapter || adapter.info.isFallbackAdapter) throw new Error("Chromium needs a hardware WebGPU adapter.");
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const queue = [];
             let notify;
             worker.onmessage = ({ data }) => {
@@ -4170,7 +4270,7 @@ test("a 40-frame Auto stack publishes live results and checkpoints on a hardware
             }
             const files = Array.from({ length: total }, (_, index) =>
                 new File([originals[index === 19 ? 0 : 1 + index % 7]], "frame-" + index + ".png"));
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const queue = [];
             let notify;
             worker.onmessage = ({ data }) => { queue.push(data); notify?.(); };
@@ -4306,7 +4406,7 @@ test("the Retouch worker paints, undoes, saves and reopens the same revision", {
     ]);
     const result = await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             try {
                 const wait = (...types) => new Promise((resolve, reject) => {
                     worker.onmessage = ({ data }) => {
@@ -4396,7 +4496,7 @@ test("deliberate repair sources run in the shared browser worker", { timeout: 60
     const { evaluate } = await openBrowser(t, undefined, softwareWebGpu);
     assert.deepEqual(await evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const wait = (expected) => new Promise((resolve, reject) => {
                 worker.onmessage = ({ data }) => {
                     if (data.type === expected) resolve(data);
@@ -4634,7 +4734,7 @@ async function checkRetouchWorker(t, scenario, colors = ["#000000", "#ffffff"]) 
     const { evaluate } = await openBrowser(t, undefined, softwareWebGpu);
     return evaluate(`
         (async () => {
-            const worker = new Worker(runtimeAsset("worker.js"), { type: "module" });
+            const worker = new Worker(runtimeAsset("worker.js"));
             const events = [];
             let receive;
             worker.onmessage = ({ data }) => { events.push(data); receive?.(); };

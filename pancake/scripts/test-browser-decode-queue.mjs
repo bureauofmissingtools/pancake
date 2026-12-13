@@ -1,18 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { registerHooks } from "node:module";
-
-// The release build copies the shared contract next to the browser modules.
-registerHooks({
-    resolve(specifier, context, next) {
-        if (specifier === "./workspace.json" && context.parentURL.endsWith("/local-files.js")) {
-            return next(new URL("../workspace.json", import.meta.url).href, context);
-        }
-        return next(specifier, context);
-    },
-});
-const { stackDecodeQueue } = await import("../crates/pancake-web/site/local-files.js");
+import { stackDecodeQueue } from "../crates/pancake-web/site/decode-queue.js";
 
 test("a skipped staged original releases its decoder for later requests", async () => {
     const files = ["first", "staged", "requested", "last"];

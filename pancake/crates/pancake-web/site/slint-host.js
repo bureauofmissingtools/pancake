@@ -88,7 +88,12 @@ export async function open(startup) {
         let selectedEditorHandle = null;
         let replacedShortcut;
         const files = mountFiles(workspace, receive, command => worker.postMessage(command));
-        worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+        const workerFailure = "The compute worker couldn’t load. Reload Pancake Stacker or try another browser.";
+        try {
+            worker = new Worker(new URL("./worker.js", import.meta.url));
+        } catch (error) {
+            throw new Error(workerFailure, { cause: error });
+        }
         const restored = files.restoreStackSession();
         let settleCompute;
         const computeSettled = new Promise(resolve => { settleCompute = resolve; });
@@ -629,13 +634,13 @@ export async function open(startup) {
             }
         });
         worker.addEventListener("error", (event) => {
-            const message = event.message || "The browser worker is unavailable.";
+            const message = event.message || workerFailure;
             if (publication && publication.phase !== "writing" && publication.phase !== "committing") {
                 finish(publication, "failed", message);
             }
-            receive({ type: "unavailable", message });
-            startup.computeFailed(message);
-            settleCompute();
+            // A dead worker cannot even decode previews or handle Retry WebGPU.
+            settleCompute(workerFailure);
+            if (view) receive({ type: "unavailable", message });
         });
         window.addEventListener("beforeunload", (event) => {
             if (unsaved || unsavedRetouch || unsavedProjectTabs) {
@@ -694,7 +699,8 @@ export async function open(startup) {
         pending.length = 0;
         // Let Slint submit a frame with restored state and the engine's outcome
         // before removing the cover. Yield to the compositor after submission.
-        await computeSettled;
+        const failed = await computeSettled;
+        if (failed) throw new Error(failed);
         await new Promise(resolve => view.notify_first_frame(resolve));
         await new Promise(resolve => requestAnimationFrame(resolve));
         startup.ready("workspace");

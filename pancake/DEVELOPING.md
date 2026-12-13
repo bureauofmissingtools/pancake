@@ -58,8 +58,16 @@ runtime directory so cached files from different builds cannot mix.
 The browser build inlines the loading screen artwork, styles and startup module
 with matching CSP hashes. Its progress uses the decoded sizes of both built Wasm
 files and reserves completion for a rendered workspace and a qualified WebGPU
-worker. If the worker fails to start, the screen offers access to the workspace
-and its existing WebGPU retry controls.
+worker. If the worker script cannot load, startup offers a reload. If only
+WebGPU is unavailable, the workspace can still preview photos, reopen cached
+results and save projects for desktop stacking.
+
+The build packages the compute worker as a classic script with the generated
+bindings, download progress helper and decode queue included. It checks that
+the classic and module bindings use identical Wasm bytes. Keep the two helpers
+self-contained so the worker can load without module imports. If the browser
+blocks the nested preview worker, the compute worker decodes queued requests
+between stacks.
 
 To regenerate the small browser copies of the original branding, run these
 commands from `pancake/`.
