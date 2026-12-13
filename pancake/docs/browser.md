@@ -2,7 +2,7 @@
 
 Open a [browser build](../DEVELOPING.md#build-and-verify-the-browser-app) in
 a recent Chromium browser with WebGL 2 and WebGPU available. Browser builds run on your device and
-keep your source photos and results on the computer.
+keep your source photos and results on that device.
 
 The browser uses the desktop workspace, including
 [live stack controls](desktop.md#watch-a-stack-build). Tab moves through the
@@ -64,7 +64,8 @@ taken. With Downloads, one export requests all the files. Check the file list,
 then use **Confirm downloads** to record their delivery.
 
 With a **Parfait** result selected, **Inspect source** opens
-the same hover-driven source viewer as the desktop app. [Inspect a stack](desktop.md#inspect-result-depth-and-motion).
+the source viewer. Hover over the stack or tap a detail on a phone to see
+which frame contributed to it. [Inspect a stack](desktop.md#inspect-result-depth-and-motion).
 
 Use **Quality…** below the viewer to inspect the bracket or result and open
 a flagged area in Retouch. [Review bracket and stack quality](desktop.md#review-bracket-and-stack-quality)
@@ -112,12 +113,25 @@ keep before choosing **New**.
 
 Pancake checks image headers against the browser's limits before blending. If
 WebGPU fails to start or the bracket is too large, open your photos and choose
-**Save project…** in the Stack inspector. This handoff keeps the source order,
+**Save project…** in the Stack inspector or beside the project tabs on a
+phone in landscape. This handoff keeps the source order,
 exclusions, and settings and selects CPU processing. Keep the project with the
 original photos or relink them in Pancake Stacker. Use **Download desktop app**
 if you need to install it.
 [Work at capture resolution](desktop.md#work-at-capture-resolution)
 
+## Work on a phone
+
+Tap **Files** to reorder photos or change which frames to include. Tap **Done**
+to return to the viewer. Swipe up inside the Stack inspector to see more
+settings. Rotate to landscape to put the inspector beside the photo.
+
+Pinch a source or a finished stack to zoom in and tap **Fit** to see the
+whole image again. In portrait, tap **Hide panel** for a larger view.
+**Show panel** brings back your settings and results.
+
+In landscape Retouch, tap **Show controls** to adjust a tool or save an edit.
+Tap **Hide controls** to make room for painting. **Back** returns to Stack.
 
 ## Save and export Retouch edits
 

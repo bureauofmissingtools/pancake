@@ -38,6 +38,20 @@ impl fmt::Debug for BrowserView {
     }
 }
 
+/// Supply the unconstrained CSS dimensions before applying the window's size limits.
+/// # Errors
+/// Returns a binding error if the embedded layout lacks either dimension.
+fn size_viewport(window: &ComponentInstance, width: f32, height: f32) -> Result<(), JsValue> {
+    window
+        .set_property("browser-width", width.into())
+        .map_err(js_error)?;
+    window
+        .set_property("browser-height", height.into())
+        .map_err(js_error)?;
+    window.window().set_size(LogicalSize::new(width, height));
+    Ok(())
+}
+
 #[wasm_bindgen]
 impl BrowserView {
     /// Create the workspace, show it in the canvas, and start receiving window events.
@@ -86,7 +100,7 @@ impl BrowserView {
             .map_err(js_error)?;
         let access =
             accessibility::Bridge::attach(&window, publish_accessibility).map_err(js_error)?;
-        window.window().set_size(LogicalSize::new(width, height));
+        size_viewport(&window, width, height)?;
         window.show().map_err(js_error)?;
         slint::run_event_loop().map_err(js_error)?;
         Ok(Self {
@@ -97,10 +111,10 @@ impl BrowserView {
     }
 
     /// Give Slint the current dimensions of its browser container.
-    pub fn resize(&self, width: f32, height: f32) {
-        self.window
-            .window()
-            .set_size(LogicalSize::new(width, height));
+    /// # Errors
+    /// Returns an error if the embedded workspace cannot accept the viewport dimensions.
+    pub fn resize(&self, width: f32, height: f32) -> Result<(), JsValue> {
+        size_viewport(&self.window, width, height)
     }
 
     /// Request a frame and notify the host once its commands have been submitted.

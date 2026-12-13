@@ -574,6 +574,9 @@ async function openBrowser(t, setupScript, extraFlags = [], startPath = "/", opt
         "--no-first-run", "--disable-background-networking",
         "--remote-debugging-pipe", "--window-size=1340,850", `--user-data-dir=${profile}`,
         ...JSON.parse(process.env.PANCAKE_CHROME_FLAGS || "[]"),
+        // Under mobile emulation Chromium reports the canvas device pixel box at the host scale.
+        // Match the display scale to CDP so Slint receives the actual backing dimensions.
+        ...(options.viewport?.mobile ? [`--force-device-scale-factor=${options.viewport.deviceScaleFactor}`] : []),
         ...extraFlags,
     ], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
     let stderr = "";
@@ -1718,6 +1721,241 @@ async function openFixture(t, setup = "") {
     await browser.evaluate(controls + fixtures);
     return browser;
 }
+
+// Device metrics alone still send mouse events. Exercise the painted Slint targets
+// through Chromium's touch path as well as checking their accessibility bounds.
+async function phone(t, width, height) {
+    const viewport = { width, height, deviceScaleFactor: 2, mobile: true };
+    const browser = await openBrowser(t, workerFixture, [], "/", { viewport });
+    const { page, evaluate } = browser;
+    await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+    await evaluate(controls + fixtures);
+    const bounds = async (id, minimum = 1) => {
+        const box = await evaluate(`control(${JSON.stringify(id)})?.getBoundingClientRect().toJSON()`);
+        assert.ok(box && box.left >= 0 && box.top >= 0 && box.right <= viewport.width
+            && box.bottom <= viewport.height && box.height >= minimum && box.width >= minimum,
+            `${id} needs a visible target at ${viewport.width} × ${viewport.height}: ${JSON.stringify(box)}`);
+        return box;
+    };
+    const touch = (type, touchPoints) => page("Input.dispatchTouchEvent", { type, touchPoints });
+    const tap = async id => {
+        const { x, y, width, height } = await bounds(id);
+        await touch("touchStart", [{ x: x + width / 2, y: y + height / 2 }]);
+        await touch("touchEnd", []);
+    };
+    const rotate = async (width, height) => {
+        Object.assign(viewport, { width, height });
+        await page("Emulation.setDeviceMetricsOverride", viewport);
+        await evaluate(`until(() => id("canvas").getBoundingClientRect().width === ${width}
+            && id("canvas").getBoundingClientRect().height === ${height}
+            && (control("frames") || control("retouch.sources"))?.getBoundingClientRect().width === ${width})`);
+    };
+    return { ...browser, bounds, tap, rotate };
+}
+
+test("phone Inspect source keeps the tapped pixel while its preview loads", { timeout: 40_000 }, async t => {
+    const { evaluate, tap, bounds } = await phone(t, 390, 844);
+    await evaluate(`(async () => {
+        await loadFixtureFrames();
+        const id = await stack();
+        reply({ type: "result", id, ...await samplePixels(), geometry: { ...geometry, inspectionBytes: 98304 } });
+        await statusIs("Stack complete");
+    })()`);
+    await tap("mode.inspect-source");
+    await evaluate('until(() => control("viewer.inspected-source"))');
+    await bounds("viewer.inspected-source", 90);
+    await tap("viewer");
+    await evaluate(`(async () => {
+        await until(() => last("inspect-pixel"));
+        reply({ ...last("inspect-pixel"), type: "inspected-pixel",
+            sample: { frame: 1, position: [70, 57], weight: 0.68, transform: [[1, 0, 0], [0, 1, 0]] } });
+        await until(() => last("preview")?.target === "inspect");
+        await renderOriginal(last("preview"));
+        await until(() => control("viewer.inspected-source").getAttribute("aria-label").includes("68.0%"));
+    })()`);
+});
+
+test("phone portrait gives imports, zoom and stack commands room for touch", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap, failures } = await phone(t, 320, 568);
+    assert.deepEqual(await evaluate('[id("canvas").width, id("canvas").height]'), [640, 1136]);
+    assert.equal(await evaluate("document.documentElement.scrollWidth"), 320);
+    for (const id of ["viewer.open_files", "viewer.open_folder", "import.files", "viewer.zoom_in", "export.start"]) {
+        await bounds(id, 38);
+    }
+    assert.ok((await bounds("viewer.open_folder")).bottom <= (await bounds("sample.status")).top);
+    await evaluate("loadFixtureFrames()");
+    await bounds("stack.start", 38);
+    await tap("layout.sidebar");
+    await evaluate('until(() => control("frames.close"))');
+    await tap("frames.include.0");
+    await evaluate('until(() => control("frames.count").textContent === "1 of 2 included")');
+    await tap("frames.close");
+    await evaluate('until(() => control("stack.admission"))');
+    assert.ok((await bounds("stack.admission")).bottom <= (await bounds("stack.start")).top);
+    assert.ok((await bounds("stack.start")).bottom <= (await bounds("frames")).top);
+    assert.deepEqual(failures, []);
+});
+
+test("phone rotation keeps the stack, result and export actions reachable", { timeout: 40_000 }, async t => {
+    const { evaluate, page, bounds, tap, rotate, failures } = await phone(t, 375, 812);
+    await evaluate("loadFixtureFrames()");
+    await rotate(812, 375);
+    await bounds("frames");
+    await bounds("stack.method");
+    await tap("stack.start");
+    await evaluate('until(() => control("stack.stop"))');
+    await bounds("stack.stop");
+    await evaluate('complete(last("stack").id)');
+    await bounds("viewer", 90);
+    await bounds("result.0");
+    await tap("stack.export-result");
+    await evaluate('until(() => control("export.confirm"))');
+    await bounds("export.confirm", 38);
+    await tap("export.cancel");
+    await evaluate('until(() => !control("export.sheet"))');
+    await rotate(320, 568);
+    assert.ok((await bounds("result.0")).bottom <= (await bounds("stack.status")).top);
+    await rotate(915, 412);
+    await bounds("stack.start");
+    await tap("about.open");
+    await evaluate('until(() => control("about.window"))');
+    await bounds("dialog.close");
+    await tap("dialog.close");
+    await evaluate('until(() => control("file.menu"))');
+    await tap("file.menu");
+    await evaluate('until(() => control("workspace.new"))');
+    await pressKey(page, "ArrowUp", "ArrowUp", 38);
+    await evaluate('until(() => control("project.close"))');
+    await bounds("project.close");
+    await pressKey(page, "Escape", "Escape", 27);
+    assert.deepEqual(failures, []);
+});
+
+test("phone Retouch fits editing commands and separates original and result rails", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap, rotate, failures } = await phone(t, 390, 844);
+    await evaluate(`(async () => {
+        await loadFixtureFrames();
+        const id = await stack();
+        await complete(id);
+        await activate("mode.retouch");
+        reply(await retouchState(id, 0, [0, 1], false));
+        await until(() => control("retouch.source.original.1"));
+    })()`);
+    for (const [width, height] of [[390, 844], [320, 568], [812, 375]]) {
+        await rotate(width, height);
+        await bounds("export.start", 38);
+        await bounds("viewer", 90);
+        const last = await bounds("retouch.source.original.1");
+        assert.ok(last.right <= (await bounds("retouch.source.result.0")).left);
+        if (height > width) {
+            await bounds("retouch.save-now");
+            await bounds("retouch.versions-menu");
+            await bounds("retouch.tool.tone");
+        }
+    }
+    await tap("retouch.controls");
+    await evaluate('until(() => control("retouch.brush_options"))');
+    await tap("retouch.controls");
+    await evaluate('until(() => !control("retouch.brush_options"))');
+    await bounds("retouch.tool.brush");
+    await tap("mode.retouch");
+    await evaluate('until(() => control("stack.start"))');
+    assert.deepEqual(failures, []);
+});
+
+test("phone WebGPU recovery actions stay above the error and respond to touch", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap, failures } = await phone(t, 360, 640);
+    await evaluate('reply({ type: "unavailable", message: "No suitable graphics adapter found." })');
+    await evaluate('until(() => control("stack.retry-device") && control("dialog.error"))');
+    assert.ok((await bounds("stack.desktop_downloads")).bottom <= (await bounds("dialog.error")).top);
+    await tap("stack.retry-device");
+    assert.equal(await evaluate('last("retry-device")?.type'), "retry-device");
+    assert.deepEqual(failures, []);
+});
+
+test("phone Wiggle controls leave room to see the effect", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap, rotate } = await phone(t, 320, 568);
+    await evaluate('loadFixtureFrames().then(stack).then(complete)');
+    await tap("result-view.wiggle");
+    await evaluate('until(() => control("wiggle.pivot"))');
+    for (const [width, height] of [[320, 568], [667, 375]]) {
+        await rotate(width, height);
+        await bounds("viewer", 80);
+        await bounds("wiggle.pivot");
+        await bounds("result-view.stack");
+    }
+});
+
+test("phone filename editing and rotation never enlarge the page", { timeout: 40_000 }, async t => {
+    const { evaluate, tap, page } = await phone(t, 390, 844);
+    await evaluate('loadFixtureFrames().then(stack).then(complete)');
+    await tap("export.start");
+    await evaluate('until(() => control("export.name"))');
+    const extent = () => evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]");
+    assert.deepEqual(await extent(), [390, 844]);
+    await page("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+    await evaluate('until(() => control("export.sheet")?.getBoundingClientRect().bottom <= 390)');
+    assert.deepEqual(await extent(), [844, 390]);
+});
+
+test("phone stack preview pinches and returns to Fit", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, page, tap, failures } = await phone(t, 390, 844);
+    await evaluate('loadFixtureFrames().then(stack).then(complete)');
+    const { x, y, width, height } = await bounds("viewer");
+    const zoom = await evaluate("viewerZoom()");
+    const point = (id, offset) => ({ id, x: x + width / 2 + offset, y: y + height / 2 });
+    const touch = (type, ...touchPoints) => page("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", point(1, -14));
+    await touch("touchStart", point(1, -14), point(2, 14));
+    await touch("touchMove", point(1, -42), point(2, 42));
+    await touch("touchEnd");
+    await evaluate(`until(() => viewerZoom() > ${zoom}, 3000)`);
+    await tap("viewer.fit");
+    await evaluate("until(viewerFit)");
+    assert.deepEqual(failures, []);
+});
+
+test("phone source list has room for frames at the shortest landscape height", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap } = await phone(t, 568, 320);
+    await evaluate("loadFixtureFrames()");
+    await tap("layout.sidebar");
+    await evaluate('until(() => control("frames.close"))');
+    await bounds("frames.include.0", 36);
+    await tap("frames.include.1");
+    await tap("frames.close");
+    await evaluate('until(() => control("stack.admission"))');
+    assert.equal(await evaluate('control("frames.count").textContent'), "1 of 2 included");
+});
+
+test("phone can give the photo more room and return to the same result", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap, page } = await phone(t, 320, 568);
+    await evaluate('loadFixtureFrames().then(stack).then(complete)');
+    const initial = await bounds("viewer");
+    await tap("layout.inspector");
+    await evaluate('until(() => !control("stack.start"))');
+    assert.ok((await bounds("viewer")).height > initial.height + 100);
+    const { nodes } = await page("Accessibility.getFullAXTree");
+    assert.ok(nodes.some(node => node.role?.value === "button" && node.name?.value === "Show inspector"));
+    await evaluate('control("layout.inspector").focus()');
+    await pressKey(page, "Enter", "Enter", 13);
+    await evaluate('until(() => control("result.0")?.getAttribute("aria-pressed") === "true")');
+    assert.equal((await bounds("viewer")).height, initial.height);
+});
+
+test("phone WebGPU fallback leaves imports and desktop handoff usable on a short screen", { timeout: 40_000 }, async t => {
+    const { evaluate, bounds, tap, rotate } = await phone(t, 320, 568);
+    await evaluate('reply({ type: "unavailable", message: "No suitable graphics adapter found." })');
+    await evaluate('until(() => control("stack.retry-device") && control("dialog.error"))');
+    await bounds("viewer.open_files", 38);
+    await bounds("viewer.open_folder", 38);
+    await tap("dialog.accept");
+    await evaluate('until(() => !control("dialog.error"))');
+    await evaluate("loadFixtureFrames()");
+    await rotate(568, 320);
+    for (const id of ["stack.desktop_project", "stack.desktop_downloads", "stack.retry-device"]) {
+        assert.ok((await bounds(id)).bottom <= (await bounds("frames")).top, id);
+    }
+});
 
 // Long enough to move past the first thumbnail decode band at the test window size.
 const longFilmstrip = `
