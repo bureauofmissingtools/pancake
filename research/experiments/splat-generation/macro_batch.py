@@ -13,17 +13,17 @@ from bokehforge.review.splats import GENERATOR
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path, help="Stackroom splat store with runtime.json or models/")
+    parser.add_argument("--cases", type=Path, default=Path(__file__).with_name("macro-cases.json"))
     parser.add_argument("output", type=Path, help="New batch directory")
     args = parser.parse_args()
-    cases = json.loads(Path(__file__).with_name("macro-cases.json").read_text())
+    cases = json.loads(args.cases.read_text())
     store = args.store.expanduser().resolve()
     output = args.output.resolve()
     output.mkdir(parents=True)
     for number, case in enumerate(cases, 1):
         folder = output / f"{number:02}"
         folder.mkdir()
-        job = prompt_request({"prompt": case["prompt"]})
-        job["seed"] = case["seed"]
+        job = prompt_request({"prompt": case["prompt"], "seed": case["seed"]})
         request = folder / "request.json"
         request.write_text(json.dumps({"job": job}))
         with (folder / "worker.log").open("w") as log:

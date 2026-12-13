@@ -90,6 +90,14 @@
         <label class="control">Seed (optional)
           <input id="splat-seed" name="seed" type="number" min="0" max="4294967295" step="1" placeholder="Random">
         </label>
+        <details id="splat-advanced">
+          <summary>Advanced settings</summary>
+          <label class="control">OpenAI base URL
+            <input id="splat-base-url" name="openai_base_url" type="url" value="http://localhost:8317"
+                   autocomplete="off" spellcheck="false" maxlength="2048" required aria-describedby="splat-endpoint-note">
+          </label>
+          <p id="splat-endpoint-note" class="muted">The Stackroom host sends your prompt and generated views to this endpoint.</p>
+        </details>
         <p id="splat-form-message" role="status" hidden></p>
         <button class="primary" id="splat-start" type="submit" disabled>Generate</button>
       </form>

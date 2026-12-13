@@ -26,17 +26,30 @@ uv run --project bokehforge --frozen python research/experiments/splat-generatio
 uv run --project bokehforge --frozen bokehforge review --splat-model-archive "$archive"
 ```
 
-Stackroom expands the prompt into a visual specimen description using the local
-Qwen3 language model packaged with FLUX.2 klein. SANA Sprint generates a studio
-photograph from the prompt and description. TripoSplat
-infers a 3D Gaussian representation from it. Surface normals determine the
-direction of a broad reflection lobe, and the worker refines color where the
-registered photograph agrees with the rendered surface. The export is a
-standalone degree-two PLY in metres with Z up. Its receipt records the seed,
-model revisions, effective settings, and PLY digest.
+The image client runs in its own Python environment. Configure the
+[Images API endpoint](../../../bokehforge/docs/review.md#view-and-generate-gaussian-splats)
+in **Generate splats → Advanced settings**. The batch runner uses the host's
+`OPENAI_BASE_URL` or the same localhost default. The endpoint must support
+one high-quality 2048 × 2048 image generation and eight two-image edits
+per prompt. It receives the prompt and images, and may incur usage fees.
+
+TripoSplat infers a Gaussian scaffold from the studio image. The worker
+renders eight pose guides, registers the edits to those guides and fits
+geometry and pigment with Marigold surface normals. It models directional
+radiance and exports a standalone degree-three PLY in metres with Z up.
+The reconstruction uses the seed. The image service can return different
+images on repeated requests. The receipt records the generated image
+hashes, model revisions, effective settings and PLY digest.
 
 The pinned TripoSplat inference code and model weights use the MIT license.
 [Upstream license](https://github.com/VAST-AI-Research/TripoSplat/blob/d8db9e018b413dd9c4a9fe22463781bf98e8e68d/LICENSE).
+
+## Generator selection
+
+The [macro reconstruction experiment](macro_lab/README.md) compares local
+image generators, multi-view texture fitting and directional lighting on
+a separate [fixed set of ten cases](macro_lab/results.md). Stackroom uses Chisel,
+the highest weighted score on that set.
 
 ## Reproduce the ten-case macro benchmark
 
@@ -49,7 +62,7 @@ uv run --project bokehforge --frozen python research/experiments/splat-generatio
 ```
 
 The audit checks each PLY against its recorded prompt, seed, output hash,
-Gaussian count, and degree-two color coefficients before grading.
+Gaussian count, and at least degree-two color coefficients before grading.
 
 ```sh
 uv run --project bokehforge --frozen python research/experiments/splat-generation/audit_macro_batch.py artifacts/macro-trial

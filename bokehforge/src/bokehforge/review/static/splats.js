@@ -253,6 +253,8 @@ $("camera-mode").addEventListener("change", (event) => {
 
 const example = $("splat-example");
 const prompt = $("splat-prompt");
+const baseUrl = $("splat-base-url");
+baseUrl.addEventListener("invalid", () => { $("splat-advanced").open = true; });
 
 function generationState() {
   $("splat-start").disabled = !connected || !generation || submitting || !prompt.value.trim();
@@ -274,7 +276,7 @@ $("splat-form").addEventListener("submit", async (event) => {
   submitting = true;
   generationState();
   try {
-    const input = { prompt: prompt.value.trim() };
+    const input = { prompt: prompt.value.trim(), openai_base_url: baseUrl.value.trim() };
     const seed = $("splat-seed");
     if (seed.value !== "") input.seed = seed.valueAsNumber;
     await request("/api/splats/batches", input);

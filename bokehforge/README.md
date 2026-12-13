@@ -69,7 +69,7 @@ uv run --project bokehforge --frozen bokehforge review
 ```
 
 See the [Stackroom guide](docs/review.md) for dataset selection, stacker setup, and rating export.
-Open **Gaussian splats** to navigate saved 3D Gaussian assets and queue generation with the research presets. [Splat viewer and generation](docs/review.md#view-and-generate-gaussian-splats)
+Open **Gaussian splats** to navigate saved 3D Gaussian assets and generate a standalone PLY from a prompt. Generation needs an NVIDIA GPU on Linux and an OpenAI-compatible image service. [Splat viewer and generation](docs/review.md#view-and-generate-gaussian-splats)
 
 ## Compare image-interest heatmaps
 

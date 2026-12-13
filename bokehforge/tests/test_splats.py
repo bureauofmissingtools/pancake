@@ -1,18 +1,23 @@
-from http.client import HTTPConnection
 import json
-from pathlib import Path
 import sys
+from http.client import HTTPConnection
+from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-
 from bokehforge.review.events import Events
 from bokehforge.review.server import ReviewServer
 from bokehforge.review.splat_library import GAUSSIAN_PROPERTIES, load_asset, ply_count
 from bokehforge.review.splat_models.calibration import fields, raw_rows
-from bokehforge.review.splat_models.harmonics import DC, basis, directional_rotation, estimate_radiance, sampling_directions
+from bokehforge.review.splat_models.harmonics import (
+    DC,
+    basis,
+    directional_rotation,
+    estimate_radiance,
+    sampling_directions,
+)
 from bokehforge.review.splat_models.prompt import prompt_request
 from bokehforge.review.splats import GENERATOR, Splats
 
@@ -131,7 +136,7 @@ def test_prompt_job_provisions_once_then_publishes_calibrated_directional_assets
         "created": "2020-01-01T00:00:00+00:00", "label": "Past batch",
     }))
 
-    names = sorted(GAUSSIAN_PROPERTIES) + [f"f_rest_{i}" for i in range(24)]
+    names = sorted(GAUSSIAN_PROPERTIES) + [f"f_rest_{i}" for i in range(45)]
     points = np.stack(np.meshgrid(*[np.linspace(-.5, .5, 10)] * 3), axis=-1).reshape(-1, 3)
     indices = {name: i for i, name in enumerate(names)}
     data = np.zeros((len(points), len(names)), dtype="<f4")
@@ -146,6 +151,20 @@ def test_prompt_job_provisions_once_then_publishes_calibrated_directional_assets
         + data.tobytes(),
     )
 
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-secret")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://trusted.example/v1")
+    (tmp_path / "photography.py").write_text("""import os, sys
+from pathlib import Path
+
+request = Path(sys.argv[1])
+expected = "https://custom.example/api" if Path(__file__).with_name("second").exists() else "http://localhost:8317/v1"
+assert os.environ["OPENAI_BASE_URL"] == expected
+assert os.environ["OPENAI_API_KEY"] == "local"
+if sys.argv[2] == "views":
+    assert request.with_name("shape").exists()
+    Path(__file__).with_name("second").touch()
+request.with_name(sys.argv[2]).touch()
+""")
     worker = tmp_path / "worker.py"
     worker.write_text(f"""import hashlib
 import json
@@ -155,13 +174,21 @@ import sys
 
 request = Path(sys.argv[1])
 job = json.loads(request.read_text())["job"]
-assert set(job) == {{"model_paths", "prompt", "seed"}}
+import os
+assert "OPENAI_API_KEY" not in os.environ and "OPENAI_BASE_URL" not in os.environ
+assert set(job) == {{"model_paths", "prompt", "seed", "extent_m"}}
+assert job["extent_m"] == .032
 assert job["model_paths"] == {{
-    "photo": {str(archive / "macro-splat-followup/dependencies/MaterialSplat")!r},
+    "normals": {str(archive / "macro-splat-followup/dependencies/MaterialSplat/marigold")!r},
     "shape": {str(archive / "macro-splat-followup/dependencies/TripoSplat")!r},
 }}
 assert job["prompt"] == "A 32 mm jewel beetle" and 0 <= job["seed"] < 2**32
 print("STACKROOM_STAGE Inferring octree geometry and Gaussian appearance", flush=True)
+assert request.with_name("studio").exists()
+if sys.argv[2] == "shape":
+    request.with_name("shape").touch()
+    sys.exit(0)
+assert sys.argv[2] == "fit" and request.with_name("views").exists()
 output = request.parent / "native.ply"
 copyfile({str(raw)!r}, output)
 request.with_name("generation.json").write_text(json.dumps({{
@@ -187,7 +214,11 @@ def install(runtime):
     path.touch()
 
 setup.__file__ = __file__
-setup.ModelRuntime.needs_setup = lambda self: not path.exists()
+class TestRuntime(setup.ModelRuntime):
+    def needs_setup(self):
+        self.client_python = Path(sys.executable)
+        return not path.exists()
+setup.ModelRuntime = TestRuntime
 setup.bootstrap = install
 raise SystemExit(setup.main())
 """)
@@ -217,7 +248,7 @@ raise SystemExit(setup.main())
         assert not list((store / "generated" / job["id"]).glob(".building-*"))
         asset, = app.assets()["assets"]
         assert asset["method"] == "Text-to-splat"
-        assert asset["sh_degree"] == 2
+        assert asset["sh_degree"] == 3
         cloud = app.file(asset["id"], "ply")
         assert cloud.name == "source.ply"
         assert ply_count(cloud) == asset["gaussians"]
@@ -235,7 +266,8 @@ raise SystemExit(setup.main())
         stages = [item["stage"] for snapshot in snapshots for item in snapshot["jobs"] if item["id"] == job["id"]]
         assert stages.index("Downloading the pinned models") < stages.index("Inferring octree geometry and Gaussian appearance")
         complete.clear()
-        again = app.start({"prompt": "A 32 mm jewel beetle", "seed": 0})
+        again = app.start({"prompt": "A 32 mm jewel beetle", "seed": 0,
+                           "openai_base_url": "https://custom.example/api/"})
         assert complete.wait(timeout=20)
         assert app.jobs[again["id"]]["status"] == "completed"
         assert app.jobs[again["id"]]["seed"] == 0
@@ -295,7 +327,8 @@ def test_setup_preserves_configured_python_launcher(tmp_path, monkeypatch, broke
     extension = tmp_path / "gsplat_cuda.so"
     extension.touch()
     monkeypatch.setenv("BOKEHFORGE_GSPLAT_EXTENSION", str(extension))
-    monkeypatch.setattr(runtime, "missing", lambda: [])
+    monkeypatch.setattr(runtime, "missing", list)
+    monkeypatch.setattr(runtime, "client_ready", lambda: True)
     installed = []
 
     def install(target):
@@ -309,3 +342,58 @@ def test_setup_preserves_configured_python_launcher(tmp_path, monkeypatch, broke
     assert installed == ([python] if broken else [])
     setup.bootstrap(runtime)
     assert installed == ([python] if broken else [])
+
+
+@pytest.mark.parametrize("url", [
+    "", None, [], "file:///tmp/v1", "https://", "http://localhost:99999",
+    "http://user:secret@localhost", "https://a.example?key=secret",
+    "https://a.example#secret", "http://a.example\n/path",
+])
+def test_invalid_image_endpoint(url):
+    from bokehforge.review.splat_models.endpoint import api_endpoint
+
+    with pytest.raises(ValueError, match="OpenAI base URL"):
+        api_endpoint(url)
+
+
+def test_image_endpoint_credentials_are_scoped_to_the_trusted_api():
+    from bokehforge.review.splat_models.endpoint import (
+        DEFAULT_BASE_URL,
+        client_environment,
+    )
+
+    host = {"OPENAI_API_KEY": "only-for-host", "OPENAI_ORG_ID": "private"}
+    local = client_environment(host, DEFAULT_BASE_URL)
+    assert local["OPENAI_BASE_URL"] == "http://localhost:8317/v1"
+    assert local["OPENAI_API_KEY"] == "local" and "OPENAI_ORG_ID" not in local
+    assert "localhost" in local["no_proxy"]
+    assert client_environment(host, "https://api.openai.com/")["OPENAI_API_KEY"] == "only-for-host"
+    host["OPENAI_BASE_URL"] = "https://example.org/proxy/"
+    assert client_environment(host, "https://example.org/proxy")["OPENAI_API_KEY"] == "only-for-host"
+    assert client_environment(host, "https://example.org/other")["OPENAI_API_KEY"] == "local"
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        client_environment({}, "https://api.openai.com")
+
+
+def test_setup_repairs_only_corrupt_weights_and_checks_the_replacement(tmp_path, monkeypatch, splat_setup):
+    repaired = []
+    good = tmp_path / "good"
+    bad = tmp_path / "bad"
+    good.write_bytes(b"weights")
+    bad.write_bytes(b"partial")
+    hashes = {name: splat_setup.sha256(good) for name in ("good", "bad")}
+
+    def fetch(repo, filename, *, force_download, revision, local_dir, token):
+        assert repo == "model" and revision == "rev" and force_download and token is False
+        repaired.append(filename)
+        if len(repaired) == 2:
+            (local_dir / filename).write_bytes(good.read_bytes())
+
+    hub = SimpleNamespace(snapshot_download=lambda *args, **kwargs: None, hf_hub_download=fetch)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    args = ("Fixture", "model", "rev", tmp_path, hashes.keys(), hashes)
+    with pytest.raises(ValueError, match="Digest mismatch"):
+        splat_setup.install_weights(*args)
+    splat_setup.install_weights(*args)
+    splat_setup.install_weights(*args)
+    assert repaired == ["bad", "bad"]

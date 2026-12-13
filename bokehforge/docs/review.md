@@ -106,12 +106,26 @@ prompt, then click **Generate**. Include the subject's longest dimension in the
 prompt to set its physical size. For example, describe a green jewel beetle
 that is 32 mm long. Stackroom uses 25 mm when the prompt omits a size.
 
-Stackroom expands the prompt with a local description of the specimen’s shape and
-materials, generates a studio photograph, and infers an octree of Gaussians from it.
-It fits color against the generated photograph and saves a standalone PLY with
-degree-two spherical harmonics for view-dependent color. Leave **Seed** blank for a random seed, or enter the seed shown
-on a saved asset to repeat its generation with the same prompt and model settings.
-Stackroom records the seed and model revisions with the PLY. [Pinned CUDA model setup](../../research/experiments/splat-generation/README.md)
+Open **Advanced settings** to change the **OpenAI base URL**. The default
+`http://localhost:8317` refers to the Stackroom host. A server root uses
+`/v1` automatically. Enter a path to use a different API prefix. The setting
+applies to the next submission and leaves queued jobs unchanged.
+
+Use an endpoint you trust. Each asset requires one image generation and
+eight image edits using `gpt-image-2.6`. The service receives the prompt,
+the generated studio image and rendered pose guides. Remote services may
+charge for these requests. For the OpenAI API, enter `https://api.openai.com/v1`
+and set `OPENAI_API_KEY` on the host before starting Stackroom. For a custom
+authenticated service, also set `OPENAI_BASE_URL` on the host to the same
+endpoint. Stackroom only forwards the host key to its configured endpoint.
+The default local service can run without a key.
+
+Stackroom reconstructs the subject on the host GPU, fits geometry and color
+across the generated views and saves a standalone PLY with degree-three
+spherical harmonics. Leave **Seed** blank to choose a random reconstruction
+seed. Image generation can vary even with the same seed. Stackroom records
+the seed, model revisions and image hashes with the PLY.
+[Pinned CUDA model setup](../../research/experiments/splat-generation/README.md)
 
 The first click on **Generate** queues the prompt and sets up missing
 model files and the pinned CUDA environment on the host. Setup progress appears

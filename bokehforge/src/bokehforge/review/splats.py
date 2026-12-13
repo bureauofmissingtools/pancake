@@ -16,6 +16,7 @@ from threading import RLock, Thread
 from filelock import FileLock, Timeout
 
 from .splat_library import SplatLibrary, file_revision, read_object
+from .splat_models.endpoint import DEFAULT_BASE_URL, api_endpoint
 from .splat_models.prompt import EXAMPLE_PROMPTS, export_asset, prompt_request
 from .splat_render import SplatViews
 
@@ -135,6 +136,10 @@ class Splats:
         return self.assets()
 
     def start(self, form):
+        if not isinstance(form, dict):
+            raise ValueError("Send a text prompt.")
+        form = form.copy()
+        endpoint = api_endpoint(form.pop("openai_base_url", DEFAULT_BASE_URL))
         subject = prompt_request(form)
         with self.lock:
             if self.closed:
@@ -142,7 +147,7 @@ class Splats:
             job_id = token_hex(12)
             if "seed" not in subject:
                 subject["seed"] = randbits(32)
-            job = {**subject, "id": job_id, "method": "Text-to-splat",
+            job = {**subject, "openai_base_url": endpoint, "id": job_id, "method": "Text-to-splat",
                    "status": "queued", "completed": 0, "count": 1,
                    "created": datetime.now(timezone.utc).isoformat(), "stage": "Waiting for the generator"}
             (self.store / "jobs").mkdir(parents=True, exist_ok=True)
@@ -208,7 +213,8 @@ class Splats:
         with TemporaryDirectory(prefix=".building-", dir=destination) as staging:
             output = Path(staging)
             request = output / "request.json"
-            atomic_json(request, {"job": {"prompt": job["prompt"], "seed": job["seed"]}})
+            atomic_json(request, {"job": {k: job[k] for k in ("prompt", "seed", "extent_m")},
+                                  "openai_base_url": job["openai_base_url"]})
             command = [sys.executable, str(GENERATOR), *self.generator_args, "--generate", str(request)]
             if not self._run_process(job, command, output, log, "Preparing generation"):
                 return

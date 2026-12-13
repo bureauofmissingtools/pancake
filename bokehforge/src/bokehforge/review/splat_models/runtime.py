@@ -1,48 +1,33 @@
 """Pin Stackroom's prompt-to-splat models and resolve the offline CUDA runtime."""
 
-from hashlib import file_digest, sha256 as hash_bytes
 import importlib.util
 import json
 import os
+from hashlib import file_digest
+from hashlib import sha256 as hash_bytes
 from pathlib import Path
 
-
-SANA_REPO = "Efficient-Large-Model/Sana_Sprint_1.6B_1024px_diffusers"
-SANA_REVISION = "19683c58b7ea290e55cedd8950ae1d86ada7ef96"
-SANA_FILES = (
-    "LICENSE",
+NORMAL_REPO = "prs-eth/marigold-normals-v1-1"
+NORMAL_REVISION = "09cfdd258cb281fa006cf1afcd2284376d16687d"
+NORMAL_DIGESTS = {
+    "unet/diffusion_pytorch_model.fp16.safetensors": "e90ff52ea6b56275a633cab0138ef8448fb5cffc9c1f283fb13520233b46d947",
+    "text_encoder/model.fp16.safetensors": "bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f",
+    "vae/diffusion_pytorch_model.fp16.safetensors": "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a",
+}
+NORMAL_FILES = (
+    *NORMAL_DIGESTS,
     "model_index.json",
     "scheduler/scheduler_config.json",
     "text_encoder/config.json",
-    "text_encoder/model-00001-of-00002.safetensors",
-    "text_encoder/model-00002-of-00002.safetensors",
-    "text_encoder/model.safetensors.index.json",
-    "tokenizer/special_tokens_map.json",
-    "tokenizer/tokenizer.json",
-    "tokenizer/tokenizer.model",
-    "tokenizer/tokenizer_config.json",
-    "transformer/config.json",
-    "transformer/diffusion_pytorch_model.safetensors",
+    "unet/config.json",
     "vae/config.json",
-    "vae/diffusion_pytorch_model.safetensors",
-)
-CAPTION_REPO = "black-forest-labs/FLUX.2-klein-4B"
-CAPTION_REVISION = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
-CAPTION_FILES = (
-    "LICENSE.md",
-    "text_encoder/config.json",
-    "text_encoder/generation_config.json",
-    "text_encoder/model-00001-of-00002.safetensors",
-    "text_encoder/model-00002-of-00002.safetensors",
-    "text_encoder/model.safetensors.index.json",
-    "tokenizer/added_tokens.json",
-    "tokenizer/chat_template.jinja",
     "tokenizer/merges.txt",
-    "tokenizer/special_tokens_map.json",
-    "tokenizer/tokenizer.json",
-    "tokenizer/tokenizer_config.json",
     "tokenizer/vocab.json",
+    "tokenizer/special_tokens_map.json",
+    "tokenizer/tokenizer_config.json",
 )
+
+
 TRIPO_REPO = "VAST-AI/TripoSplat"
 TRIPO_REVISION = "56a96e603204ec410c4da60c13ea4fa09a2169a9"
 TRIPO_SOURCE = "VAST-AI-Research/TripoSplat"
@@ -59,27 +44,22 @@ TRIPO_COMPONENTS = {
     "vae/flux2-vae.safetensors": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5",
     "vae/triposplat_vae_decoder_fp16.safetensors": "ed0d0c3d43b599e326845d0ec70f3cf77be9a55e2d97627ac3b34d2830763cc8",
 }
-WEIGHTS = {CAPTION_REPO: CAPTION_REVISION, SANA_REPO: SANA_REVISION, TRIPO_REPO: TRIPO_REVISION}
-GENERATION_SETTINGS = {
-    "image_size": 1024,
-    "image_guidance": 4.5,
-    "image_steps": 4,
-    "shape_steps": 32,
-    "shape_guidance": 6.0,
-    "shape_shift": 3.0,
-    "gaussians": 262144,
-    "appearance_steps": 56,
-    "caption_max_tokens": 900,
-}
-MAX_GAUSSIANS = 600_000
+WEIGHTS = {NORMAL_REPO: NORMAL_REVISION, TRIPO_REPO: TRIPO_REVISION}
+IMAGE_PACKAGES = ("openai==3.68.0", "pillow==13.0.0")
+VIEW_COUNT = 8
+MAX_GAUSSIANS = 2_200_000
 EXPORT_SETTINGS = {
-    "foreground": "connected",
-    "foreground_matte": True,
+    "foreground": "all",
+    "foreground_matte": False,
     "minimum_opacity_logit": -5.4,
     "max_gaussians": MAX_GAUSSIANS,
     "max_sh_degree": 3,
     "maximum_relative_sigma": 0.072,
 }
+
+
+def stage(message):
+    print(f"STACKROOM_STAGE {message}", flush=True)
 
 
 def sha256(path):
@@ -100,58 +80,101 @@ def load_cached_extension():
 class ModelRuntime:
     def __init__(self, store, archive=None, python=None):
         config_path = store / "runtime.json"
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
-        root = Path(archive or config.get("archive") or store / "models").expanduser().resolve()
+        config = (
+            json.loads(config_path.read_text(encoding="utf-8"))
+            if config_path.is_file()
+            else {}
+        )
+        root = (
+            Path(archive or config.get("archive") or store / "models")
+            .expanduser()
+            .resolve()
+        )
         base = root / "macro-splats/dependencies"
         follow = root / "macro-splat-followup/dependencies"
         self.store = store
         self.archive = root
-        self.photo = follow / "MaterialSplat"
+        self.normals = follow / "MaterialSplat/marigold"
+        self.client = base / "stackroom-images"
+        self.client_python = self.client / "bin/python"
+        self.client_stamp = self.client / "ready"
         self.shape = follow / "TripoSplat"
         self.managed = not (python or config.get("python"))
         self.managed_python = base / "model-env/bin/python"
         self.pending_python = base / ".stackroom-python-pending"
-        self.python = Path(python or config.get("python") or self.managed_python).expanduser()
+        self.python = Path(
+            python or config.get("python") or self.managed_python
+        ).expanduser()
         self.toolkit = base / "cuda-12.5.1"
         key = hash_bytes(str(self.python.absolute()).encode()).hexdigest()[:16]
-        self.prepared_extension = base / "stackroom-gsplat-1.5.2" / key / "gsplat_cuda.so"
+        self.prepared_extension = (
+            base / "stackroom-gsplat-1.5.2" / key / "gsplat_cuda.so"
+        )
         self.pending_models = follow / ".stackroom-models-pending"
         cached_extension = base / "cuda-extensions/gsplat_cuda/gsplat_cuda.so"
-        self.extension = config.get("gsplat_extension", cached_extension if cached_extension.is_file() else None)
+        self.extension = config.get(
+            "gsplat_extension", cached_extension if cached_extension.is_file() else None
+        )
 
     def needs_setup(self):
-        return bool(self.missing() or self.pending_python.exists() or self.pending_models.exists()
-                    or not self.environment().get("BOKEHFORGE_GSPLAT_EXTENSION"))
+        return bool(
+            not self.client_ready()
+            or self.missing()
+            or self.pending_python.exists()
+            or self.pending_models.exists()
+            or not self.environment().get("BOKEHFORGE_GSPLAT_EXTENSION")
+        )
 
     def cuda_home(self):
-        if home := os.getenv("CUDA_HOME") or os.getenv("CUDA_PATH"):
-            if (Path(home) / "bin/nvcc").is_file():
-                return Path(home)
+        home = os.getenv("CUDA_HOME") or os.getenv("CUDA_PATH")
+        if home and (Path(home) / "bin/nvcc").is_file():
+            return Path(home)
         if (self.toolkit / "bin/nvcc").is_file():
             return self.toolkit
         return None
 
-    def missing(self):
-        photo = (
-            *(f"caption/{name}" for name in CAPTION_FILES),
-            *(f"sana/{name}" for name in SANA_FILES),
+    def client_ready(self):
+        return (
+            self.client_python.is_file()
+            and self.client_stamp.is_file()
+            and self.client_stamp.read_text() == " ".join(IMAGE_PACKAGES)
+            and all(
+                any(
+                    self.client.glob(f"lib/python*/site-packages/{package}/__init__.py")
+                )
+                for package in ("openai", "PIL")
+            )
         )
-        shape = [
+
+    def missing(self):
+        files = [
+            self.python,
+            *(self.normals / name for name in NORMAL_FILES),
             *(self.shape / "code" / name for name in TRIPO_MODULES),
             *(self.shape / "weights" / name for name in TRIPO_COMPONENTS),
         ]
-        files = [self.python, *(self.photo / name for name in photo), *shape]
-        return [str(path) for path in files if not path.is_file()]
+        return [
+            str(path) for path in files if not path.is_file() or not path.stat().st_size
+        ]
 
     def job_settings(self):
-        return {"photo": str(self.photo), "shape": str(self.shape)}
+        return {"normals": str(self.normals), "shape": str(self.shape)}
 
     def environment(self):
         env = {
-            **os.environ, "HF_HUB_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
-            "PYTHONHASHSEED": "0", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
-            "PYTHONPATH": "", "HF_MODULES_CACHE": str(self.store / "hf-modules"),
+            **os.environ,
+            "HF_HUB_OFFLINE": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1",
+            "PYTHONHASHSEED": "0",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "PYTHONPATH": "",
+            "HF_MODULES_CACHE": str(self.store / "hf-modules"),
         }
+        for key in tuple(env):
+            if key.startswith("OPENAI_"):
+                del env[key]
         env.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         env.setdefault("MAX_JOBS", "3")
         env["PATH"] = str(self.python.parent) + os.pathsep + env.get("PATH", "")
@@ -162,7 +185,13 @@ class ModelRuntime:
             env["BOKEHFORGE_GSPLAT_EXTENSION"] = str(self.prepared_extension)
         if home := self.cuda_home():
             env["CUDA_HOME"] = str(home)
-            includes = sorted(self.python.parent.parent.glob("lib/python*/site-packages/nvidia/*/include"))
+            includes = sorted(
+                self.python.parent.parent.glob(
+                    "lib/python*/site-packages/nvidia/*/include"
+                )
+            )
             if includes:
-                env["CPATH"] = os.pathsep.join([*map(str, includes), *filter(None, [env.get("CPATH")])])
+                env["CPATH"] = os.pathsep.join(
+                    [*map(str, includes), *filter(None, [env.get("CPATH")])]
+                )
         return env

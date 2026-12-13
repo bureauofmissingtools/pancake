@@ -3,27 +3,26 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import platform
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 from urllib.request import urlopen
 from zipfile import ZipFile
 
+from endpoint import DEFAULT_BASE_URL, client_environment
 from filelock import FileLock, Timeout
-
 from runtime import (
-    CAPTION_FILES,
-    CAPTION_REPO,
-    CAPTION_REVISION,
-    SANA_FILES,
-    SANA_REPO,
-    SANA_REVISION,
+    IMAGE_PACKAGES,
+    NORMAL_DIGESTS,
+    NORMAL_FILES,
+    NORMAL_REPO,
+    NORMAL_REVISION,
     TRIPO_COMPONENTS,
     TRIPO_MODULES,
     TRIPO_REPO,
@@ -32,45 +31,45 @@ from runtime import (
     TRIPO_SOURCE_REVISION,
     ModelRuntime,
     sha256,
+    stage,
 )
 
 
-def stage(message):
-    print(f"STACKROOM_STAGE {message}", flush=True)
+def install_weights(label, repo, revision, folder, files, digests):
+    from huggingface_hub import hf_hub_download, snapshot_download
+
+    stage(f"Downloading {label}")
+    options = {"revision": revision, "local_dir": folder, "token": False}
+    snapshot_download(repo, allow_patterns=list(files), **options)
+    stage(f"Verifying {label} weights")
+    for name, expected in digests.items():
+        path = folder / name
+        if path.is_file() and sha256(path) == expected:
+            continue
+        # Local Hub metadata can outlive a truncated download.
+        stage(f"Repairing {label} weight file {name}")
+        hf_hub_download(repo, name, force_download=True, **options)
+        if sha256(path) != expected:
+            raise ValueError(f"Digest mismatch for {name}")
 
 
 def prepare(runtime):
-    from huggingface_hub import snapshot_download
-
-    stage("Downloading SANA Sprint")
-    snapshot_download(
-        SANA_REPO,
-        revision=SANA_REVISION,
-        local_dir=runtime.photo / "sana",
-        token=False,
-        allow_patterns=list(SANA_FILES),
+    install_weights(
+        "Marigold",
+        NORMAL_REPO,
+        NORMAL_REVISION,
+        runtime.normals,
+        NORMAL_FILES,
+        NORMAL_DIGESTS,
     )
-    stage("Downloading the local specimen-description model")
-    snapshot_download(
-        CAPTION_REPO,
-        revision=CAPTION_REVISION,
-        local_dir=runtime.photo / "caption",
-        token=False,
-        allow_patterns=list(CAPTION_FILES),
-    )
-    stage("Downloading TripoSplat")
-    weights = runtime.shape / "weights"
-    snapshot_download(
+    install_weights(
+        "TripoSplat",
         TRIPO_REPO,
-        revision=TRIPO_REVISION,
-        local_dir=weights,
-        token=False,
-        allow_patterns=[*TRIPO_COMPONENTS, "LICENSE*"],
+        TRIPO_REVISION,
+        runtime.shape / "weights",
+        [*TRIPO_COMPONENTS, "LICENSE*"],
+        TRIPO_COMPONENTS,
     )
-    stage("Verifying TripoSplat weights")
-    for name, expected in TRIPO_COMPONENTS.items():
-        if sha256(weights / name) != expected:
-            raise ValueError(f"Digest mismatch for {name}")
     stage("Installing TripoSplat inference code")
     code = runtime.shape / "code"
     code.mkdir(exist_ok=True)
@@ -87,15 +86,26 @@ def prepare(runtime):
                 raise ValueError(f"Digest mismatch for {name}")
             pending.replace(destination)
     if missing := runtime.missing():
-        raise FileNotFoundError(f"The pinned runtime is incomplete. Missing {missing[0]}")
+        raise FileNotFoundError(
+            f"The pinned runtime is incomplete. Missing {missing[0]}"
+        )
     print(f"Prepared the prompt-to-splat models at {runtime.archive}")
 
 
 # NVIDIA CUDA 12.5.1 redistributable manifest.
 CUDA_COMPONENTS = {
-    "nvcc": ("12.5.82", "ded05fe3c8d075c6c1bf892005d3c50bde3eceaa049b879fcdff6158e068e3be"),
-    "cudart": ("12.5.82", "2e92179494712a41e9ba979ac81909cccbc7cbbadac9c3e0fd217fd410270df5"),
-    "cccl": ("12.5.39", "837c4e27939478ffa3d2ad18f9a109b83c05afbe891769732c5c615e53081fc1"),
+    "nvcc": (
+        "12.5.82",
+        "ded05fe3c8d075c6c1bf892005d3c50bde3eceaa049b879fcdff6158e068e3be",
+    ),
+    "cudart": (
+        "12.5.82",
+        "2e92179494712a41e9ba979ac81909cccbc7cbbadac9c3e0fd217fd410270df5",
+    ),
+    "cccl": (
+        "12.5.39",
+        "837c4e27939478ffa3d2ad18f9a109b83c05afbe891769732c5c615e53081fc1",
+    ),
 }
 
 UV_WHEEL = (
@@ -128,13 +138,21 @@ def package_installer(directory):
         with TemporaryDirectory(dir=directory) as work:
             work = Path(work)
             wheel = work / "uv.whl"
-            download_checked(UV_WHEEL, wheel, UV_DIGEST, "Downloading the Python package installer")
+            download_checked(
+                UV_WHEEL, wheel, UV_DIGEST, "Downloading the Python package installer"
+            )
             staged = work / "installer"
             staged.mkdir()
             with ZipFile(wheel) as archive:
-                for member in ("uv-0.6.4.data/scripts/uv", "uv-0.6.4.dist-info/licenses/LICENSE-APACHE",
-                               "uv-0.6.4.dist-info/licenses/LICENSE-MIT"):
-                    with archive.open(member) as source, (staged / Path(member).name).open("wb") as output:
+                for member in (
+                    "uv-0.6.4.data/scripts/uv",
+                    "uv-0.6.4.dist-info/licenses/LICENSE-APACHE",
+                    "uv-0.6.4.dist-info/licenses/LICENSE-MIT",
+                ):
+                    with (
+                        archive.open(member) as source,
+                        (staged / Path(member).name).open("wb") as output,
+                    ):
                         shutil.copyfileobj(source, output)
             (staged / "uv").chmod(0o755)
             staged.rename(destination)
@@ -156,7 +174,12 @@ def install_toolkit(destination):
                 release.extractall(work, filter="data")
             for part in ("bin", "include", "lib", "nvvm"):
                 if (work / prefix / part).is_dir():
-                    shutil.copytree(work / prefix / part, toolkit / part, dirs_exist_ok=True, symlinks=True)
+                    shutil.copytree(
+                        work / prefix / part,
+                        toolkit / part,
+                        dirs_exist_ok=True,
+                        symlinks=True,
+                    )
         toolkit.rename(destination)
 
 
@@ -164,9 +187,15 @@ def check_cuda():
     import torch
 
     if not torch.cuda.is_available():
-        raise RuntimeError("Stackroom needs a CUDA-capable NVIDIA GPU and a working host driver.")
+        raise RuntimeError(
+            "Stackroom needs a CUDA-capable NVIDIA GPU and a working host driver."
+        )
     major, minor = torch.cuda.get_device_capability()
     os.environ.setdefault("TORCH_CUDA_ARCH_LIST", f"{major}.{minor}")
+
+
+def installer_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}
 
 
 def install_python(runtime):
@@ -176,20 +205,82 @@ def install_python(runtime):
     uv = package_installer(runtime.pending_python.parent)
     stage("Installing the pinned CUDA Python environment")
     if not python.is_file():
-        subprocess.run([uv, "venv", "--python", "3.11.9", str(python.parent.parent)], check=True)
-    command = [uv, "pip", "sync", "--color", "never", "--python", str(python),
-               str(Path(__file__).with_name("requirements-linux-cu124.txt"))]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+        subprocess.run(
+            [uv, "venv", "--python", "3.11.9", str(python.parent.parent)],
+            env=installer_env(),
+            check=True,
+        )
+    command = [
+        uv,
+        "pip",
+        "sync",
+        "--color",
+        "never",
+        "--python",
+        str(python),
+        str(Path(__file__).with_name("requirements-linux-cu124.txt")),
+    ]
+    with subprocess.Popen(
+        command,
+        env=installer_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as process:
         for line in process.stdout:
             message = line.strip()
-            if re.fullmatch(r"(?:Downloading|Downloaded) [\w.-]+(?: \([\d.]+ [KMGT]?i?B\))?", message):
+            if re.fullmatch(
+                r"(?:Downloading|Downloaded) [\w.-]+(?: \([\d.]+ [KMGT]?i?B\))?",
+                message,
+            ):
                 stage(f"{message} for the CUDA Python environment")
-            elif re.match(r"(?:Resolved|Prepared|Installed|Audited) \d+ packages?\b", message):
+            elif re.match(
+                r"(?:Resolved|Prepared|Installed|Audited) \d+ packages?\b", message
+            ):
                 stage(message)
             print(line, end="", flush=True)
         if code := process.wait():
             raise subprocess.CalledProcessError(code, command)
     runtime.pending_python.unlink()
+
+
+def install_client(runtime):
+    """Keep the network client isolated from Torch and the CUDA package pins."""
+    stage("Installing the OpenAI image client")
+    uv = package_installer(runtime.client.parent)
+    if not runtime.client_python.is_file():
+        subprocess.run(
+            [uv, "venv", "--python", sys.executable, str(runtime.client)],
+            env=installer_env(),
+            check=True,
+        )
+    command = [
+        uv,
+        "pip",
+        "install",
+        "--python",
+        str(runtime.client_python),
+        *IMAGE_PACKAGES,
+    ]
+    with subprocess.Popen(
+        command,
+        env=installer_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as process:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            if re.match(r"(Downloading|Downloaded|Installed|Resolved|Prepared) ", line):
+                stage(line.strip())
+        if code := process.wait():
+            raise subprocess.CalledProcessError(code, command)
+    subprocess.run(
+        [runtime.client_python, "-c", "import openai; from PIL import Image"],
+        env=installer_env(),
+        check=True,
+    )
+    runtime.client_stamp.write_text(" ".join(IMAGE_PACKAGES))
 
 
 def bootstrap(runtime):
@@ -198,31 +289,51 @@ def bootstrap(runtime):
     if runtime.pending_python.exists() or (runtime.managed and runtime.missing()):
         install_python(runtime)
     if not runtime.python.is_file():
-        raise FileNotFoundError(f"The configured CUDA Python executable is missing: {runtime.python}")
+        raise FileNotFoundError(
+            f"The configured CUDA Python executable is missing: {runtime.python}"
+        )
 
-    command = [str(runtime.python), str(Path(__file__).resolve()), str(runtime.archive),
-               "--store", str(runtime.store), "--python", str(runtime.python)]
+    command = [
+        str(runtime.python),
+        str(Path(__file__).resolve()),
+        str(runtime.archive),
+        "--store",
+        str(runtime.store),
+        "--python",
+        str(runtime.python),
+    ]
     env = runtime.environment()
     stage("Checking the NVIDIA CUDA driver")
-    probe = subprocess.run([*command, "--probe"], env=env)
-    if probe.returncode == 127 and not runtime.managed and not runtime.managed_python.is_file():
+    probe = subprocess.run([*command, "--probe"], env=env, check=False)
+    if (
+        probe.returncode == 127
+        and not runtime.managed
+        and not runtime.managed_python.is_file()
+    ):
         # A configured launcher may provide driver libraries and delegate to
         # the archive's managed Python. Keep it in use after repairing its target.
         install_python(runtime)
         stage("Rechecking the NVIDIA CUDA driver")
-        probe = subprocess.run([*command, "--probe"], env=env)
+        probe = subprocess.run([*command, "--probe"], env=env, check=False)
     if probe.returncode:
         raise RuntimeError(
             f"The CUDA Python probe failed (exit {probe.returncode}). See the job log for the launcher or driver error."
         )
+    if not runtime.client_ready():
+        install_client(runtime)
     if runtime.missing() or runtime.pending_models.exists():
         runtime.pending_models.parent.mkdir(parents=True, exist_ok=True)
         runtime.pending_models.touch()
         env.pop("HF_HUB_OFFLINE", None)
         # Hub uses tqdm for both HTTP and Xet byte callbacks. Enable these even on
         # the job pipe and terminate the stage before any terminal cursor escapes.
-        env.update(TQDM_POSITION="-1", TQDM_MININTERVAL="1",
-                   TQDM_BAR_FORMAT="STACKROOM_STAGE {desc} ({n_fmt}/{total_fmt}{unit})\n")
+        env.update(
+            HF_HUB_DISABLE_XET="1",
+            HF_HUB_DOWNLOAD_TIMEOUT="90",
+            TQDM_POSITION="-1",
+            TQDM_MININTERVAL="1",
+            TQDM_BAR_FORMAT="STACKROOM_STAGE {desc} ({n_fmt}/{total_fmt}{unit})\n",
+        )
         subprocess.run([*command, "--models"], env=env, check=True)
         runtime.pending_models.unlink()
     if not runtime.environment().get("BOKEHFORGE_GSPLAT_EXTENSION"):
@@ -232,8 +343,13 @@ def bootstrap(runtime):
         stage("Preparing the gsplat CUDA extension")
         compile_command = [*command, "--compile"]
         env = {**runtime.environment(), "VERBOSE": "1", "NINJA_STATUS": "[%f/%t] "}
-        with subprocess.Popen(compile_command, env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True) as process:
+        with subprocess.Popen(
+            compile_command,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as process:
             for line in process.stdout:
                 if progress := re.match(r"\[(\d+/\d+)\] ", line):
                     stage(f"Compiling the gsplat CUDA extension ({progress.group(1)})")
@@ -266,18 +382,35 @@ def ensure_setup(runtime):
                 stage("Setting up splat generation")
                 bootstrap(runtime)
     except Timeout as exc:
-        raise RuntimeError("Another Stackroom job is setting up this model archive") from exc
+        raise RuntimeError(
+            "Another Stackroom job is setting up this model archive"
+        ) from exc
 
 
 def generate(runtime, request):
-    ensure_setup(runtime)
-    # Resolve model paths here so the server's request stays valid when a
-    # checkout update changes the models required by the worker.
     payload = json.loads(request.read_text(encoding="utf-8"))
-    payload["job"]["model_paths"] = runtime.job_settings()
-    request.write_text(json.dumps(payload), encoding="utf-8")
+    job = payload["job"]
+    endpoint = payload.get(
+        "openai_base_url", os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
+    )
+    api_env = client_environment(os.environ, endpoint)
+    ensure_setup(runtime)
+    job["model_paths"] = runtime.job_settings()
+    request.write_text(json.dumps({"job": job}), encoding="utf-8")
+    api_env.update(PYTHONUNBUFFERED="1", PYTHONPATH="", PYTHONDONTWRITEBYTECODE="1")
+    gpu_env = runtime.environment()
+    client = Path(__file__).with_name("photography.py").resolve()
     worker = Path(__file__).with_name("worker.py").resolve()
-    return subprocess.run([runtime.python, worker, request], env=runtime.environment()).returncode
+    for python, script, mode, env in (
+        (runtime.client_python, client, "studio", api_env),
+        (runtime.python, worker, "shape", gpu_env),
+        (runtime.client_python, client, "views", api_env),
+        (runtime.python, worker, "fit", gpu_env),
+    ):
+        result = subprocess.run([python, script, request, mode], env=env, check=False)
+        if result.returncode:
+            return result.returncode
+    return 0
 
 
 def main():
