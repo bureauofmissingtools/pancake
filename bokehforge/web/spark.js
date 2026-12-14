@@ -1,8 +1,13 @@
+import { cachedKeys, read, readMany, save, savePage, unpack } from "./spark-cache.js";
 import {
   AmbientLight, DirectionalLight, MathUtils, Scene, WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { isMobile, PagedSplats, SparkRenderer, SplatFileType, SplatMesh } from "@sparkjsdev/spark";
+
+// Spark treats any non-Windows touch screen as mobile, including Linux
+// desktops with a mouse. Bound speculative reads more tightly on phones.
+const compact = isMobile() && !matchMedia("(any-pointer: fine)").matches;
 
 // Match splat-full.js: preserve the integrated opacity of classic PLYs at
 // 640 px. Spark already has the projected 2D covariance in pixel units.
@@ -32,24 +37,6 @@ function matchCoverage(material, antialias) {
         rgba.a = min(1.0, rgba.a * sqrt(target / area));
     }
     ${anchor}`);
-}
-
-function prepare(asset, signal, progress) {
-  return new Promise((resolve, reject) => {
-    const address = new URL("/api/splats/spark", location.href);
-    address.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    address.search = new URLSearchParams({ id: asset.id, v: asset.ply_version });
-    const socket = new WebSocket(address);
-    signal.addEventListener("abort", () => socket.close(), { once: true });
-    socket.onmessage = (message) => {
-      const { event, data } = JSON.parse(message.data);
-      if (event === "progress") return progress(data.percent, data.message);
-      if (event === "ready") resolve(data);
-      else reject(new Error(data.message));
-      socket.close();
-    };
-    socket.onclose = () => reject(new Error("Spark preparation disconnected. Reopen the splat to resume."));
-  });
 }
 
 async function readBytes(url, signal, progress, headers) {
@@ -89,14 +76,62 @@ function releaseMesh(mesh) {
 // Spark retries failed pages internally. Surface errors and stop the pager
 // so a failed download or decoder cannot leave a frozen viewport.
 class ViewPages extends PagedSplats {
-  constructor(fetchRange, onFailure) {
+  constructor(url, fetchRange, onFailure) {
     super({ fileType: SplatFileType.RAD, fetchSource: { fetchRange } });
+    this.url = url;
     this.onFailure = onFailure;
+    this.hits = new Map();
+  }
+
+  async restore(plan, progress) {
+    // Bound transient RAM. Never speculate over the network, even if the
+    // camera moves or the browser has evicted part of a previous view.
+    this.keys = await cachedKeys(this.url + "#");
+    const chunks = (plan ?? [0]).slice(0, compact ? 8 : 32).filter(id => this.keys.has(this.url + "#" + id));
+    const records = await readMany(chunks.map(id => this.url + "#" + id));
+    let done = 0;
+    const pages = await Promise.all(records.map(async record => {
+      const page = await unpack(record);
+      if (!this.abortController.signal.aborted) progress(++done / records.length);
+      return page;
+    }));
+    if (this.abortController.signal.aborted) return;
+    chunks.forEach((id, i) => {
+      if (pages[i]) this.hits.set(id, pages[i]);
+    });
   }
 
   async fetchDecodeChunk(chunk) {
     try {
-      return await super.fetchDecodeChunk(chunk);
+      if (chunk === 0) {
+        await this.restoring;
+        this.abortController.signal.throwIfAborted();
+        // Spark 2.4 starts with only the root. Give its pager the cached
+        // children now, before the first worker traversal discovers them.
+        for (const id of this.hits.keys()) {
+          if (id !== 0) this.pager.fetchPriority.push({ splats: this, chunk: id });
+        }
+        // Only the cached batch bypasses the normal network concurrency limit.
+        const limit = this.pager.numFetchers;
+        try {
+          this.pager.numFetchers = Math.max(limit, this.pager.fetchPriority.length);
+          this.pager.driveFetchers();
+        } finally {
+          this.pager.numFetchers = limit;
+        }
+      }
+      const key = this.url + "#" + chunk;
+      const hit = this.hits.get(chunk) ?? (chunk !== 0 && this.keys.has(key) && await unpack(await read(key)));
+      if (hit) {
+        this.hits.delete(chunk);
+        this.splatEncoding = hit.encoding;
+        this.numSh = hit.numSh;
+        return hit.data;
+      }
+      const data = await super.fetchDecodeChunk(chunk);
+      this.keys.add(key);
+      savePage(key, data, this.splatEncoding, this.numSh);
+      return data;
     } catch (error) {
       if (!this.abortController.signal.aborted) this.onFailure(error.message);
       throw error;
@@ -105,66 +140,107 @@ class ViewPages extends PagedSplats {
 }
 
 export class ClientSplat {
-  constructor(viewport, camera, invalidate, progress, mode, error) {
+  constructor(camera, invalidate, revision, home) {
     this.camera = camera;
-    this.progress = progress;
-    this.mode = mode;
     this.invalidate = invalidate;
-    this.error = error;
+    this.revision = revision;
+    this.home = home;
     this.controller = new AbortController();
     this.scene = new Scene();
     this.canvas = document.createElement("canvas");
     this.canvas.setAttribute("aria-hidden", "true");
-    viewport.prepend(this.canvas);
   }
 
-  async open(asset) {
+  matches(revision) {
+    return revision === this.revision && !this.controller.signal.aborted;
+  }
+
+  suspend() {
+    if (this.lastFraction !== 1 || this.controller.signal.aborted ||
+        compact || this.spark.pager.maxPages > 32) return false;
+    this.canvas.remove();
+    this.presented = false;
+    this.first = null;
+    this.lastFraction = null;
+    return true;
+  }
+
+  async open(viewport, asset, info, view, progress, mode, error) {
+    this.progress = progress;
+    this.mode = mode;
+    this.error = error;
+    viewport.prepend(this.canvas);
+    if (this.spark) return;
     const { signal } = this.controller;
+    this.url = "/api/splats/file?" + new URLSearchParams({
+      id: asset.id, part: "spark", source: asset.ply_version, v: info.version,
+    });
+    this.startView = JSON.stringify(view);
+    const plan = this.restoreView(this.startView);
+    this.progress(70, "Setting up Spark…");
     const context = this.canvas.getContext("webgl2", { alpha: false, powerPreference: "high-performance" });
     if (!context) throw new Error("Spark needs WebGL 2. Choose Server to render on the host.");
     this.canvas.addEventListener("webglcontextlost", () => this.fail("Spark lost its graphics context."), { signal });
     this.renderer = new WebGLRenderer({ canvas: this.canvas, context });
     this.renderer.setClearColor(0x191919);
-    const info = await prepare(asset, signal, this.progress);
-    signal.throwIfAborted();
-    this.progress(70, "Setting up Spark…");
-    const mobile = isMobile();
     this.spark = new SparkRenderer({
       renderer: this.renderer, onDirty: this.invalidate,
       sortRadial: false, pagedExtSplats: true, accumExtSplats: true,
       preBlurAmount: info.antialias ? 0 : .3, blurAmount: info.antialias ? .3 : 0,
       coneFov0: 60, coneFov: 110, coneFoveate: .25, behindFoveate: .05,
-      lodRenderScale: .25,
-      maxPagedSplats: Math.min(mobile ? 64 : 128, Math.ceil(info.count / 65536)) * 65536,
+      lodRenderScale: .25, lodRaycast: 0, numLodFetchers: compact ? 3 : 6,
+      maxPagedSplats: Math.min(isMobile() ? 64 : 128, Math.ceil(info.count / 65536)) * 65536,
     });
     matchCoverage(this.spark.material, info.antialias);
     this.scene.add(this.spark);
-    if (asset.mesh) await this.loadMesh(asset, signal);
-    signal.throwIfAborted();
-    const url = "/api/splats/file?" + new URLSearchParams({
-      id: asset.id, part: "spark", source: asset.ply_version, v: info.version,
-    });
     // Spark schedules page reads in view priority order. Report transfer
     // progress for the first picture, then keep refining without blocking input.
     this.progress(80, "Opening Spark index…");
-    const paged = new ViewPages(async (abort, offset, size) => {
+    let rootOffset, firstRange;
+    const fetchRange = async (abort, offset, size) => {
+      if (offset === rootOffset && firstRange) {
+        const pending = firstRange;
+        firstRange = null;
+        return pending;
+      }
+      const key = this.url + "/header/" + size;
+      if (!offset) {
+        const header = await read(key);
+        if (header) return header;
+      }
       const range = { Range: `bytes=${offset}-${offset + size - 1}` };
-      const root = offset > 0 && !this.rootReceived;
-      if (this.presented) this.refinement();
-      const result = await readBytes(url, abort, (fraction) => {
+      const root = offset === rootOffset;
+      // Give each range its own cache key. Chromium can serialize or
+      // revalidate overlapping 206 responses for a single URL.
+      const result = await readBytes(this.url + "&offset=" + offset, abort, (fraction) => {
         if (root) this.progress(80 + Math.round(17 * fraction), "Streaming the first view…");
       }, range);
-      if (root) {
-        this.rootReceived = true;
-        this.progress(98, "Drawing the first view…");
-      }
+      if (!offset) save(key, result);
+      if (root) this.progress(98, "Drawing the first view…");
       return result;
-    }, (message) => this.fail(message));
+    };
+    const paged = new ViewPages(this.url, fetchRange, message => this.fail(message));
+    const restoring = plan.then(chunks => paged.restore(chunks, fraction => {
+      this.restored = fraction * .95;
+      this.progress(80 + Math.round(17 * fraction), "Restoring cached detail…");
+      if (this.preview?.isConnected) this.mode("restore", this.restored);
+    }));
     this.splats = new SplatMesh({ paged, raycastable: false });
-    await Promise.all([paged.getRadMeta(), this.splats.initialized]);
+    const [{ meta, chunksStart }] = await Promise.all([
+      paged.getRadMeta(), this.splats.initialized, asset.mesh && this.loadMesh(asset, signal),
+    ]);
     signal.throwIfAborted();
+    // Overlap the one mandatory cold range with worker and pager setup.
+    // Spark consumes the same promise on its first decode, including errors.
+    const root = meta.chunks[0];
+    rootOffset = chunksStart + root.offset;
+    paged.restoring = restoring.then(() => {
+      if (!paged.hits.has(0) && !signal.aborted) {
+        firstRange = fetchRange(signal, rootOffset, root.bytes);
+        firstRange.catch(() => {});
+      }
+    });
     this.scene.add(this.splats);
-    return info.bounds;
   }
 
   async loadMesh(asset, signal) {
@@ -187,11 +263,67 @@ export class ClientSplat {
     this.scene.add(scene, key, new AmbientLight(0xffffff, .55));
   }
 
+  viewKey(view) {
+    // Two slots per revision keep repeated camera changes from filling
+    // storage with pictures and pushing out the actual Gaussian pages.
+    return this.revision + (view === this.home ? "/home" : "/last");
+  }
+
+  async restoreView(view) {
+    const record = await read(this.viewKey(view));
+    if (record?.view !== view) return;
+    if (record.image && !this.controller.signal.aborted) this.showSnapshot(record.image, view);
+    return record.chunks;
+  }
+
+  async showSnapshot(image, view) {
+    const preview = new Image();
+    preview.className = "splat-snapshot";
+    preview.alt = "";
+    preview.src = URL.createObjectURL(image);
+    try {
+      await preview.decode();
+      if (this.controller.signal.aborted || this.presented || this.view && this.view !== view) return;
+      this.preview = preview;
+      this.saved = view;
+      this.canvas.parentElement.append(preview);
+      this.mode("restore", this.restored ?? 0);
+    } catch {
+      // An unreadable preview should never prevent a live render.
+    } finally {
+      URL.revokeObjectURL(preview.src);
+    }
+  }
+
+  remember(view, pages) {
+    if (this.saved === view || this.encoding) return;
+    this.saved = view;
+    const key = this.viewKey(view);
+    const chunks = pages.map(page => page.chunk);
+    save(key, { view, chunks });
+    // WebGL's drawing buffer is valid only during this frame. Limit to
+    // one encoder and request a fresh draw if the camera settled again.
+    this.encoding = true;
+    this.canvas.toBlob(image => {
+      this.encoding = false;
+      if (image) save(key, { view, chunks, image });
+      if (this.presented && this.view !== view && !this.controller.signal.aborted) this.invalidate();
+    }, "image/png");
+  }
+
   firstPicture() {
     return new Promise((resolve) => { this.first = resolve; });
   }
 
-  move({ size: [width, height], mesh }) {
+  move(view) {
+    if (!this.first) return;
+    const { size: [width, height], mesh } = view;
+    this.view = JSON.stringify(view);
+    if (this.view !== this.startView && this.preview?.isConnected) {
+      this.preview.remove();
+      this.lastFraction = null;
+      this.mode(null);
+    }
     if (this.controller.signal.aborted) return;
     try {
       if (this.canvas.width !== width || this.canvas.height !== height) this.renderer.setSize(width, height, false);
@@ -217,8 +349,20 @@ export class ClientSplat {
       const { splats, chunk } = pager.fetchPriority[i];
       if (pager.getSplatsChunk(splats, chunk)) ready++;
     }
-    const fraction = ready === total ? 1 : ready / total;
-    if (fraction !== this.lastFraction) {
+    const spark = this.spark;
+    // Resident pages still have to go through traversal, GPU upload,
+    // accumulation and sorting before the new mapping is on screen.
+    const settled = ready === total && !pager.isPending() && !pager.readyUploads.length &&
+      !spark.lodDirty && spark.lastLod === spark.currentLod &&
+      !spark.sorting && !spark.sortDirty && spark.display === spark.current;
+    const fraction = settled ? 1 : Math.min(.99, ready / Math.max(1, total));
+    if (settled) {
+      this.preview?.remove();
+      this.preview = null;
+      this.remember(this.view, pager.fetchPriority.slice(0, total));
+    }
+    if (fraction !== this.lastFraction || (settled && this.settledView !== this.view)) {
+      if (settled) this.settledView = this.view;
       this.lastFraction = fraction;
       this.mode(fraction < 1 ? "refine" : "spark", fraction);
     }
@@ -233,6 +377,7 @@ export class ClientSplat {
   close() {
     if (this.controller.signal.aborted) return;
     this.controller.abort();
+    this.preview?.remove();
     this.first?.(false);
     this.splats?.dispose();
     this.spark?.dispose();

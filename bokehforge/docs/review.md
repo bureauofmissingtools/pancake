@@ -69,10 +69,24 @@ Use **Renderer** to switch between **Spark (client)**, the default, and
 Spark renders in your browser using WebGL 2. On the first open, Stackroom
 prepares a multiresolution RAD file on the server. The progress bar follows
 setup, conversion, download and the first draw. You can move the camera as
-soon as the coarse view appears. **Refining** shows how many of the pages
-requested for the current view are in memory. Spark prioritizes nearby
-detail in front of the camera and fetches byte ranges as you move. A view
-of an entire object can eventually use the whole file.
+soon as the first live view appears. **Refining** tracks the pages requested
+for the current view and stays active through the final sort and draw.
+Spark prioritizes nearby detail in front of the camera and fetches byte ranges
+as you move. A view of an entire object can eventually use the whole file.
+
+Reloading the tab restores the last settled camera. **Restoring** shows a
+saved image when the asset, camera, mesh settings and viewport match. Spark
+loads the previously visible pages together while rebuilding the live view.
+Changing the camera dismisses the image. **Reset camera** returns to the
+asset’s starting view. On desktop, switching back to a recently viewed small
+scene can also reuse its GPU resources.
+
+Stackroom caches decoded Spark pages and the starting and last views in
+IndexedDB for this site. It keeps up to 5 GiB of data, evicting the least
+recently used entries first. The browser may limit or clear storage sooner.
+Clear site data to remove these copies. If storage is unavailable, Spark
+continues streaming from the server. Reloads still contact Stackroom to
+check the asset and conversion versions.
 
 The first conversion needs Cargo, Rust and internet access on the server.
 Stackroom builds Spark 2.4.0’s CPU converter in the server user's cache.

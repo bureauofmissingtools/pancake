@@ -5,6 +5,24 @@ import { RemoteSplat } from "./splat-remote.js";
 const MOVEMENT = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "KeyR", "KeyF", "KeyQ", "KeyE",
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Equal", "Minus"]);
 
+function prepare(asset, signal, progress) {
+  return new Promise((resolve, reject) => {
+    const address = new URL("/api/splats/spark", location.href);
+    address.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    address.search = new URLSearchParams({ id: asset.id, v: asset.ply_version });
+    const socket = new WebSocket(address);
+    signal.addEventListener("abort", () => socket.close(), { once: true });
+    socket.onmessage = (message) => {
+      const { event, data } = JSON.parse(message.data);
+      if (event === "progress") return progress(data.percent, data.message);
+      if (event === "ready") resolve(data);
+      else reject(new Error(data.message));
+      socket.close();
+    };
+    socket.onclose = () => reject(new Error("Spark preparation disconnected. Reopen the splat to resume."));
+  });
+}
+
 export class SplatViewer {
   constructor(viewport, video, still, controls, onError) {
     this.viewport = viewport;
@@ -17,6 +35,7 @@ export class SplatViewer {
     this.radius = 1;
     this.distance = 1;
     this.keys = new Set();
+    this.parked = [];
     this.lastTime = 0;
     this.mode = "orbit";
     this.frame = 0;
@@ -50,8 +69,13 @@ export class SplatViewer {
 
   clear(keepCamera = false) {
     if (!keepCamera) this.cameraAssetId = null;
+    this.loadToken?.abort();
     this.loadToken = null;
-    this.renderer?.close();
+    if (this.renderer?.suspend?.()) {
+      this.parked.push(this.renderer);
+    } else {
+      this.renderer?.close();
+    }
     this.renderer = null;
     this.asset = null;
     this.keys.clear();
@@ -81,30 +105,82 @@ export class SplatViewer {
     this.setMeshVisible(this.meshVisible);
   }
 
+  pose() {
+    return {
+      size: this.size, position: this.camera.position.toArray(), quaternion: this.camera.quaternion.toArray(),
+      clip: [this.camera.near, this.camera.far], fov: this.camera.fov, mesh: this.meshVisible,
+    };
+  }
+
+  restoreCamera(revision) {
+    const saved = history.state?.spark;
+    if (saved?.revision !== revision) return;
+    this.distance = saved.distance;
+    this.orbit.target.fromArray(saved.target);
+    this.camera.position.fromArray(saved.position);
+    this.camera.quaternion.fromArray(saved.quaternion);
+    this.setFov(saved.fov);
+    this.setMeshVisible(saved.mesh);
+    this.controls.views.value = saved.view;
+    this.controls.mode.value = saved.mode;
+    this.controls.mode.dispatchEvent(new Event("change"));
+  }
+
+  rememberCamera(revision) {
+    const spark = {
+      asset: this.asset.id, revision, ...this.pose(), distance: this.distance, target: this.orbit.target.toArray(),
+      mode: this.mode, view: this.controls.views.value,
+    };
+    try {
+      history.replaceState({ spark }, "");
+    } catch { /* Browsers can throttle history writes. */ }
+  }
+
   async load(asset, onProgress, onMode, backend = "spark") {
     const keepCamera = this.cameraAssetId === asset.id;
     if (!keepCamera) this.meshVisible = true;
     this.clear(keepCamera);
-    const token = this.loadToken = {};
+    const token = this.loadToken = new AbortController();
     const fail = (message) => {
       if (token === this.loadToken) this.onError(message);
     };
-    if (backend === "spark") {
-      const { ClientSplat } = await import("./spark.js");
-      if (token !== this.loadToken) return false;
-      this.renderer = new ClientSplat(this.viewport, this.camera, () => this.invalidate(), onProgress, onMode, fail);
-    } else {
-      this.renderer = new RemoteSplat(this.video, this.still, onProgress, onMode, fail);
-    }
-    const renderer = this.renderer;
+    const configure = bounds => this.prepareView(asset,
+      new Box3(new Vector3().fromArray(bounds[0]), new Vector3().fromArray(bounds[1])), keepCamera);
     try {
-      const bounds = await renderer.open(asset);
-      if (!bounds || renderer !== this.renderer) return false;
-      this.prepareView(asset, new Box3(new Vector3().fromArray(bounds[0]), new Vector3().fromArray(bounds[1])), keepCamera);
-      return await renderer.firstPicture();
+      if (backend === "spark") {
+        const [{ ClientSplat }, info] = await Promise.all([
+          import("./spark.js"), prepare(asset, token.signal, onProgress),
+        ]);
+        token.signal.throwIfAborted();
+        const revision = JSON.stringify([asset.id, asset.ply_version, info.version,
+          asset.mesh_version, asset.mesh_transform, info.antialias]);
+        configure(info.bounds);
+        const home = keepCamera ? null : JSON.stringify(this.pose());
+        if (!keepCamera) this.restoreCamera(revision);
+        // Keep at most one previous desktop scene after the swap. Discard
+        // it too when opening a large scene that needs more GPU memory.
+        const index = this.parked.findIndex(scene => scene.matches(revision));
+        if (index >= 0) this.renderer = this.parked.splice(index, 1)[0];
+        const limit = info.count > 32 * 65536 ? 0 : 1;
+        while (this.parked.length > limit) this.parked.shift().close();
+        this.renderer ??= new ClientSplat(this.camera, () => this.invalidate(), revision, home);
+        await this.renderer.open(this.viewport, asset, info, this.pose(), onProgress, (mode, fraction) => {
+          if (token !== this.loadToken) return;
+          if (mode === "spark") this.rememberCamera(revision);
+          onMode(mode, fraction);
+        }, fail);
+      } else {
+        this.renderer = new RemoteSplat(this.video, this.still, onProgress, onMode, fail);
+        const bounds = await this.renderer.open(asset);
+        if (!bounds || token !== this.loadToken) return false;
+        configure(bounds);
+      }
+      if (token !== this.loadToken) return false;
+      this.invalidate();
+      return await this.renderer.firstPicture();
     } catch (error) {
-      renderer.close();
-      if (renderer !== this.renderer) return false;
+      if (token !== this.loadToken) return false;
+      this.renderer?.close();
       throw error;
     }
   }
@@ -275,10 +351,7 @@ export class SplatViewer {
       }
       this.lastTime = time;
       if (this.asset && this.size) {
-        this.renderer?.move({
-          size: this.size, position: this.camera.position.toArray(), quaternion: this.camera.quaternion.toArray(),
-          clip: [this.camera.near, this.camera.far], fov: this.camera.fov, mesh: this.meshVisible,
-        });
+        this.renderer?.move(this.pose());
       }
     });
   }

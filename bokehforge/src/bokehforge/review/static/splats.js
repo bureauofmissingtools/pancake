@@ -148,7 +148,7 @@ function setViewMode(mode) {
   }
 }
 
-const cameraControls = { fov: $("camera-fov") };
+const cameraControls = { fov: $("camera-fov"), views: $("camera-views"), mode: $("camera-mode") };
 
 async function renderAsset(asset, run) {
   $("splat-active-meta").textContent = summary(asset);
@@ -158,6 +158,7 @@ async function renderAsset(asset, run) {
     setViewport(message ?? (percent === 100 ? "Decoding Gaussian splats…" : "Loading Gaussian splats…"), percent);
   }, (mode, fraction) => {
     if (run !== viewing) return;
+    if (mode === "restore") $("splat-restoration").value = fraction;
     if (mode === "refine") $("splat-refinement").value = fraction;
     setViewMode(mode);
   }, $("splat-renderer").value);
@@ -181,7 +182,7 @@ async function openAsset(id) {
   }
   const url = new URL(location.href);
   url.searchParams.set("asset", id);
-  history.replaceState(null, "", url);
+  history.replaceState(history.state?.spark?.asset === id ? history.state : null, "", url);
   rememberURL("stackroom-splat-url", url.pathname + url.search);
   renderLibrary();
   viewer?.clear();

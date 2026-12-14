@@ -112,9 +112,19 @@ def test_spark_does_not_publish_failed_conversion(tmp_path, monkeypatch, problem
         cache.close()
 
 
-def review_server(tmp_path):
+def review_server(tmp_path, *, multipage=False):
     source = tmp_path / "green.ply"
     sample(source)
+    if multipage:
+        # Force a second page. Keep the center green at both detail levels.
+        grid = np.arange(257 ** 2)
+        vertices = np.zeros((len(grid), 14), dtype="<f4")
+        vertices[:, 0] = grid % 257 - 128
+        vertices[:, 1] = grid // 257 - 128
+        vertices[:, 3:] = [-1, 1, -1, 5, -.5, -.5, -.5, 1, 0, 0, 0]
+        header = source.read_text().split("end_header")[0].replace("ascii", "binary_little_endian")
+        header = header.replace("vertex 1", f"vertex {len(grid)}")
+        source.write_bytes((header + "end_header\n").encode() + vertices.tobytes())
     events = Events()
     app = Splats(SimpleNamespace(root=tmp_path, splat_root=[source]), events)
     server = ReviewServer(("127.0.0.1", 0))
@@ -159,7 +169,7 @@ def test_spark_ranges_require_current_asset_and_cache_revisions(tmp_path):
 def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path):
     if not os.environ.get("STACKROOM_SPARK_BUILD_LOD"):
         pytest.skip("Set STACKROOM_SPARK_BUILD_LOD to run the real Spark conversion and browser test")
-    server, asset = review_server(tmp_path)
+    server, asset = review_server(tmp_path, multipage=True)
     with server, sync_playwright() as pw:
         if not Path(pw.chromium.executable_path).is_file():
             pytest.skip("Install Playwright Chromium to exercise the Spark viewport")
@@ -170,10 +180,28 @@ def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path
             page = browser.new_page(viewport={"width": 1450, "height": 860})
             # Read the first draw directly, independently of headless Chromium's compositor.
             page.add_init_script("""
+                window.draws = [];
+                const gl = WebGL2RenderingContext.prototype;
+                const draw = gl.drawElementsInstanced;
+                gl.drawElementsInstanced = function(...args) {
+                    if (this.canvas.parentElement?.id === "splat-viewport" &&
+                        !this.getParameter(this.FRAMEBUFFER_BINDING)) draws.push(args.at(-1));
+                    return draw.apply(this, args);
+                };
                 const context = HTMLCanvasElement.prototype.getContext;
                 HTMLCanvasElement.prototype.getContext = function(type, options) {
                     if (type === "webgl2") options = { ...options, preserveDrawingBuffer: true };
                     return context.call(this, type, options);
+                };
+            """)
+            # Observe the transaction rather than racing asynchronous canvas encoding.
+            page.add_init_script("""
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(value, key) {
+                    if (value?.image && JSON.parse(value.view).fov === 51) {
+                        this.transaction.addEventListener("complete", () => console.log("camera saved"));
+                    }
+                    return put.call(this, value, key);
                 };
             """)
             responses, sockets, errors = [], [], []
@@ -194,13 +222,27 @@ def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path
             }""")
             assert g > 150 and b < 110 and r < 110, (r, g, b)
             assert not errors
+            settled = page.locator('[data-mode="spark"][aria-hidden="false"]')
+            expect(settled).to_be_visible(timeout=15000)
+            first, *_, final = page.evaluate("draws.filter(Boolean)")
+            assert first < final
             files = [(url, status) for url, status in responses if "/api/splats/file" in url]
             assert files and all("part=spark" in url and status == 206 for url, status in files)
             assert not any("/api/splats/render" in url for url in sockets)
             fov = page.locator("#camera-fov")
-            fov.press("ArrowRight")
+            with page.expect_console_message(lambda msg: msg.text == "camera saved", timeout=15000):
+                fov.press("ArrowRight")
             expect(fov).to_have_value("51")
             saved = fov.input_value()
+            count = page.evaluate("draws.at(-1)")
+            responses.clear()
+            page.reload()
+            expect(settled).to_be_visible(timeout=15000)
+            expect(fov).to_have_value(saved)
+            assert page.evaluate("draws.find(Boolean)") == count
+            expect(page.locator(".splat-snapshot")).to_have_count(0)
+            assert not any("part=spark" in url for url, _ in responses)
+            canvas.evaluate("canvas => { window.originalCanvas = canvas; }")
             page.route_web_socket("**/api/splats/render?*", lambda socket: socket.send(json.dumps({
                 "op": "error", "message": "No server GPU"
             })))
@@ -211,6 +253,14 @@ def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path
             expect(page.locator("#camera-fov")).to_be_enabled(timeout=15000)
             expect(fov).to_have_value(saved)
             expect(canvas).to_have_count(1)
+            assert canvas.evaluate("canvas => canvas === window.originalCanvas")
+
+            # With denied storage the regular paged path must still work.
+            page.add_init_script("Object.defineProperty(window, 'indexedDB', {get() {throw Error('denied')}})")
+            responses.clear()
+            page.reload()
+            expect(settled).to_be_visible(timeout=15000)
+            assert any("part=spark" in url and status == 206 for url, status in responses)
             assert not errors
         finally:
             browser.close()

@@ -45,7 +45,7 @@
 /* Keep every mode in the same grid cell. Wrapping the heading differently
    on a mode change resizes the viewport and starts another camera move. */
 #splat-view-mode { display: grid; }
-#splat-refinement { width: 6rem; vertical-align: middle; }
+#splat-refinement, #splat-restoration { width: 6rem; vertical-align: middle; }
 #splat-view-mode > span { grid-area: 1 / 1; }
 #splat-view-mode > [aria-hidden="true"] { visibility: hidden; }
 
@@ -82,7 +82,7 @@
   touch-action: none;
   cursor: grab;
 }
-.splat-viewport > :is(canvas, video, #splat-still) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.splat-viewport > :is(canvas, video, #splat-still, .splat-snapshot) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #splat-still img { display: block; width: 100%; height: 100%; }
 .splat-viewport:active { cursor: grabbing; }
 .splat-viewport:focus-visible::after {

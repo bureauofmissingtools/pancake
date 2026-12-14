@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/splats.css">
   <link rel="modulepreload" href="/splat-viewer.js">
+  <link rel="modulepreload" href="/splat-spark.js">
   <script type="module" src="/splats.js"></script>
 </head>
 <body>
@@ -47,6 +48,7 @@
           <h2 id="splat-active-title">3D viewer</h2>
           <span id="splat-active-meta" class="muted"></span>
           <span id="splat-view-mode" class="muted" hidden>
+            <span data-mode="restore">Restoring <progress id="splat-restoration" aria-label="Restoring saved view"></progress></span>
             <span data-mode="refine">Refining <progress id="splat-refinement" aria-label="Detail for this view"></progress></span>
             <span data-mode="spark">Local rendering</span>
             <span data-mode="video">Live video</span>

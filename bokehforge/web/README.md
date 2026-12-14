@@ -14,8 +14,11 @@ strict TypeScript and checks that the served asset matches the source.
 
 The viewer loads Spark separately from the shared Three.js camera and the
 server video client. Keep the Spark package and the converter revision in
-`src/bokehforge/review/splat_spark.py` in sync. To test conversion and WebGL
-drawing with Chromium, run from `bokehforge/` with Playwright Chromium installed.
+`src/bokehforge/review/splat_spark.py` in sync. The warm path uses Spark 2.4's pager,
+worker data layout and sort state. When updating Spark, check these in
+`spark.js` and bump the IndexedDB schema in `spark-cache.js` if cached data
+or rendering changes. To test conversion, cold and warm WebGL draws and
+storage fallback, run from `bokehforge/` with Playwright Chromium installed.
 
 ```sh
 STACKROOM_SPARK_BUILD_LOD=/path/to/build-lod uv run --frozen pytest tests/test_splat_spark.py

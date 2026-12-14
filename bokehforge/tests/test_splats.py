@@ -131,7 +131,7 @@ def test_splat_status_does_not_resize_the_camera():
     asset = {"id": "sample", "label": "A little garden gnome with a green hat and purple shirt",
              "method": "Text-to-splat", "seed": 2972522427, "gaussians": 1029999, "views": []}
     modes = {"video": "Live video", "motion": "Camera preview", "preview": "Settling to full resolution",
-             "full": "Full-resolution still"}
+             "full": "Full-resolution still", "restore": "Restoring", "refine": "Refining", "spark": "Local rendering"}
     with sync_playwright() as playwright, ReviewServer(("127.0.0.1", 0)) as server:
         if not Path(playwright.chromium.executable_path).is_file():
             pytest.skip("Install Playwright Chromium to exercise the splat viewport layout")
@@ -161,7 +161,7 @@ def test_splat_status_does_not_resize_the_camera():
                 viewport = page.locator("#splat-viewport")
                 initial = viewport.bounding_box()
                 for mode, label in modes.items():
-                    page.evaluate("mode => window.setMode(mode)", mode)
+                    page.evaluate("mode => window.setMode(mode, .5)", mode)
                     assert label in page.locator(".splat-title").inner_text()
                     assert viewport.bounding_box() == initial
         finally:
