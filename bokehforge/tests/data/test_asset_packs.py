@@ -2,12 +2,40 @@ from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
+import re
+from urllib.parse import urlsplit
 
 import pytest
 from requests import Response
 
 from bokehforge.data import _asset_packs, _asset_refinement, _photo_assets, download, generate
 from bokehforge.data._synth_models import seed_type
+
+
+def test_scan_detail_downloads():
+    """The installed catalogs pin scan textures fetched on demand by the renderer."""
+    beetle = "beetle-elytra-microdetail-height.png"
+    fungi = "fungi-cap-microdetail-height.png"
+    expected = {
+        "hercules_beetle_scan": {"scan_height": beetle},
+        "potato_beetle_scan": {"scan_height": beetle},
+        "tiger_beetle_scan": {"scan_height": beetle},
+        "porcini_scan": {"scan_height": fungi, "scan_mask": "porcini_scan-cap-mask.png"},
+        "woodland_mushroom_scan": {"scan_height": fungi, "scan_mask": "woodland_mushroom_scan-cap-mask.png"},
+    }
+    packs = _asset_packs.load_packs().records
+    packed = {"porcini_scan": "porcini-scan", "woodland_mushroom_scan": "brown-gilled-scan"}
+    for subject, roles in expected.items():
+        details = _photo_assets.SPECIMENS[subject]["detail_files"]
+        for role, filename in roles.items():
+            pin = details[role]
+            assert pin["path"] == filename
+            url = urlsplit(pin["url"])
+            assert url.scheme == "https" and url.hostname and url.path.endswith("/" + filename)
+            assert type(pin["size"]) is int and pin["size"] > 0
+            assert re.fullmatch(r"[a-f0-9]{64}", pin["sha256"])
+            if subject in packed:
+                assert packs[packed[subject]]["files"][role] == pin
 
 
 def test_shipped_disc3d_uses_pinned_original_scan_bundles():

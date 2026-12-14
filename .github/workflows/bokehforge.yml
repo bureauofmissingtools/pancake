@@ -84,18 +84,11 @@ jobs:
           assert {"LICENSE.TXT", "BLAKE3-LICENSE", "Support-NOTICE.TXT", "PROVENANCE.txt"} <= license_files
           assert files("bokehforge").joinpath("heatmaps.html").is_file()
           assert files("bokehforge.data").joinpath("sources.json").is_file()
-          scan_detail = files("bokehforge.data").joinpath("scan_detail")
-          for texture in (
-              "beetle-elytra-microdetail-height.png",
-              "fungi-cap-microdetail-height.png",
-              "porcini_scan-cap-mask.png",
-              "woodland_mushroom_scan-cap-mask.png",
-          ):
-              assert scan_detail.joinpath(texture).is_file(), texture
           assert files("bokehforge.review").joinpath("static", "index.html").is_file()
           assert files("bokehforge.review").joinpath("static", "view-state.js").is_file()
           assert files("bokehforge.review").joinpath("static", "fonts", "SpaceGrotesk-Regular.ttf").is_file()
           PY
+          python -m uv run --no-sync python -m pytest tests/data/test_asset_packs.py::test_scan_detail_downloads
       - name: Run CPU scoring and parity tests
         run: >
           python -m uv run --no-sync python -m pytest -ra -m 'not hardware_accelerator'
