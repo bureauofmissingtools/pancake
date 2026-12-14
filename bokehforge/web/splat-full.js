@@ -122,6 +122,9 @@ export class FullSplatRenderer {
     params.minPixelSize = 0;
     params.minContribution = 0;
     params.foveationStrength = 0;
+    // PlayCanvas floors the color update distance at a one-unit scene scale.
+    // For small assets, refresh view-dependent colors on every camera move.
+    params.colorUpdateAngle = 0;
     params.material.getShaderChunks("wgsl").set("gsplatModifyVS", coverageModifier);
     params.material.update();
     this.camera = new Entity("View");
