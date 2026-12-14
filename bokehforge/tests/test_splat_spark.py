@@ -177,11 +177,17 @@ def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path
         worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .02})
         worker.start()
         try:
-            page = browser.new_page(viewport={"width": 1450, "height": 860})
+            page = browser.new_page(viewport={"width": 1450, "height": 860}, device_scale_factor=2)
             # Read the first draw directly, independently of headless Chromium's compositor.
             page.add_init_script("""
                 window.draws = [];
                 const gl = WebGL2RenderingContext.prototype;
+                window.depthReads = 0;
+                const read = gl.getBufferSubData;
+                gl.getBufferSubData = function(...args) {
+                    if (args[0] === this.PIXEL_PACK_BUFFER) depthReads++;
+                    return read.apply(this, args);
+                };
                 const draw = gl.drawElementsInstanced;
                 gl.drawElementsInstanced = function(...args) {
                     if (this.canvas.parentElement?.id === "splat-viewport" &&
@@ -229,9 +235,20 @@ def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path
             files = [(url, status) for url, status in responses if "/api/splats/file" in url]
             assert files and all("part=spark" in url and status == 206 for url, status in files)
             assert not any("/api/splats/render" in url for url in sockets)
+            # Detect reduced resolution at the actual draw, independent of
+            # how quickly a high refresh display returns to the still image.
+            canvas.evaluate("""canvas => {
+                window.fullWidth = canvas.width;
+                window.smallestWidth = fullWidth;
+                new MutationObserver(() => {
+                    smallestWidth = Math.min(smallestWidth, canvas.width);
+                }).observe(canvas, {attributes: true, attributeFilter: ["width"]});
+            }""")
             fov = page.locator("#camera-fov")
             with page.expect_console_message(lambda msg: msg.text == "camera saved", timeout=15000):
                 fov.press("ArrowRight")
+            assert canvas.evaluate("canvas => smallestWidth < fullWidth && canvas.width === fullWidth")
+            assert page.evaluate("depthReads") == 0
             expect(fov).to_have_value("51")
             saved = fov.input_value()
             count = page.evaluate("draws.at(-1)")
@@ -240,6 +257,7 @@ def test_spark_client_draws_from_ranges_and_switches_without_losing_fov(tmp_path
             expect(settled).to_be_visible(timeout=15000)
             expect(fov).to_have_value(saved)
             assert page.evaluate("draws.find(Boolean)") == count
+            assert page.evaluate("depthReads") == 0
             expect(page.locator(".splat-snapshot")).to_have_count(0)
             assert not any("part=spark" in url for url, _ in responses)
             canvas.evaluate("canvas => { window.originalCanvas = canvas; }")

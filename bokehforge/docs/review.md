@@ -74,6 +74,11 @@ for the current view and stays active through the final sort and draw.
 Spark prioritizes nearby detail in front of the camera and fetches byte ranges
 as you move. A view of an entire object can eventually use the whole file.
 
+While you orbit, fly or zoom, Spark temporarily limits the number of splats
+and the drawing resolution to keep motion smooth. Slower devices can reduce
+both further during a gesture. When you stop, Spark restores the full viewport
+resolution and its usual detail budget before saving the view.
+
 Reloading the tab restores the last settled camera. **Restoring** shows a
 saved image when the asset, camera, mesh settings and viewport match. Spark
 loads the previously visible pages together while rebuilding the live view.

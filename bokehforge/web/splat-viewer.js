@@ -293,22 +293,33 @@ export class SplatViewer {
     element.addEventListener("wheel", (event) => {
       if (this.mode !== "fly") return;
       event.preventDefault();
-      this.camera.translateZ(Math.sign(event.deltaY) * this.distance * .12);
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
+      this.camera.translateZ(MathUtils.clamp(pixels / 100, -1, 1) * this.distance * .12);
       this.invalidate();
     }, { passive: false });
     element.addEventListener("keydown", (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey || !MOVEMENT.has(event.code)) return;
       event.preventDefault();
-      const first = !this.keys.has(event.code);
+      if (this.keys.has(event.code)) return;
+      this.advanceKeys(performance.now());
       this.keys.add(event.code);
-      if (first && this.asset) {
-        this.lastTime = performance.now();
-        this.navigate(.03);
-      }
       this.invalidate();
     });
-    element.addEventListener("keyup", (event) => this.keys.delete(event.code));
+    element.addEventListener("keyup", (event) => {
+      if (!this.keys.has(event.code)) return;
+      this.advanceKeys(performance.now());
+      this.keys.delete(event.code);
+      this.invalidate();
+    });
     element.addEventListener("blur", () => this.keys.clear());
+  }
+
+  advanceKeys(time) {
+    // Input events can arrive after the timestamp of the next animation
+    // frame. Keep time monotonic and preserve sub-10 ms ProMotion frames.
+    const dt = Math.min(.065, (time - this.lastTime) / 1000);
+    if (dt > 0 && this.keys.size && this.asset) this.navigate(dt);
+    this.lastTime = Math.max(this.lastTime, time);
   }
 
   navigate(dt) {
@@ -345,11 +356,8 @@ export class SplatViewer {
     if (this.frame) return;
     this.frame = requestAnimationFrame((time) => {
       this.frame = 0;
-      if (this.keys.size && this.asset) {
-        this.navigate(Math.min(.065, Math.max(.01, (time - this.lastTime) / 1000)));
-        this.invalidate();
-      }
-      this.lastTime = time;
+      this.advanceKeys(time);
+      if (this.keys.size && this.asset) this.invalidate();
       if (this.asset && this.size) {
         this.renderer?.move(this.pose());
       }

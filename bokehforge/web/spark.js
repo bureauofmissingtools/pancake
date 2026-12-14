@@ -1,3 +1,5 @@
+import { MotionQuality } from "./spark-motion.js";
+import { installDepthWorker } from "./spark-depth.js";
 import { cachedKeys, read, readMany, save, savePage, unpack } from "./spark-cache.js";
 import {
   AmbientLight, DirectionalLight, MathUtils, Scene, WebGLRenderer,
@@ -76,10 +78,11 @@ function releaseMesh(mesh) {
 // Spark retries failed pages internally. Surface errors and stop the pager
 // so a failed download or decoder cannot leave a frozen viewport.
 class ViewPages extends PagedSplats {
-  constructor(url, fetchRange, onFailure) {
+  constructor(url, fetchRange, onFailure, onStart) {
     super({ fileType: SplatFileType.RAD, fetchSource: { fetchRange } });
     this.url = url;
     this.onFailure = onFailure;
+    this.onStart = onStart;
     this.hits = new Map();
   }
 
@@ -103,6 +106,8 @@ class ViewPages extends PagedSplats {
 
   async fetchDecodeChunk(chunk) {
     try {
+      this.onStart?.(this);
+      this.onStart = null;
       if (chunk === 0) {
         await this.restoring;
         this.abortController.signal.throwIfAborted();
@@ -143,6 +148,7 @@ export class ClientSplat {
   constructor(camera, invalidate, revision, home) {
     this.camera = camera;
     this.invalidate = invalidate;
+    this.quality = new MotionQuality(invalidate);
     this.revision = revision;
     this.home = home;
     this.controller = new AbortController();
@@ -158,6 +164,7 @@ export class ClientSplat {
   suspend() {
     if (this.lastFraction !== 1 || this.controller.signal.aborted ||
         compact || this.spark.pager.maxPages > 32) return false;
+    this.quality.reset();
     this.canvas.remove();
     this.presented = false;
     this.first = null;
@@ -219,7 +226,8 @@ export class ClientSplat {
       if (root) this.progress(98, "Drawing the first view…");
       return result;
     };
-    const paged = new ViewPages(this.url, fetchRange, message => this.fail(message));
+    const paged = new ViewPages(this.url, fetchRange, message => this.fail(message),
+      pages => installDepthWorker(this.spark, pages, signal));
     const restoring = plan.then(chunks => paged.restore(chunks, fraction => {
       this.restored = fraction * .95;
       this.progress(80 + Math.round(17 * fraction), "Restoring cached detail…");
@@ -317,7 +325,6 @@ export class ClientSplat {
 
   move(view) {
     if (!this.first) return;
-    const { size: [width, height], mesh } = view;
     this.view = JSON.stringify(view);
     if (this.view !== this.startView && this.preview?.isConnected) {
       this.preview.remove();
@@ -326,8 +333,13 @@ export class ClientSplat {
     }
     if (this.controller.signal.aborted) return;
     try {
+      const { size: [width, height], budget } = this.quality.update(view, performance.now());
+      this.spark.lodSplatCount = budget;
+      // Leave time between ordering texture uploads. The live camera
+      // still draws on every input frame while the next sort is pending.
+      this.spark.minSortIntervalMs = budget ? 24 : 0;
       if (this.canvas.width !== width || this.canvas.height !== height) this.renderer.setSize(width, height, false);
-      if (this.mesh) this.mesh.visible = mesh;
+      if (this.mesh) this.mesh.visible = view.mesh;
       this.renderer.render(this.scene, this.camera);
       if (!this.presented && this.spark.activeSplats > 0) {
         this.presented = true;
@@ -352,7 +364,8 @@ export class ClientSplat {
     const spark = this.spark;
     // Resident pages still have to go through traversal, GPU upload,
     // accumulation and sorting before the new mapping is on screen.
-    const settled = ready === total && !pager.isPending() && !pager.readyUploads.length &&
+    const settled = spark.lodSplatCount === undefined && ready === total &&
+      !pager.isPending() && !pager.readyUploads.length &&
       !spark.lodDirty && spark.lastLod === spark.currentLod &&
       !spark.sorting && !spark.sortDirty && spark.display === spark.current;
     const fraction = settled ? 1 : Math.min(.99, ready / Math.max(1, total));
@@ -376,6 +389,7 @@ export class ClientSplat {
 
   close() {
     if (this.controller.signal.aborted) return;
+    this.quality.reset();
     this.controller.abort();
     this.preview?.remove();
     this.first?.(false);
