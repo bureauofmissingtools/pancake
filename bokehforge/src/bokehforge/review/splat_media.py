@@ -154,8 +154,9 @@ def main():
     def on_bus(_bus, message):
         if message.type == Gst.MessageType.ERROR:
             error, debug = message.parse_error()
-            print(debug or error, file=sys.stderr, flush=True)
-            fail(f"Viewport media pipeline failed: {error.message}")
+            # The viewer may already have closed its SCTP channel. Report the
+            # diagnostic to the session so teardown doesn't print a stale error.
+            fail(f"Viewport media pipeline failed: {error.message} ({debug or error})")
 
     bus = pipeline.get_bus()
     bus.add_signal_watch()
@@ -223,8 +224,9 @@ def main():
             send("connected", encoder=factory)
         elif state == GstWebRTC.WebRTCPeerConnectionState.FAILED:
             fail("The WebRTC connection failed. Check that the host can receive WebRTC traffic.")
-        else:
+        elif connected:
             connected = False
+            send("disconnected")
 
     peer.connect("notify::connection-state", on_connection)
 

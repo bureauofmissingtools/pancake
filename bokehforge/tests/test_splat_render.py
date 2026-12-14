@@ -1,13 +1,87 @@
+from io import BytesIO
 from pathlib import Path
+from socket import socketpair
 from struct import pack
 from subprocess import CompletedProcess
+from types import SimpleNamespace
+from unittest.mock import Mock
 
+from PIL import Image
 import pytest
+from wsproto.connection import Connection, ConnectionState, ConnectionType
+from wsproto.events import CloseConnection, Ping
 
 from bokehforge.review import splat_runtime
 from bokehforge.review.splat_library import GAUSSIAN_PROPERTIES, read_ply_header, write_render_ply
 from bokehforge.review.splat_media import video_offer
-from bokehforge.review.splat_render import motion_size, parse_pose, viewport_size
+from bokehforge.review.splat_render import SplatView, ViewSocket, motion_size, parse_pose, viewport_size
+
+
+def test_view_socket_ignores_late_media_events_during_close():
+    server, client = socketpair()
+    with server, client:
+        ws = Connection(ConnectionType.SERVER)
+        viewer = ViewSocket(SimpleNamespace(connection=server), ws)
+        browser = Connection(ConnectionType.CLIENT)
+        client.sendall(browser.send(Ping()) + browser.send(CloseConnection(code=1000)))
+        assert list(viewer.messages()) == []
+        assert ws.state == ConnectionState.CLOSED
+        viewer.send("error", message="Viewport media pipeline failed: Could not write to resource.")
+
+
+@pytest.fixture
+def viewport():
+    view = SplatView({}, None, {})
+    view.viewer = Mock()
+    view.worker = Mock()
+    view.ready = True
+    try:
+        yield view
+    finally:
+        view.close()
+
+
+def camera(revision):
+    return {"revision": revision, "mesh": False, "size": [800, 400], "fov": 40,
+            "position": [0, 0, 2], "quaternion": [0, 0, 0, 1], "clip": [.001, 100]}
+
+
+def test_stalled_webrtc_allows_camera_previews_and_full_stills(viewport):
+    viewport.renderer_timeout()
+    viewport.viewer.close.assert_not_called()
+    viewport.receive_pose(camera(1), settle=False)
+    assert viewport.inflight["kind"] == "preview"
+    viewport.receive_pixels(bytes(640 * 320 * 4))
+    assert viewport.viewer.send.call_args.kwargs["url"].startswith("data:image/jpeg;base64,")
+    # A slow viewer hasn't acknowledged the first preview. Still deliver the
+    # exact final pose without queuing intermediate previews.
+    viewport.receive_pose(camera(2), settle=False)
+    viewport.receive_pose(camera(3), settle=False)
+    assert viewport.inflight is None
+    viewport.receive_pose(camera(3), settle=True)
+    assert viewport.inflight["kind"] == "still"
+    viewport.receive_pixels(bytes(800 * 400 * 4))
+    viewport.still_job.result(timeout=5)
+    with Image.open(BytesIO(viewport.still(3, "full"))) as image:
+        assert image.size == (800, 400)
+
+
+def test_late_video_connection_and_media_failure_keep_viewport_alive(viewport):
+    viewport.receive_pose(camera(1), settle=True)
+    viewport.receive_pixels(bytes(800 * 400 * 4))
+    viewport.still_job.result(timeout=5)
+    media = Mock()
+    media.stdout = BytesIO(b'{"op":"connected"}\n{"op":"error","message":"SCTP failure"}\n')
+    viewport.media = media
+    viewport.read_media()
+    assert viewport.inflight["kind"] == "video"
+    assert viewport.inflight["revision"] == 1
+    viewport.receive_pixels(bytes(4 * viewport.inflight["width"] * viewport.inflight["height"]))
+    media.stdin.write.assert_not_called()
+    viewport.viewer.close.assert_not_called()
+    assert viewport.still(1, "full")
+    viewport.receive_pose(camera(2), settle=True)
+    assert viewport.inflight["kind"] == "still"
 
 
 @pytest.mark.parametrize("encoding", ["ascii", "binary_big_endian"])

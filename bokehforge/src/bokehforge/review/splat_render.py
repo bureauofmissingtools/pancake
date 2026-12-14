@@ -1,5 +1,6 @@
 """Serve a PlayCanvas viewport as live WebRTC video and revision-bound stills."""
 
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from io import BytesIO
@@ -18,6 +19,7 @@ from threading import Lock, RLock, Thread, Timer
 from time import monotonic
 
 from PIL import Image
+from wsproto.connection import ConnectionState
 from wsproto.events import BytesMessage, CloseConnection, Ping, TextMessage
 from wsproto.utilities import RemoteProtocolError
 
@@ -92,6 +94,11 @@ class ViewSocket:
 
     def _send(self, event):
         with self.lock:
+            # A media or renderer callback can race the viewer's close handshake.
+            if self.ws.state != ConnectionState.OPEN and not (
+                self.ws.state == ConnectionState.REMOTE_CLOSING and isinstance(event, CloseConnection)
+            ):
+                return
             self.connection.sendall(self.ws.send(event))
 
     def send(self, op, **fields):
@@ -232,6 +239,8 @@ class SplatView:
         self.closed = False
         self.ready = False
         self.connected = False
+        self.video_disabled = False
+        self.pending_preview = None
         self.bitrate = START_BITRATE
         self.quality_changed = 0.0
         self.quality = None
@@ -282,17 +291,38 @@ class SplatView:
             with suppress(OSError):
                 profile.cleanup()
 
+    def disable_video(self, reason):
+        with self.lock:
+            if self.closed or self.video_disabled:
+                return
+            self.video_disabled = True
+            self.connected = False
+            LOG.info("Using viewport previews: %s", reason)
+            with suppress(OSError, RemoteProtocolError):
+                self.send("video-disabled")
+        stop_process(self.media)
+
     def media_send(self, message, pixels=None):
+        if self.video_disabled or self.closed:
+            return
         if pixels is not None:
             message = {**message, "bytes": len(pixels)}
         encoded = json.dumps(message, separators=(",", ":")).encode()
-        with self.media_lock:
-            pipe = self.media.stdin
-            pipe.write(HEADER.pack(len(encoded)))
-            pipe.write(encoded)
-            if pixels is not None:
-                pipe.write(pixels)
-            pipe.flush()
+        try:
+            with self.media_lock:
+                pipe = self.media.stdin
+                pipe.write(HEADER.pack(len(encoded)))
+                pipe.write(encoded)
+                if pixels is not None:
+                    pipe.write(pixels)
+                pipe.flush()
+        except (OSError, ValueError) as error:
+            self.disable_video(str(error))
+
+    def renderer_timeout(self):
+        with self.lock:
+            if not self.closed and not self.ready:
+                self.fail("The server GPU did not finish loading the splat.")
 
     def serve(self, setup):
         ws = accept_websocket(self.handler)
@@ -316,13 +346,20 @@ class SplatView:
                     host = "127.0.0.1"
                 self.browser = start_browser(runtime, self.profile.name,
                                              f"http://{host}:{port}/splat-render.html#{self.token}")
-                self.start_timeout = Timer(45, self.fail, ("The server GPU or WebRTC viewport did not start.",))
+                self.start_timeout = Timer(45, self.renderer_timeout)
                 self.start_timeout.daemon = True
                 self.start_timeout.start()
             for message in self.viewer.messages():
                 op = message.get("op")
                 if op in {"move", "settle"}:
                     self.receive_pose(message, settle=op == "settle")
+                elif op == "preview-ack":
+                    with self.lock:
+                        if message.get("revision") == self.pending_preview:
+                            self.pending_preview = None
+                            self.dispatch()
+                elif op == "disable-video":
+                    self.disable_video("The browser could not start WebRTC.")
                 elif op == "offer" and isinstance(message.get("sdp"), str):
                     self.media_send({"op": "offer", "sdp": message["sdp"], **self.ice})
                 elif op == "ice" and type(message.get("index")) is int and isinstance(message.get("candidate"), str):
@@ -336,10 +373,12 @@ class SplatView:
         try:
             with self.media.stdout as stream:
                 for line in stream:
+                    if self.closed or self.video_disabled:
+                        return
                     information = json.loads(line)
                     op = information.pop("op")
                     if op == "error":
-                        self.fail(information["message"])
+                        self.disable_video(information["message"])
                         return
                     if op == "camera":
                         with suppress(ValueError, TypeError):
@@ -348,20 +387,21 @@ class SplatView:
                         with self.lock:
                             self.bitrate = information["bitrate"]
                         self.send(op, **information)
-                    elif op == "connected":
+                    elif op in {"connected", "disconnected"}:
                         with self.lock:
-                            self.connected = True
-                            if self.ready:
-                                self.start_timeout.cancel()
+                            if self.closed or self.video_disabled:
+                                return
+                            self.connected = op == "connected"
+                            # Prime a late video connection with the current pose.
+                            if self.connected and self.pose is not None:
+                                self.motion = True
                             self.dispatch()
                         self.send(op, **information)
                     elif op != "media-ready":
                         self.send(op, **information)
-            if not self.closed:
-                self.fail("The viewport encoder closed.")
+            self.disable_video("The viewport encoder closed.")
         except (OSError, ValueError, RemoteProtocolError):
-            if not self.closed:
-                self.fail("The viewport encoder disconnected.")
+            self.disable_video("The viewport encoder disconnected.")
 
     def serve_worker(self, handler):
         with self.lock:
@@ -379,8 +419,7 @@ class SplatView:
                 elif message["op"] == "ready":
                     with self.lock:
                         self.ready = True
-                        if self.connected:
-                            self.start_timeout.cancel()
+                        self.start_timeout.cancel()
                         self.dispatch()
                     self.send("ready", bounds=message["bounds"], adapter=message["adapter"])
                 elif message["op"] == "progress":
@@ -411,12 +450,15 @@ class SplatView:
             self.dispatch()
 
     def dispatch(self):
-        if self.closed or not self.ready or not self.connected or self.inflight is not None:
+        if self.closed or not self.ready or self.inflight is not None:
             return
-        if not self.motion and not self.settle:
+        # Stills travel over HTTP and never need a video connection. While ICE
+        # negotiates, allow one lightweight preview in transit and coalesce moves.
+        motion = self.motion and (self.connected or (self.pending_preview is None and not self.settle))
+        if not motion and not self.settle:
             return
         pose = self.pose
-        if self.motion:
+        if motion:
             now = monotonic()
             if now < self.next_frame:
                 if self.draw_timer is None:
@@ -424,22 +466,28 @@ class SplatView:
                     self.draw_timer.daemon = True
                     self.draw_timer.start()
                 return
-            size = motion_size(*pose["size"], self.bitrate)
-            if (self.quality is None or self.quality[0] != pose["size"] or size[0] < self.quality[1][0]
-                    or now - self.quality_changed >= 1.5):
-                if self.quality != (pose["size"], size):
-                    self.quality = (pose["size"], size)
-                    self.quality_changed = now
-            width, height, fps = self.quality[1]
-            self.next_frame = max(now, self.next_frame + 1 / fps) if self.next_frame else now + 1 / fps
-            self.motion = False
-            still = False
+            if not self.connected:
+                scale = min(1, 640 / max(pose["size"]))
+                width, height = (max(1, round(edge * scale)) for edge in pose["size"])
+                fps = 0  # No video encoder for a standalone preview.
+                self.next_frame = now + 1 / 15
+            else:
+                size = motion_size(*pose["size"], self.bitrate)
+                if (self.quality is None or self.quality[0] != pose["size"] or size[0] < self.quality[1][0]
+                        or now - self.quality_changed >= 1.5):
+                    if self.quality != (pose["size"], size):
+                        self.quality = (pose["size"], size)
+                        self.quality_changed = now
+                width, height, fps = self.quality[1]
+                self.next_frame = max(now, self.next_frame + 1 / fps) if self.next_frame else now + 1 / fps
+            kind = "video" if self.connected else "preview"
         else:
             width, height = pose["size"]
             fps = 0
             self.settle = False
-            still = True
-        self.inflight = {**pose, "width": width, "height": height, "fps": fps, "still": still}
+            kind = "still"
+        self.motion = False
+        self.inflight = {**pose, "width": width, "height": height, "fps": fps, "kind": kind}
         self.capture_started = monotonic()
         self.worker.send("draw", frame=self.inflight)
 
@@ -456,12 +504,21 @@ class SplatView:
             frame, self.inflight = self.inflight, None
             if frame is None or len(pixels) != 4 * frame["width"] * frame["height"]:
                 raise ValueError("Unexpected renderer frame size.")
-            LOG.debug("splat %s %sx%s capture and transfer %.1f ms", "still" if frame["still"] else "video",
+            kind = frame["kind"]
+            LOG.debug("splat %s %sx%s capture and transfer %.1f ms", kind,
                       frame["width"], frame["height"], (monotonic() - self.capture_started) * 1000)
-            if frame["still"]:
+            if kind == "still":
                 if not self.closed and self.pose["revision"] == frame["revision"]:
                     self.still_job = self.still_encoder.submit(self.encode_stills, frame, pixels)
-            else:
+            elif kind == "preview":
+                if not self.connected and not self.closed:
+                    image = Image.frombytes("RGBA", (frame["width"], frame["height"]), pixels)
+                    preview = BytesIO()
+                    image.convert("RGB").save(preview, "JPEG", quality=76)
+                    self.pending_preview = frame["revision"]
+                    self.send("preview", revision=frame["revision"],
+                              url="data:image/jpeg;base64," + b64encode(preview.getvalue()).decode("ascii"))
+            elif self.connected:
                 self.media_send({"op": "frame", **frame}, pixels)
             self.dispatch()
 
