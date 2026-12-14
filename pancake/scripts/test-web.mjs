@@ -667,7 +667,9 @@ async function openBrowser(t, setupScript, extraFlags = [], startPath = "/", opt
                 if (type === "pancake-import-accepted") window.importSerial++;
                 workspaceEvents.push({ at: performance.now(), type, request: event.detail?.type,
                     frames: window.control?.("frames.count")?.textContent,
-                    status: window.control?.("stack.status")?.textContent });
+                    status: window.control?.("stack.status")?.textContent,
+                    queue: window.control?.("export.queue")?.textContent,
+                    delivery: window.control?.("export.status")?.textContent });
                 if (workspaceEvents.length > 60) workspaceEvents.shift();
             }
         }
@@ -3761,6 +3763,7 @@ test("replacing an earlier file removes its receipt and keeps the close action w
                 reply({ type: "export", id: last("export").id, bytes: new Uint8Array([1]) });
             };
             await write(first);
+            await until(() => control("export.queue")?.textContent === "Result 2 of 2");
             await write(second);
             await until(() => last("drop-results") || control("export.status")?.textContent.includes("previous export"));
             if (last("drop-results") || !unsaved()) throw new Error("Replacing the only receipt cannot permit leaving.");
@@ -3965,6 +3968,7 @@ test("replacing a confirmed workfile keeps the other Retouch project in the leav
             await activateFile("project.close");
             await activate("export.before-transition");
             const write = async (generation, revision) => {
+                await until(() => control("export.summary")?.textContent.includes("Retouch revision " + revision));
                 await activate("export.confirm");
                 await until(() => last("retouch-export")?.document === generation);
                 reply({ type: "retouch-file", id: last("retouch-export").id, document: generation, revision,
