@@ -179,8 +179,14 @@ endpoint. Stackroom only forwards the host key to its configured endpoint.
 The default local service can run without a key.
 
 Stackroom reconstructs the subject on the host GPU, fits geometry and color
-across the generated views and saves a standalone PLY with degree-three
-spherical harmonics. Leave **Seed** blank to choose a random reconstruction
+across the generated views and saves a standalone PLY with degree-four
+spherical harmonics. It estimates how highlights, iridescence and transmission
+change as you orbit under fixed studio lighting. A clear object cannot refract
+a new background through this PLY. Use **Server** to see the full angular
+detail. **Spark (client)** previews the first three degrees and leaves the
+downloadable PLY unchanged.
+
+Leave **Seed** blank to choose a random reconstruction
 seed. Image generation can vary even with the same seed. Stackroom records
 the seed, model revisions and image hashes with the PLY.
 [Pinned CUDA model setup](../../research/experiments/splat-generation/README.md)

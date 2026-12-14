@@ -76,9 +76,9 @@ PLY_SCALARS = {
 }
 
 
-def write_render_ply(source, output, header):
+def write_render_ply(source, output, header, *, spark=False):
     """Convert vertex-first PLYs to the little-endian format PlayCanvas reads."""
-    if (header.encoding not in {"ascii", "binary_big_endian"} or not header.vertex_first
+    if (header.encoding not in {"ascii", "binary_big_endian", "binary_little_endian"} or not header.vertex_first
             or any(kind not in PLY_SCALARS for _, kind in header.fields)):
         raise ValueError("The GPU renderer needs a scalar, vertex-first Gaussian PLY.")
     source.seek(0)
@@ -87,11 +87,23 @@ def write_render_ply(source, output, header):
     for comment in comments:
         output.write(comment + b"\n")
     output.write(f"element vertex {header.count}\n".encode())
+    # Spark 2.4 accepts at most 15 non-DC terms per channel. Drop the last
+    # nine in each channel for its temporary input, retaining the master PLY.
+    truncate = spark and header.sh_degree == 4
+    columns = []
     for name, kind in header.fields:
-        output.write(f"property {kind} {name}\n".encode())
+        target = name
+        if truncate and name.startswith("f_rest_"):
+            channel, term = divmod(int(name[7:]), 24)
+            if term >= 15:
+                continue
+            target = f"f_rest_{channel * 15 + term}"
+        output.write(f"property {kind} {target}\n".encode())
+        columns.append((name, "<" + PLY_SCALARS[kind]))
     output.write(b"end_header\n")
-    target_type = np.dtype([(name, "<" + PLY_SCALARS[kind]) for name, kind in header.fields])
-    source_type = target_type.newbyteorder(">") if header.encoding != "ascii" else target_type
+    target_type = np.dtype(columns)
+    order = ">" if header.encoding == "binary_big_endian" else "<"
+    source_type = np.dtype([(name, order + PLY_SCALARS[kind]) for name, kind in header.fields])
     for offset in range(0, header.count, 65_536):
         count = min(65_536, header.count - offset)
         if header.encoding == "ascii":
@@ -100,6 +112,8 @@ def write_render_ply(source, output, header):
             rows = np.fromfile(source, dtype=source_type, count=count)
         if len(rows) != count:
             raise ValueError("Truncated Gaussian PLY.")
+        if len(columns) != len(header.fields):
+            rows = rows[list(target_type.names)]
         rows.astype(target_type, copy=False).tofile(output)
 
 

@@ -412,3 +412,46 @@ def test_cache_detects_interrupted_setup_and_missing_weights(tmp_path, monkeypat
     assert runtime.job_settings()["weights"] == str(hub / TRIPO_REPO)
     (hub / NORMAL_REPO / "model_index.json").unlink()
     assert runtime.needs_setup()
+
+
+def test_fourth_order_highlights_move_while_preserving_visible_mean():
+    from harmonics import fourth_order_basis, sampling_directions
+    from material import response
+
+    views = sampling_directions(96).astype("f")
+    normals = views[:4]
+    weights = np.maximum(normals @ views.T, 0)
+    weights[-1] = 0
+    design = fourth_order_basis(-views).astype("f")
+    fit = response(
+        normals, np.tile([0.5, 0.7, 0.2], (4, 1)).astype("f"),
+        np.full(4, 0.21, "f"), np.ones(4, "f"), views, weights,
+        metallic=False, film=True, design=design,
+    )
+    assert fit.shape == (4, 25, 3) and np.any(fit[:, 16:])
+    delta = design @ fit
+    assert np.isfinite(delta).all()
+    assert np.max(np.ptp(delta, axis=1)) > 0.1
+    np.testing.assert_allclose((delta * weights[:, :, None]).sum(1), 0, atol=1e-5)
+
+
+def test_hollow_preserves_rim_and_closed_end():
+    from volume import hollow
+
+    # A cylinder with dense interior support at the opening.
+    angle = np.arange(32) * (2 * np.pi / 32)
+    ring = np.column_stack([20 * np.cos(angle), 20 * np.sin(angle)])
+    rim = np.column_stack([np.tile(ring, (201, 1)), np.repeat(np.arange(201), 32)])
+    center = np.zeros((201, 3))
+    center[:, 2] = np.arange(201)
+    points = np.vstack([rim, center, center[:16]])
+    count = len(points)
+    scene = (points, np.zeros((count, 9, 3)), np.ones(count), np.zeros_like(points),
+             np.tile([1, 0, 0, 0], (count, 1)))
+    assert hollow(scene, "solid rod") is scene
+    result = hollow(scene, "tube with an open end")
+    kept = result[0]
+    assert all(len(array) == len(kept) for array in result)
+    np.testing.assert_array_equal(kept[:len(rim)], rim)
+    assert not np.any((kept == center[0]).all(1))
+    assert np.any((kept == center[-1]).all(1))

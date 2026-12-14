@@ -1,4 +1,4 @@
-"""Reference 3DGS real spherical harmonics through degree three."""
+"""Reference 3DGS real spherical harmonics through degree four."""
 
 import numpy as np
 
@@ -28,12 +28,31 @@ def basis(directions):
                             1.445305721320277*z*(xx-yy), -.5900435899266435*x*(xx-3*yy)))
 
 
+def fourth_order_basis(directions):
+    """Append the nine real fourth-order terms in channel-independent 3DGS order."""
+    from scipy.special import sph_harm_y
+
+    degree = 4
+    x, y, z = directions.T
+    theta, phi = np.arccos(np.clip(z, -1, 1)), np.arctan2(y, x)
+    positive = sph_harm_y(degree, np.arange(degree + 1), theta[:, None], phi[:, None])
+    return np.column_stack(
+        [
+            basis(directions),
+            np.sqrt(2) * positive[:, :0:-1].imag,
+            positive[:, 0].real,
+            np.sqrt(2) * positive[:, 1:].real,
+        ]
+    )
+
+
 def directional_rotation(rotation, degree):
     """Map SH coefficients to the frame in which directions are rotated by rotation."""
     directions = sampling_directions(64)
     terms = slice(1, (degree + 1)**2)
-    canonical = basis(directions)[:, terms]
-    original = basis(directions @ rotation)[:, terms]
+    evaluate = fourth_order_basis if degree == 4 else basis
+    canonical = evaluate(directions)[:, terms]
+    original = evaluate(directions @ rotation)[:, terms]
     return np.linalg.lstsq(canonical, original, rcond=None)[0]
 
 

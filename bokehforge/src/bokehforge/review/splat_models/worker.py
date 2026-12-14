@@ -1,4 +1,4 @@
-"""Stackroom's Chisel generator. Each stage runs in a fresh CUDA process."""
+"""Stackroom's multiview optics generator. Each stage runs in a fresh CUDA process."""
 
 import json
 import sys
@@ -30,18 +30,22 @@ SETTINGS = {
     "guard_views": 12,
     "edited_views": VIEW_COUNT,
     "edited_steps": 450,
-    "visibility_views": 64,
     "subdivision_budget": 1030000,
     "fiber_budget": 120000,
-    "motion_grid": 52,
-    "export_degree": 3,
-    "extinction_views": 24,
-    "color_bins": 36,
-    "glass_strength": 0.42,
     "patch_grid": 96,
-    "studio_cones": 128,
     "normal_views": VIEW_COUNT,
     "normal_steps": 4,
+}
+
+
+# Apply these after loading the scaffold so interrupted jobs also get the
+# current appearance pass without changing their recorded shape parameters.
+OPTICS_SETTINGS = {
+    "visibility_views": 96,
+    "export_degree": 4,
+    "extinction_views": 24,
+    "clear_extinction": 0.48,
+    "studio_cones": 96,
 }
 
 
@@ -164,9 +168,12 @@ def shape(folder, job):
 
 
 def fit(folder, job):
+    from extinction import solve
     from filaments import grow
     from lens import fit as fit_surface
-    from studio import illuminate, optics
+    from material import relight
+    from studio import optics
+    from volume import hollow
 
     start = monotonic()
     load_cached_extension()
@@ -175,7 +182,7 @@ def fit(folder, job):
         xyz, rot, logs, alpha, sh = (
             data[k] for k in ("xyz", "rot", "logs", "alpha", "sh")
         )
-        settings = json.loads(str(data["settings"]))
+        settings = {**json.loads(str(data["settings"])), **OPTICS_SETTINGS}
         elapsed = float(data["elapsed"])
     xyz, rot, logs, alpha, sh, settings["study_weights"] = fit_surface(
         folder,
@@ -192,46 +199,19 @@ def fit(folder, job):
     settings["edit_digests"] = [
         sha256(folder / f"edit-{i}.png") for i in range(VIEW_COUNT)
     ]
-    if optics(job["prompt"])[1]:
-        from transmission import fit as transmit
-
-        alpha, settings["transmission"] = transmit(
-            xyz,
-            rot,
-            logs,
-            alpha,
-            sh[:, 0],
-            job["prompt"],
-            glass_strength=settings["glass_strength"],
-        )
-    else:
-        from extinction import solve
-
-        stage("Estimating optical depth along overlapping paths")
-        alpha, settings["transmission"] = solve(
-            xyz,
-            rot,
-            logs,
-            alpha,
-            sh[:, 0],
-            job["prompt"],
-            views=settings["extinction_views"],
-        )
-    stage("Integrating directional radiance over visible surface elements")
-    sh = illuminate(
-        xyz,
-        rot,
-        logs,
-        alpha,
-        sh,
-        job["prompt"],
-        settings["visibility_views"],
-        degree=settings["export_degree"],
-        occlusion=settings,
+    stage("Estimating cavity structure and optical depth")
+    xyz, sh, alpha, logs, rot = hollow((xyz, sh, alpha, logs, rot), job["prompt"])
+    alpha, settings["transmission"] = solve(
+        xyz, rot, logs, alpha, sh[:, 0], job["prompt"], views=settings["extinction_views"]
     )
+    if optics(job["prompt"])[1]:
+        alpha = 1 - np.power(1 - alpha.clip(0, 0.99999), settings["clear_extinction"])
+    stage("Estimating surface visibility and pigment")
+    sh = relight(xyz, sh, alpha, logs, rot, job["prompt"], settings)
     xyz, sh, alpha, logs, rot = grow(
         xyz, sh, alpha, logs, rot, job, budget=settings["fiber_budget"]
     )
+    alpha = alpha.clip(1e-6, 1 - 1e-6)
     stage("Writing the Gaussian PLY")
     path = folder / "native.ply"
     write_gaussians(
@@ -252,14 +232,14 @@ def fit(folder, job):
         "prompt": job["prompt"],
         "image_prompt": job["image_prompt"],
         "seed": job["seed"],
-        "method": "chisel",
+        "method": "multiview-optics",
         "up": "z",
         "source_ply_sha256": sha256(path),
         "source_photo_sha256": sha256(folder / "studio.png"),
         "anchor_used": bool(settings["bundle"]),
         "orbit_center": [0, 0, 0],
         "gaussians": len(xyz),
-        "sh_degree": 3,
+        "sh_degree": settings["export_degree"],
         "settings": settings,
         "weights": WEIGHTS,
         "source_revision": TRIPO_SOURCE_REVISION,

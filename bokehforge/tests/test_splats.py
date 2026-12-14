@@ -16,6 +16,7 @@ from bokehforge.review.splat_models.harmonics import (
     basis,
     directional_rotation,
     estimate_radiance,
+    fourth_order_basis,
     sampling_directions,
 )
 from bokehforge.review.splat_models.prompt import prompt_request
@@ -53,15 +54,17 @@ def test_library_preserves_directional_color_degree(tmp_path, rest, degree):
     assert load_asset(path, {}).data["sh_degree"] == degree
 
 
-def test_second_order_radiance_rotates_with_the_object():
+@pytest.mark.parametrize(("degree", "evaluate"), [(2, basis), (4, fourth_order_basis)])
+def test_radiance_rotates_with_the_object(degree, evaluate):
     from scipy.spatial.transform import Rotation
 
     rotation = Rotation.from_euler("xyz", [22, 73, -41], degrees=True).as_matrix()
-    coefficients = np.random.default_rng(91).normal(size=(8, 3))
+    count = (degree + 1)**2
+    coefficients = np.random.default_rng(91).normal(size=(count - 1, 3))
     directions = sampling_directions(37)
-    transformed = directional_rotation(rotation, 2) @ coefficients
-    np.testing.assert_allclose(basis(directions)[:, 1:9] @ transformed,
-                               basis(directions @ rotation)[:, 1:9] @ coefficients, atol=1e-12)
+    transformed = directional_rotation(rotation, degree) @ coefficients
+    np.testing.assert_allclose(evaluate(directions)[:, 1:count] @ transformed,
+                               evaluate(directions @ rotation)[:, 1:count] @ coefficients, atol=1e-12)
 
 
 def test_surface_lobe_preserves_source_view_with_uniform_opacity():
@@ -182,7 +185,7 @@ def test_prompt_job_provisions_once_then_publishes_calibrated_directional_assets
         "created": "2020-01-01T00:00:00+00:00", "label": "Past batch",
     }))
 
-    names = sorted(GAUSSIAN_PROPERTIES) + [f"f_rest_{i}" for i in range(45)]
+    names = sorted(GAUSSIAN_PROPERTIES) + [f"f_rest_{i}" for i in range(72)]
     points = np.stack(np.meshgrid(*[np.linspace(-.5, .5, 10)] * 3), axis=-1).reshape(-1, 3)
     indices = {name: i for i, name in enumerate(names)}
     data = np.zeros((len(points), len(names)), dtype="<f4")
@@ -190,6 +193,7 @@ def test_prompt_job_provisions_once_then_publishes_calibrated_directional_assets
     data[:, indices["rot_0"]] = 1
     data[:, [indices[f"scale_{i}"] for i in range(3)]] = -4
     data[:, indices["f_rest_3"]] = .1
+    data[:, indices["f_rest_71"]] = .23
     properties = "".join(f"property float {key}\n" for key in names)
     raw = tmp_path / "input.ply"
     raw.write_bytes(
@@ -298,9 +302,10 @@ raise SystemExit(setup.main())
         assert not list((store / "generated" / job["id"]).glob(".building-*"))
         asset, = app.assets()["assets"]
         assert asset["method"] == "Text-to-splat"
-        assert asset["sh_degree"] == 3
+        assert asset["sh_degree"] == 4
         cloud = app.file(asset["id"], "ply")
         assert cloud.name == "source.ply"
+        np.testing.assert_allclose(raw_rows(cloud)[0]["f_rest_71"], .23)
         assert ply_count(cloud) == asset["gaussians"]
         assert np.ptp(fields(raw_rows(cloud)[0], "xyz"), axis=0).max() == pytest.approx(.032)
         with pytest.raises(KeyError):
@@ -682,3 +687,22 @@ def test_startup_recovers_in_queue_order_without_replaying_saved_assets(tmp_path
         assert app.jobs["manual"]["error"] == "offline"
     finally:
         app.close()
+
+
+def test_spark_preview_keeps_first_fifteen_terms_of_each_channel(tmp_path):
+    from bokehforge.review.splat_library import read_ply_header, write_render_ply
+    from bokehforge.review.splat_models.ply_writer import write_gaussians
+
+    master = tmp_path / "source.ply"
+    preview = tmp_path / "preview.ply"
+    xyz = np.zeros((2, 3))
+    coeff = np.arange(144).reshape(2, 3, 24)
+    write_gaussians(master, xyz, xyz, coeff.transpose(0, 2, 1), [1, 2], xyz,
+                    np.tile([1, 0, 0, 0], (2, 1)), comment="test")
+    with master.open("rb") as stream, preview.open("wb") as target:
+        write_render_ply(stream, target, read_ply_header(stream), spark=True)
+    rows, degree = raw_rows(preview)
+    assert degree == 3 and raw_rows(master)[1] == 4
+    np.testing.assert_array_equal(rows["opacity"], [1, 2])
+    np.testing.assert_array_equal(fields(rows, (f"f_rest_{i}" for i in range(45))),
+                                  coeff[:, :, :15].reshape(2, 45))

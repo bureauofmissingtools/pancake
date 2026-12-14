@@ -179,14 +179,14 @@ class SparkCache:
         header = ply_header(source)
         local = tmp / "scene.ply"
         progress(0, "Reading Gaussian splats…")
-        if header.encoding == "binary_little_endian":
+        if header.encoding == "binary_little_endian" and header.sh_degree != 4:
             try:
                 local.symlink_to(source.resolve())
             except OSError:
                 copyfile(source, local)
         else:
             with source.open("rb") as stream, local.open("wb") as target:
-                write_render_ply(stream, target, header)
+                write_render_ply(stream, target, header, spark=True)
             header = ply_header(local)
         info = geometry(local, header, progress)
 

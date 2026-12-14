@@ -54,7 +54,7 @@ EXPORT_SETTINGS = {
     "foreground_matte": False,
     "minimum_opacity_logit": -5.4,
     "max_gaussians": MAX_GAUSSIANS,
-    "max_sh_degree": 3,
+    "max_sh_degree": 4,
     "maximum_relative_sigma": 0.072,
 }
 

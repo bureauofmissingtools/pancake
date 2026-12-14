@@ -43,7 +43,7 @@ per prompt. It receives the prompt and images, and may incur usage fees.
 TripoSplat infers a Gaussian scaffold from the studio image. The worker
 renders eight pose guides, registers the edits to those guides and fits
 geometry and pigment with Marigold surface normals. It models directional
-radiance and exports a standalone degree-three PLY in metres with Z up.
+radiance over 96 directions and exports a standalone degree-four PLY in metres with Z up.
 The reconstruction uses the seed. The image service can return different
 images on repeated requests. The receipt records the generated image
 hashes, model revisions, effective settings and PLY digest.
