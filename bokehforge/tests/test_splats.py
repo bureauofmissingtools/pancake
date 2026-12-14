@@ -124,6 +124,52 @@ def test_splat_source_download_and_renderer_bind_to_asset_revision(tmp_path, mon
             worker.join()
 
 
+def test_splat_status_does_not_resize_the_camera():
+    from playwright.sync_api import sync_playwright
+
+    # Exercise the real heading and mode callback without a GPU or media server.
+    asset = {"id": "sample", "label": "A little garden gnome with a green hat and purple shirt",
+             "method": "Text-to-splat", "seed": 2972522427, "gaussians": 1029999, "views": []}
+    modes = {"video": "Live video", "motion": "Camera preview", "preview": "Settling to full resolution",
+             "full": "Full-resolution still"}
+    with sync_playwright() as playwright, ReviewServer(("127.0.0.1", 0)) as server:
+        if not Path(playwright.chromium.executable_path).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the splat viewport layout")
+        browser = playwright.chromium.launch(executable_path=playwright.chromium.executable_path)
+        page = browser.new_page()
+        page.route("**/splat-viewer.js", lambda route: route.fulfill(content_type="text/javascript", body="""
+            export class SplatViewer {
+              load(asset, progress, mode) { window.setMode = mode; return true; }
+            }
+        """))
+        page.route_web_socket("**/api/events", lambda socket: socket.send(json.dumps({
+            "event": "splats", "data": {"revision": "test", "serial": 0, "jobs": []}
+        })))
+        page.route("**/api/splats", lambda route: route.fulfill(json={
+            "revision": "test", "serial": 0, "assets": [asset], "unavailable": []
+        }))
+        page.route("**/api/splats/asset?*", lambda route: route.fulfill(json=asset))
+        page.route("**/api/splats/generation", lambda route: route.fulfill(json={"examples": {}}))
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            page.goto(f"http://127.0.0.1:{server.server_port}/splats?asset=sample")
+            page.locator("#splat-camera:enabled").wait_for(timeout=5000)
+            page.evaluate("document.fonts.ready")
+            for width in (375, 1024, 1120, 1280, 1520):
+                page.set_viewport_size({"width": width, "height": 900})
+                viewport = page.locator("#splat-viewport")
+                initial = viewport.bounding_box()
+                for mode, label in modes.items():
+                    page.evaluate("mode => window.setMode(mode)", mode)
+                    assert label in page.locator(".splat-title").inner_text()
+                    assert viewport.bounding_box() == initial
+        finally:
+            browser.close()
+            server.shutdown()
+            worker.join()
+
+
 def test_prompt_job_provisions_once_then_publishes_calibrated_directional_assets(tmp_path, monkeypatch):
     store = tmp_path / "splats"
     store.mkdir()

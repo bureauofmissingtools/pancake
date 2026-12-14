@@ -111,7 +111,7 @@ export class RemoteSplat {
         this.revealMotion();
         break;
       case "still": await this.showStill(message); break;
-      case "still-error": this.onMode(this.playing ? "Live video" : "Camera preview"); break;
+      case "still-error": this.onMode(this.playing ? "video" : "motion"); break;
     }
   }
 
@@ -138,7 +138,7 @@ export class RemoteSplat {
     this.still.dataset.quality = "motion";
     this.stillRevision = revision;
     this.still.hidden = false;
-    this.onMode("Camera preview");
+    this.onMode("motion");
     this.first?.(true);
   }
 
@@ -153,7 +153,7 @@ export class RemoteSplat {
         this.video.hidden = false;
         this.first?.(true);
         this.rejectFirst = null;
-        if (this.still.hidden) this.onMode("Live video");
+        if (this.still.hidden) this.onMode("video");
       }
       this.revealMotion();
     });
@@ -167,7 +167,7 @@ export class RemoteSplat {
       : presented > this.stillRevision;
     if (current) {
       this.still.hidden = true;
-      this.onMode("Live video");
+      this.onMode("video");
     }
   }
 
@@ -222,13 +222,13 @@ export class RemoteSplat {
       this.stillRevision = revision;
       this.resumePresentedFrame = undefined;
       this.still.hidden = false;
-      this.onMode(quality === "full" ? "Full-resolution still" : "Settling to full resolution");
+      this.onMode(quality);
       if (this.imageURL) URL.revokeObjectURL(this.imageURL);
       this.imageURL = imageURL;
       imageURL = null;
       if (!this.playing) this.first?.(true);
     } catch (error) {
-      if (!signal.aborted && !this.closed && revision === this.revision) this.onMode(this.playing ? "Live video" : "Camera preview");
+      if (!signal.aborted && !this.closed && revision === this.revision) this.onMode(this.playing ? "video" : "motion");
     } finally {
       if (imageURL) URL.revokeObjectURL(imageURL);
     }

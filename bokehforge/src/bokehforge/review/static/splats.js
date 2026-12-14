@@ -111,6 +111,7 @@ function applyLibrary(data) {
   else if (!selectedId) {
     $("splat-active-title").textContent = "3D viewer";
     $("splat-active-meta").textContent = "";
+    $("splat-view-mode").hidden = true;
     $("download-splat").hidden = true;
     $("splat-camera").disabled = true;
     setViewport(entries.size ? "Select a saved splat to inspect it in 3D."
@@ -141,6 +142,12 @@ function setViewport(message, percent) {
   }
 }
 
+function setViewMode(mode) {
+  for (const label of $("splat-view-mode").children) {
+    label.setAttribute("aria-hidden", String(label.dataset.mode !== mode));
+  }
+}
+
 const cameraControls = { fov: $("camera-fov") };
 
 async function renderAsset(asset, run) {
@@ -150,7 +157,7 @@ async function renderAsset(asset, run) {
     if (run !== viewing) return;
     setViewport(message ?? (percent === 100 ? "Decoding Gaussian splats…" : "Loading Gaussian splats…"), percent);
   }, (mode) => {
-    if (run === viewing) $("splat-active-meta").textContent = `${summary(asset)} · ${mode}`;
+    if (run === viewing) setViewMode(mode);
   });
   if (!ready || run !== viewing) return;
   setViewport("");
@@ -178,6 +185,8 @@ async function openAsset(id) {
   viewer?.clear();
   $("splat-active-title").textContent = preview.label;
   $("splat-active-meta").textContent = summary(preview);
+  setViewMode(null);
+  $("splat-view-mode").hidden = false;
   $("splat-camera").disabled = true;
   const download = $("download-splat");
   download.hidden = false;
