@@ -80,23 +80,23 @@ and the calibrated review cameras. The runner stops on a generation failure.
 Give an independent grader the [asset rubric](../../../bokehforge/docs/research/synth-asset-grading.md)
 and ten PLY paths in numeric order, each paired with its original prompt
 from [the fixed cases](macro-cases.json). Keep trial names out of the paths.
-Run [review.py](review.py) separately for each pair, passing one PLY
-and its required `--prompt`. Track each packet directory by input position.
-Each v16 packet includes the full spiral, 64 views and four automatically
-targeted macro regions. Inspect the surface, fine structure, boundary
-and reverse close-ups at native scale, along with their 40° motion clips
-and five-angle comparison strips. These checks apply to every grade.
-The grader also assesses every direction, including the underside.
-Regrade historical assets with fresh v16 technical evidence before
-comparing scores across rubric versions. Keep their existing blind results.
-The grader locks all ten technical assessments, then follows the
-[blind trial protocol](../../../bokehforge/docs/research/synth-asset-grading.md#one-blind-trial-per-candidate).
-Only the grader that reserves a new trial spawns a fresh nested selector.
-It sends the fixed selector instructions and the anonymous directory path
-from the index. The selector may use only the image viewer on A–J there.
-Concurrent graders wait for the same result. The grader returns ten
-[final scores](../../../bokehforge/docs/research/synth-asset-grading.md#final-score)
-in input order. Take their minimum only if all ten grades are complete.
+Use [review_batch.py](review_batch.py) from the repository root with a JSON
+array of `path` and original `prompt` pairs. The
+[asset protocol](../../../bokehforge/docs/research/synth-asset-grading.md#prepare-the-review)
+documents preparation, per-asset inspection, submission and finalization.
+
+V17 starts with the 64-direction contact sheet, three native views, four
+native detail crops and four motion sheets. Resolve diagnostic requests
+before locking each assessment. Preserve the full spiral, lossless views
+and macro sweeps for escalation. Only after all locks does the helper
+use blind trials that can change a rounded grade. Use `--exhaustive`
+for explicit full-inspection and blind-statistics studies, and
+`--reuse-only` for comparisons with saved trials. Reassess older assets
+with fresh v17 technical judgments before comparing methods. Keep
+historical results labeled by version and run calibration separately.
+
+Return ten final integers in input order. Take their minimum only if
+all ten are complete.
 
 For `-1` due to missing technical evidence, obtain that evidence and submit
 the same PLY again. Never repeat a failed blind trial. An incomplete

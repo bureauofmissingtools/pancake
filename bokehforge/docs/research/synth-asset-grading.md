@@ -1,6 +1,6 @@
 # BokehForge Synth asset-grading rubric
 
-Rubric version `synth-asset-realism-v16`.
+Rubric version `synth-asset-realism-v17`.
 
 A perfect asset matches the original generation prompt and could pass for
 a photograph of the **same physical object from any direction** at the
@@ -8,49 +8,51 @@ intended scale. Surface features persist, occlusion makes physical sense
 and optical effects respond plausibly to the viewpoint. A convincing
 front cannot excuse a broken underside.
 
-Grade **one PLY and its original prompt**. Lock the technical assessment,
-obtain one blind result and calculate one final grade. Report 0–100 or
-`-1` if a required component is unavailable.
+Grade each PLY against its original prompt. Report 0–100 or `-1` when an
+essential component is unavailable. V17 changes the inspection process.
+The six criteria, anchors, weights, deductions and ceilings are unchanged from v16.
 
 ## Who does what
 
-- **Grading alongside other work** — You perform the review and use the
-  result in the larger task. For a new trial, you spawn the blind selector.
-- **Independent review** — If a parent assigned you the review, you perform
-  the same steps and return the grades to your parent. You spawn the blind
-  selector as your own **nested subagent**. Your parent has no scoring step.
-
-In both cases you own the packet, technical judgment, trial reservation,
-validation, answer key and final calculation. The selector only ranks ten
-images. Never forward this document to the selector.
-
-**If you are assigning an independent review**, start a fresh grader with
-this rubric and an ordered list of PLY paths paired with their original
-prompts. Omit prior grades and desired outcomes.
-The grader needs access to the repository, shared BokehForge
-data and rendering tools. A new trial requires one level of delegation
-below the grader. The selector needs a local image viewer and access to
-the same `/tmp`. It receives only the fixed selector message.
+The coordinator prepares the batch, collects one locked assessment per
+input and dispatches isolated selectors only when requested by the helper.
+For independent review, give the grader this rubric and the single-asset
+`inspect` output. Omit prior grades, other candidates, method names and
+desired outcomes. Use a fresh visual context per asset. Keep only the
+structured assessment between assets. The coordinator can also perform
+technical review when working alone. Never send this rubric to a selector.
 
 ## Prepare the review
 
-From the repository root, run [review.py](../../../research/experiments/splat-generation/review.py)
-with **exactly one PLY and one required `--prompt`**. Pass the full
-original generation prompt as a single argument, before prompt expansion.
+From the repository root use
+[review_batch.py](../../../research/experiments/splat-generation/review_batch.py)
+for one or more assets. Supply an ordered JSON array of objects like
+`[{"path":"/path/to/asset.ply","prompt":"A 32 mm green jewel beetle with six legs."}]`.
+Copy the original `prompt` from the generation receipt before expansion.
+Never substitute `image_prompt` or infer the prompt from the render.
 
 ```sh
-research/experiments/splat-generation/review.py /path/to/asset.ply --prompt "A 32 mm green jewel beetle with six legs."
+grader=research/experiments/splat-generation/review_batch.py
+"$grader" prepare inputs.json
+# Set batch to the directory in the last JSON line.
+"$grader" inspect "$batch" 1
 ```
 
-If the prompt is supplied in a generation receipt, pass its `prompt`
-field explicitly. The script never infers it from `generation.json`.
-Never substitute the expanded `image_prompt` or guess from the render.
-If the original prompt is unavailable, record `-1` and skip this input.
+Use the one-based positions in `inspect` from the preparation result.
+Missing prompts or failed renders automatically lock as incomplete.
+Preserve duplicates, failures and order. The helper keeps visual evidence
+under `/tmp` and stores decisions separately in the batch directory.
+Only open the current asset's requested files. Do not paste manifests,
+videos or previous grades into the coordinator's context.
 
-Read the last stdout line as JSON. Each invocation creates a separate
-`/tmp/splat-review.*/` directory. Use `packets[0]` and the sole record in
-that directory's `manifest.json`. If the entry has `error`, record `-1`
-and skip the blind trial.
+- `prepare --reuse-only inputs.json` prohibits new selectors. A necessary
+  trial without an available result makes the grade incomplete.
+- `prepare --exhaustive inputs.json` requires the full inspection and blind
+  statistics for every complete asset. Reserve this for explicit studies.
+  Both options can be combined. Calibration is separate from routine grading.
+- [review.py](../../../research/experiments/splat-generation/review.py)
+  still accepts one PLY and one required `--prompt` to produce the packet
+  alone. Neither preparation path creates or reserves a blind trial.
 
 | Packet path | Evidence prepared upfront |
 | --- | --- |
@@ -61,7 +63,9 @@ and skip the blind trial.
 | `motion.mp4` in each macro directory | A 40° sweep about the same surface point under fixed lighting. 49 frames at 24 fps, including both ends of the two-second path. |
 | `strip.png` in each macro directory | Five native renders side by side, also saved individually as `-20.png`, `-10.png`, `+00.png`, `+10.png` and `+20.png`. |
 | `manifest.json` | Original prompt, available scale information, candidate identity, spiral poses, `macros` with targets, source pixels, selection reasons, magnifications and poses, and `macro_angles` in degrees. |
-| `lineup` in the index | Separate anonymous directory with A–J only. Leave it closed during technical assessment. |
+| `001/sphere.png` | Tight, numbered thumbnails of all 64 views, including both poles. |
+| `detail.png` per macro | Native 512 × 448 crop near the tracked point, shifted to avoid empty space. `detail_box` records its bounds. |
+| `motion.png` per macro | Nine samples from −20° to +20° in 5° steps, then three diagnostic tiles in gold. Labels give angle and zero-based frame. |
 
 The macro cameras use projected Gaussian centers, local depth, silhouette
 coverage and image gradients at two scales across the 64 views. A seeks
@@ -73,19 +77,10 @@ narrows the field of view and renders the asset again. Locator boxes
 approximate the center frame. The labels describe selection goals and
 do not establish what a patch contains.
 
-All evidence comes from this packet. Adapt how much you inspect, without
-requesting additional renders. Preparing the packet never reserves a trial.
-Concurrent graders may share an index and must keep judgments private.
-
-**For a batch**, run the command separately for each PLY–prompt pair.
-Track the original input position and returned directory together.
-Every invocation uses code `001`. Lock all technical
-assessments before consulting any blind result. Preserve input order,
-duplicates and failures. Continue past incomplete inputs. The manifest's
-`candidate` identifies PLY and backing mesh content. Reuse a technical
-assessment only when rubric version, evidence and original prompt agree.
-A changed prompt requires a new assessment but never buys another blind trial.
-Each distinct candidate gets one blind result within the pool version.
+Use only the supplied packet. Reuse an assessment only when rubric,
+evidence and original prompt agree. A changed prompt needs a new technical
+assessment and never buys a new blind trial. PLY and backing mesh content
+identify a candidate within a pool version.
 
 ## Technical review
 
@@ -106,64 +101,55 @@ Use the [scene rubric](synth-scene-grading.md) for a whole photograph.
 
 ### Adaptive evidence pass
 
-Before viewing, identify what would distinguish the requested subject
-from a similar one. Separate those defining features from other explicit
-requirements. For a broad prompt, keep the checks broad. Leave unspecified
-details open.
+Identify the defining subject features before opening images. Separate
+them from other explicit requirements. Leave unspecified details open.
+Always judge every criterion, even after finding a major failure.
 
-1. **Watch the entire overview once.** Use native video understanding,
-   frames only, 2 fps, 384 px short side. Follow all continuation pages
-   unchanged for 32 samples at 0.00–15.50 s. If unavailable, follow
-   odd views 001–063 in the thumbnail grid and note the fallback. Check
-   the bottom pole in thumbnail 064 using only that region of the sheet.
-   Note defects visible at overview size. Choose the least convincing
-   sampled direction, preferring the lower view number on a tie
-   (view number = 1 + 4 × seconds, or 064 for the bottom pole).
-2. **Inspect three or four lossless views at 1:1.** Check the weakest
-   direction, then 005, 035 and 055. Open each native view only once.
-   Complete this step even when the first view reveals a major failure.
-3. **Inspect every macro region, regardless of likely score.** Open all
-   four `+00.png` stills at 1:1. Follow each entire `motion.mp4` at 8 fps
-   or more with at least a 384 px short side. Compare all five angles on
-   each strip, using the individual lossless frames for subtle changes.
-   If native video understanding is unavailable, inspect ordered decoded
-   frames at the same sampling rate and size. Check the endpoints even
-   if the video sampler omits them. A still or strip alone cannot establish
-   temporal continuity. Record one concrete observation each for macro
-   detail and optical behavior, even when both pass. Cite region IDs and
-   angles. These required checks are outside the numbered-view budget.
-4. **Reconcile the views before scoring.** Check each observable prompt
-   requirement against the whole object. Follow distinctive features
-   across angles, including where they disappear and reappear. Check
-   whether their extent, arrangement and relationships make sense. A
-   band may stop on the back, a pattern may repeat unexpectedly or one
-   feature may split into two. For counts, reconcile the total across
-   views and check the full extent of each instance. Distinguish genuine
-   omissions or duplicates from occlusion. Judge physical plausibility
-   even where the prompt leaves the design open.
-5. **Resolve specific uncertainties.** Assign provisional anchors. If two
-   anchors remain plausible for a criterion, identify the visible difference
-   that would decide between them. For example, would a second angle show
-   that the apparent gap is an opening or a dark patch? Check the most
-   revealing unused view, breaking ties by lower view number. Prioritize
-   the question with the largest potential effect on the technical score.
-   Reassess after each view. Stop as soon as no remaining view could
-   settle such a question or after **two extra views across all criteria**
-   in this step. Do not collect more examples of a confirmed defect.
-6. **Verify potential high scores.** If the resulting technical score is
-   at least 94.5 before deductions or ceilings, also inspect views 001
-   and 064 at native scale. These mandatory checks are
-   outside the ordinary three-to-six-view budget. Recheck the subject
-   against the prompt and inspect fine detail, junctions and optical
-   behavior. If the score still qualifies, use up to two further numbered
-   views under the same decision rule as step 5. Set `full_inspection=True`
-   only after completing the high-score checks with no unresolved question
-   that could change an anchor. Otherwise the ceiling is 94.
+1. **Standard.** Open the `standard` images together in order. Trace every
+   direction in `sphere.png`, then inspect 005, 035 and 055 at native scale.
+   Inspect all four native detail crops and motion sheets. Read each sheet
+   left to right, top to bottom. Its final row shows the two sides of the
+   strongest local transition and another angle outside that neighborhood.
+   Compare material marks with glints and internal features. Reconcile
+   counts, attachment, pattern extent, occlusion and reappearance across
+   views. Identify the weakest direction, preferring lower numbers on ties.
+2. **Diagnostic.** Open the `additional` paths returned by the helper.
+   It compares every adjacent pair in all four 49-frame sweeps after
+   estimating local motion. It uses color, local contrast, changes in
+   foreground coverage and bright marks to select evidence. For jumps
+   in appearance or occlusion, follow the entire affected clip at 8 fps
+   or higher and check both frames of every flagged transition at native
+   time resolution. Transition `i` means frames `i` and `i+1` at 24 fps.
+   Inspect nearly invariant surfaces and surface-aligned bright marks on
+   the sheets. If suspicious for the material, inspect the full clip.
+   These cues can also arise from matte pigment or ordinary occlusion.
+   **They never award or deduct points.**
 
-At the stopping point, score only substantiated defects. Note any remaining
-uncertainty in the private record. A hidden detail alone earns no penalty.
-If any mandatory macro evidence is missing or unusable, or you cannot
-support all six judgments, record `-1` and skip the blind trial for this input.
+   For any ambiguous anchor or suspected defect, request the most
+   informative additional numbered view, full macro or clip in `escalate`.
+   Include the weak direction if it could affect a judgment. Resolve
+   uncertainty about optical motion with the full sweep. Review enough
+   angles to distinguish a real omission from occlusion. Stop collecting
+   examples once the consequence is clear. An anchor of 85 or more in
+   macro detail requires all four full native centers. An anchor of 85
+   or more in optical behavior requires all four full sweeps.
+3. **Exhaustive.** Mandatory at provisional technical ≥ 90, in exhaustive
+   mode, or for unresolved serious concerns. Watch the whole overview at
+   2 fps, 384 px short side, including all continuation pages. Inspect
+   001, 064 and the weakest direction at native resolution, all macro
+   centers, five-angle strips and full clips. Check every prompted feature
+   and both poles. Declare `full` only after completing these checks and
+   resolving every question that could change an anchor.
+
+For a diagnostic jump, scan the entire clip at a 192 px short side or
+larger and inspect the flagged pairs at a 384 px short side or larger.
+For ambiguous optics, high anchors and exhaustive passes, inspect all
+required clips at 384 px or larger. Always include both endpoints.
+Use ordered decoded frames at the same sampling rate and size if native
+video understanding is unavailable. If a hidden detail alone is uncertain,
+do not penalize it. If essential evidence is missing, unusable or cannot
+support a judgment, submit an error. Never lower an anchor to avoid
+escalation.
 
 ### Assign points
 
@@ -257,12 +243,26 @@ several visibly fused claws at native scale or 85 for one isolated fused tip.
 
 ## Technical score
 
-From the repository root use
-`PYTHONPATH=research/experiments/splat-generation uv run --project bokehforge --frozen python`
-and import `review`. Supply the six scores as a `points` dictionary. Call
-`review.technical_score(points)` and lock its exact fraction, the points,
-inspection status and observations before viewing any lineup, ranking or
-key. Never revise them based on the blind result.
+Submit one compact JSON object per asset. The point order is faithfulness,
+construction, geometry, macro detail, optical behavior, consistency.
+Use up to five short observations with view numbers or region IDs and
+angles. Keep a concrete observation on detail and one on optical behavior
+even if they pass. Use `checked` only for additional evidence actually
+inspected. It accepts three-digit views, `detail:A` through `detail:D`,
+`motion:A` through `motion:D`, or `full`.
+
+```sh
+"$grader" submit "$batch" 1 <<'JSON'
+{"points":[20,35,35,50,50,100],"defects":["035 shows parallel knurls.","B at 0° shows smeared ridges.","D −10° to +10° shows a glint fixed to one nick."],"checked":["035"],"escalate":["061"]}
+JSON
+```
+
+If the response contains `required`, inspect its `additional` files, revise
+the points as needed and resubmit with cumulative `checked` IDs. Clear
+resolved requests from `escalate`. Required checks persist across revisions.
+Submit `{"error":"reason"}` for an incomplete input. A `locked` response
+is final. The helper records the exact fraction, observations, inspection
+status and final grade bounds. Never revise them after seeing a blind result.
 
 ```text
 technical = 0.25 × faithfulness
@@ -276,39 +276,28 @@ technical = 0.25 × faithfulness
 
 ### One blind trial per candidate
 
-Use the same steps at either nesting depth. `packet` is the **private**
-`packet` field from this input's index entry (the path to `packet.png`).
-`lineup` is the unrelated, anonymous directory in that entry's `lineup`
-field. Never send the packet path to the selector. If the entry has
-`blind_error`, keep the technical score and mark this grade incomplete.
+Run `"$grader" advance "$batch"` only after locking all positions.
+It evaluates [both endpoints](#final-score) of the blind deduction.
+When both give the same rounded grade, it records `blind: invariant`
+without opening the blind store. The candidate retains its trial eligibility.
+Otherwise it validates an existing ranking, waits for an active trial
+on the event channel, or prepares a new anonymous lineup. Leave a waiting
+call running. A failed or expired attempt is terminal.
 
-1. **Reserve or reuse.** After locking the batch, call
-   `review.reserve_blind_trial(packet)` once per distinct candidate.
-   If you cannot spawn a fresh child that can view local images in the
-   same `/tmp`, pass `can_spawn=False` to reuse an existing result only.
-   If the call returns a ranking, it has already been validated. Skip
-   directly to [final scoring](#final-score).
-   If another grader owns the trial, the call waits for its result.
-   Leave that call running and collect its output. Never start another
-   reservation or selector for that candidate while waiting. Finish and
-   save any trial you own before waiting on another candidate.
-2. **Only a return value of `None` authorizes one new selector.** Spawn
-   a fresh child with no inherited conversation or memory
-   (`fork_turns="none"` where available). Use a neutral task name.
-   Restrict tools to image viewing where supported. Otherwise enforce the
-   same limits in the message. Replace `<DIR>` below with the absolute
-   `lineup` path. Send exactly that block once. Never add the input name,
-   prompt, rubric, other lineups, scores, key, metadata or hints.
-3. **Close your reservation.** Pass the sole unedited reply text to
-   `review.save_blind_ranking(packet, reply)`. If dispatch fails, the
-   selector breaks isolation, or no reply arrives, call
-   `review.save_blind_ranking(packet, None)` to close the trial and wake
-   waiters. Invalid replies close the trial automatically. Do not repair,
-   resubmit, redraw, ask follow-up questions or substitute your own guess.
-
-The reservation expires after 10 minutes. A closed or expired attempt
-without a validated ranking is terminal. If a blind helper fails, record
-the reason and use `-1` for that candidate. Continue with other inputs.
+1. **Only a new `dispatch` response authorizes a selector.** Start one
+   fresh child with a neutral name, no inherited context or memory
+   (`fork_turns="none"` where available), and only image viewing access
+   where supported. Send exactly the block below after replacing `<DIR>`
+   with the returned `dispatch` path. Never include the prompt, packet,
+   position, other candidates, scores, metadata or hints.
+2. Pass the sole unedited response on stdin to
+   `"$grader" reply "$batch" POSITION` with the returned position.
+   Use `"$grader" fail "$batch" POSITION` on dispatch failure, broken
+   isolation or missing reply. A reservation expires after 10 minutes.
+   Do not retry, redraw, repair or guess.
+3. Each reply or failure advances automatically. Follow any new dispatch
+   once. Stop at `grades`. No selector is needed for a saved result.
+   The current candidate's selector must finish before another is started.
 
 ### Selector instructions
 
@@ -318,9 +307,10 @@ Your only task is to rank the ten images in this directory:
 
 STRICT ACCESS LIMITS. Use ONLY the image viewer to open A.png, B.png,
 C.png, D.png, E.png, F.png, G.png, H.png, I.png and J.png directly in
-that directory, in letter order. If a tool wrapper is required, use it
-only to call the image viewer and display its pixels. Never list files,
-read metadata, inspect bytes, use a shell, run analysis code, search,
+that directory, in letter order. Use one batched invocation for all ten
+when supported. Use a tool wrapper only to call the image viewer and
+display its pixels. Never list files, read metadata, inspect bytes,
+use a shell, run analysis code, search,
 browse, delegate, or access anything outside this directory. Never open
 the parent directory, other files or prior context. If you cannot view
 all ten within these limits, stop without guessing.
@@ -340,9 +330,8 @@ are allowed. No commentary, markdown, explanations or additional fields.
 
 ## Final score
 
-Use `review.final_grade(packet, points, defects, full_inspection=completed)`
-with the locked assessment. It validates the saved ranking before opening
-the key. For the synthetic ID, `p` is its integer percentage and `rank` is
+For a required trial, `review.final_grade` validates the saved ranking
+before opening the key. For the synthetic ID, `p` is its integer percentage and `rank` is
 its position starting at 1, averaged across ties. Two tied for first have
 rank 1.5. An even split gives 10% and rank 5.5.
 
@@ -352,8 +341,13 @@ deduction = 20 × quality_factor × max(0, p - 10) / (90 × rank)
 final = floor(min(ceiling, max(0, technical - deduction)) + 0.5)
 ```
 
-Round once, with halves rounded up. A valid blind result is required even
-when technical ≤ 50 or p ≤ 10 and the deduction is zero. For example, at
+Round once, with halves rounded up. The smallest possible deduction
+is zero. The largest occurs at p = 100, rank = 1. Apply the ceiling and
+round at both endpoints using exact fractions. Equal integers prove
+every valid ranking has the same final grade. In that case the ranking,
+probability, rank and deduction remain null unless exhaustive statistics
+were requested. For example, technical 57 with a ceiling of 50 gives 50
+even with the maximum deduction of 2.8. At
 technical 80, p = 40 and rank 1 the deduction is 4, giving 76 if uncapped.
 At technical 100 and p = 100 the deduction is 20.
 
@@ -373,27 +367,10 @@ The helper applies the lowest applicable ceiling **after** the deduction.
 
 ## Report the result
 
-Keep the authored record short. Supply the six points and a list of up
-to five brief, free-form observations with view numbers or timestamps.
-Prioritize the most consequential defects. Use an empty list if none
-are visible. For example, a grader might provide the following inputs.
-
-```python
-points = dict(faithfulness=20, construction=20, geometry=65,
-              macro_detail=50, optical_behavior=75, consistency=90)
-defects = ["005 and 055 show a sealed bore despite the opposed knurls.",
-           "B at 0° shows several fused ridges within the upper band.",
-           "D at −10° to +10° shows glints pinned to several ridges."]
-```
-
-Keep the helper's returned record with the rubric version, input position
-and packet directory. Privately retain the weakest view, native views
-checked, the macro and optical observations, and a brief reason for each
-extra view. The helper returns the
-points, defects, technical score, ranking, probability, rank, deduction,
-ceiling and final integer. For an incomplete input, retain available
-observations and a short reason. Never replace missing evidence with a
-guess or a missing trial with the 10% baseline.
+The final response includes the ordered `grades` and a path to
+`results.json` with locked assessments, bounds, applicable blind data,
+ceilings, final integers and any failure reasons. Retain these locally.
+Never substitute a baseline for missing evidence or a required trial.
 
 - **Grading only.** Unless asked for another format, return one bare
   final integer per PLY, one per line in input order, including each
@@ -404,8 +381,7 @@ guess or a missing trial with the 10% baseline.
 
 ## Reference · automatic lineup preparation
 
-These operations happen inside packet preparation. They need no manual
-steps during grading.
+These operations run automatically only for a required new lineup.
 
 - **Pool reuse.** The sole routine check is
   `.bokehforge/synth-blind/macro-v4/ready.json` under the shared BokehForge

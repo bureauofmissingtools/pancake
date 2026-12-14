@@ -26,6 +26,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial.transform import Rotation
 
+import inspection
 import macro_views
 from build_blind_pool import (
     LINEUP_SIDE, POOL_SIZE, POOL_VERSION, blind_root, ensure_pool, normalize_lineup_image,
@@ -41,7 +42,7 @@ from bokehforge.review.websocket import accept_websocket
 ROOT = Path(__file__).resolve().parents[3]
 STATIC = Path(splat_render.__file__).with_name("static")
 RENDER_SIZE = (1280, 1024)
-RUBRIC = "synth-asset-realism-v16"
+RUBRIC = "synth-asset-realism-v17"
 # The spiral and normalization are unchanged since v14. Reuse its blind pixels.
 BLIND_RENDER_VERSION = "synth-asset-realism-v14"
 VIEW_COUNT = 64
@@ -283,6 +284,7 @@ def write_packet(folder, orbit, draw, points, radius):
 
     write_video(folder / "overview.mp4", orbit, draw, save_view)
     frames = numbered_views(orbit)
+    inspection.sphere(folder, frames)
     regions = macro_views.select_regions(folder, frames, points, radius)
     for key, region in regions.items():
         directory = folder / "macro" / key
@@ -291,12 +293,19 @@ def write_packet(folder, orbit, draw, points, radius):
         region["frames"] = arc
         strip = Image.new("RGB", (5 * RENDER_SIZE[0], RENDER_SIZE[1]))
 
+        tiles = []
+
         def save_macro(i, image):
+            tiles.append(inspection.tile(image))
+            if macro_views.ANGLES[i] == 0:
+                crop, region["detail_box"] = inspection.detail(image)
+                crop.save(directory / "detail.png")
             if i in macro_views.STILLS:
                 image.save(directory / f"{int(macro_views.ANGLES[i]):+03d}.png", compress_level=1)
                 strip.paste(image, (macro_views.STILLS.index(i) * RENDER_SIZE[0], 0))
 
         write_video(directory / "motion.mp4", arc, draw, save_macro)
+        region["diagnostics"] = inspection.motion_sheet(directory, key, tiles)
         strip.save(directory / "strip.png", compress_level=1)
     write_sheet(folder, frames, regions)
     return regions
@@ -339,7 +348,8 @@ def write_sheet(folder, frames, regions):
 
 def renderer_revision(runtime):
     checksum = sha256()
-    for path in (Path(__file__), Path(macro_views.__file__), ROOT / "bokehforge" / "uv.lock",
+    for path in (Path(__file__), Path(macro_views.__file__), Path(inspection.__file__),
+                 ROOT / "bokehforge" / "uv.lock",
                  STATIC / "splat-render.html", STATIC / "splat-render.js"):
         checksum.update(path.read_bytes())
     chrome = Path(shutil.which(runtime.chrome, path=runtime.env.get("PATH")) or runtime.chrome)
@@ -401,6 +411,7 @@ def render_or_reuse(asset, data, source, folder, runtime, cache):
     record = read_object(cache / "record.json")
     if (record.get("status") == "rendered" and (cache / "packet.png").is_file()
             and complete_macros(cache, record)
+            and all((cache / name).is_file() for name in inspection.standard_files())
             and (cache / "overview.mp4").is_file() and len(record.get("frames", ())) == VIEW_COUNT
             and all((cache / "views" / f"{name}.png").is_file() for name in record["frames"])):
         shutil.copytree(cache, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("record.json"))
@@ -567,6 +578,7 @@ def check_lineup(lineup):
 def reserve_blind_trial(packet, *, can_spawn=True):
     """Only None authorizes dispatch. Concurrent graders wait for the owner's single reply."""
     private, lineup = trial_for_packet(packet)
+    private.mkdir(mode=0o700, parents=True, exist_ok=True)
     result = private / "ranking.json"
     attempt = private / "attempt.json"
     with exclusive(private / "trial.lock"):
@@ -667,14 +679,38 @@ def blind_deduction(technical, probability, rank):
     return quality * Fraction(20 * max(0, probability - 10), 90) / rank
 
 
-def final_grade(packet, points, defects=(), *, full_inspection=False):
-    """Read the answer only after successful validation of a stored ranking."""
+def rounded_grade(technical, deduction, ceiling):
+    return int(min(ceiling, max(0, technical - deduction)) + Fraction(1, 2))
+
+
+def grade_bounds(points, *, full_inspection=False):
+    """Exact attainable final integers for maximum and zero blind penalty."""
     technical = technical_score(points)
+    ceiling = grade_ceiling(points, full_inspection)
+    return (rounded_grade(technical, blind_deduction(technical, 100, 1), ceiling),
+            rounded_grade(technical, 0, ceiling))
+
+
+def validate_assessment(points, defects, full_inspection):
+    technical_score(points)
     if type(full_inspection) is not bool:
         raise ValueError("Specify whether the full inspection was completed")
     if (not isinstance(defects, (tuple, list)) or len(defects) > 5
             or not all(isinstance(d, str) and d.strip() for d in defects)):
         raise ValueError("Expected up to five short defect observations")
+
+
+def final_grade(packet, points, defects=(), *, full_inspection=False, exhaustive=False):
+    """An invariant grade needs neither a lineup nor access to a private trial."""
+    validate_assessment(points, defects, full_inspection)
+    technical = technical_score(points)
+    ceiling = grade_ceiling(points, full_inspection)
+    low, high = grade_bounds(points, full_inspection=full_inspection)
+    record = dict(points=dict(points), defects=list(defects), full_inspection=full_inspection,
+                  technical=float(technical), ceiling=ceiling, bounds=[low, high])
+    if low == high and not exhaustive:
+        return dict(record, blind="invariant", ranking=None, probability=None, rank=None,
+                    deduction=None, final=low)
     private, _ = trial_for_packet(packet)
     with exclusive(private / "trial.lock"):
         ranking = validate_ranking(json.loads((private / "ranking.json").read_text()))
@@ -684,12 +720,8 @@ def final_grade(packet, points, defects=(), *, full_inspection=False):
     positions = [i for i, (_, value) in enumerate(ranking, 1) if value == p]
     rank = Fraction(sum(positions), len(positions))
     deduction = blind_deduction(technical, p, rank)
-    ceiling = grade_ceiling(points, full_inspection)
-    final = int(min(ceiling, max(0, technical - deduction)) + Fraction(1, 2))
-    return dict(points=dict(points), defects=list(defects), full_inspection=full_inspection,
-                technical=float(technical),
-                ranking=ranking, probability=p, rank=float(rank),
-                deduction=float(deduction), ceiling=ceiling, final=final)
+    return dict(record, blind="validated", ranking=ranking, probability=p, rank=float(rank),
+                deduction=float(deduction), final=rounded_grade(technical, deduction, ceiling))
 
 
 def packet_index(output, entry):
@@ -700,6 +732,10 @@ def packet_index(output, entry):
         folder = output / entry["code"]
         packet.update(packet=str(folder / "packet.png"), video=str(folder / "overview.mp4"),
                       views=len(entry["frames"]), macro=str(folder / "macro"))
+        packet["standard"] = [str(folder / name) for name in (
+            "sphere.png", *(f"views/{name}.png" for name in entry["native_views"]),
+            *inspection.standard_files()[1:])]
+        packet["diagnostics"] = {k: r["diagnostics"] for k, r in entry["macros"].items()}
         for field in ("view_scope", "mesh", "video_fps", "frames_per_view", "closeup_views",
                       "native_views", "calibrated_scale", "source_extent_m", "lineup", "blind_error"):
             if field in entry:
@@ -722,15 +758,21 @@ def parse_args(argv=None):
     return args.ply, args.prompt[0]
 
 
-def main():
-    source, prompt = parse_args()
-    path = source.expanduser().resolve()
-    output = Path(mkdtemp(prefix="splat-review.", dir="/tmp"))
+def packet_cache():
     cache_root = Path("/tmp") / f"splat-packet-cache-{os.getuid()}"
     cache_root.mkdir(mode=0o700, exist_ok=True)
     stat = cache_root.lstat()
     if cache_root.is_symlink() or stat.st_uid != os.getuid() or stat.st_mode & 0o077:
         raise ValueError("Expected a private splat packet cache.")
+    return cache_root
+
+
+def prepare_packet(source, prompt):
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("An original prompt is required")
+    path = source.expanduser().resolve()
+    output = Path(mkdtemp(prefix="splat-review.", dir="/tmp"))
+    cache_root = packet_cache()
     env = os.environ.copy()
     cache = Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bokehforge/stackroom"
     _driver_env(cache, env)
@@ -744,17 +786,16 @@ def main():
             Path(staging).rename(folder)
     except (OSError, ValueError) as error:
         result = {"status": "unrendered", "reason": str(error)}
-    if result["status"] == "rendered":
-        try:
-            lineup = prepare_lineup(result["candidate"], folder, cache_root)
-            result["lineup"] = str(lineup) if lineup else None
-        except (OSError, ValueError, RuntimeError) as error:
-            result["blind_error"] = str(error)
+    # Defer pool setup, random assignment and segmentation until the batch is locked.
+    result["lineup"] = None
     # The supplied prompt belongs to this invocation, even on a cache hit.
     record = {**result, "input": str(path), "code": folder.name, "prompt": prompt}
     (output / "manifest.json").write_text(json.dumps([record], indent=2, allow_nan=False) + "\n")
-    print(folder.name, result["status"], flush=True)
-    print(json.dumps(packet_index(output, record)))
+    return packet_index(output, record)
+
+
+def main():
+    print(json.dumps(prepare_packet(*parse_args())))
 
 
 if __name__ == "__main__":
