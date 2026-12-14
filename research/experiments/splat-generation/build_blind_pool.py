@@ -66,12 +66,13 @@ def birefnet():
     # Reuse Stackroom's pinned module and weights without loading the generator.
     import torch
 
-    shape = model_runtime.ModelRuntime(data_root() / ".bokehforge/splats").shape
+    runtime = model_runtime.ModelRuntime(data_root() / ".bokehforge/splats")
     weights = "background_removal/birefnet.safetensors"
-    code = shape / "code/model.py"
-    checkpoint = shape / "weights" / weights
+    code = runtime.code / "model.py"
+    snapshot = model_runtime.cached_snapshot(model_runtime.TRIPO_REPO, model_runtime.TRIPO_REVISION, [weights])
+    checkpoint = snapshot / weights if snapshot else None
     if (not code.is_file() or model_runtime.sha256(code) != model_runtime.TRIPO_MODULES["model.py"]
-            or not checkpoint.is_file() or model_runtime.sha256(checkpoint) != model_runtime.TRIPO_COMPONENTS[weights]):
+            or checkpoint is None or model_runtime.sha256(checkpoint) != model_runtime.TRIPO_COMPONENTS[weights]):
         code = blind_root() / "model/model.py"
         checkpoint = blind_root() / "model/birefnet.safetensors"
         source = f"{model_runtime.TRIPO_SOURCE}/{model_runtime.TRIPO_SOURCE_REVISION}"

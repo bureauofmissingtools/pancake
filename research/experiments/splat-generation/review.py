@@ -26,6 +26,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial.transform import Rotation
 
+import macro_views
 from build_blind_pool import (
     LINEUP_SIDE, POOL_SIZE, POOL_VERSION, blind_root, ensure_pool, normalize_lineup_image,
 )
@@ -40,7 +41,7 @@ from bokehforge.review.websocket import accept_websocket
 ROOT = Path(__file__).resolve().parents[3]
 STATIC = Path(splat_render.__file__).with_name("static")
 RENDER_SIZE = (1280, 1024)
-RUBRIC = "synth-asset-realism-v15"
+RUBRIC = "synth-asset-realism-v16"
 # The spiral and normalization are unchanged since v14. Reuse its blind pixels.
 BLIND_RENDER_VERSION = "synth-asset-realism-v14"
 VIEW_COUNT = 64
@@ -50,12 +51,11 @@ VIDEO_FRAMES = (VIEW_COUNT - 1) * FRAMES_PER_VIEW + 1
 TURNS = 7
 # Approximately 118 degrees apart, above, near the equator and below.
 NATIVE_VIEWS = ("005", "035", "055")
-CLOSEUPS = ("017", "050")
-CLOSEUP_FOV = 16
+MACRO_FRAMES = len(macro_views.REGIONS) * len(macro_views.ANGLES)
 
 LINEUP_IDS = "ABCDEFGHIJ"
 TRIAL_SECONDS = 600
-REALISM = ("construction", "geometry", "microstructure", "material", "consistency")
+REALISM = ("construction", "geometry", "macro_detail", "optical_behavior", "consistency")
 ANCHORS = (0, 10, 20, 35, 50, 65, 75, 85, 90, 95, 98, 100)
 
 
@@ -96,7 +96,8 @@ def fit_orbit(path, header):
     low, high = np.quantile(points, [0.005, 0.995], axis=0)
     center = (low + high) / 2
     radius = max(float(np.quantile(np.linalg.norm(points - center, axis=1), 0.995)), .00001)
-    return center, radius
+    # Ignore distant floaters for targeting. The camera remains well outside this ball.
+    return center, radius, points[np.linalg.norm(points - center, axis=1) <= 1.2 * radius]
 
 
 def orbit_frames(center, radius, asset):
@@ -198,16 +199,21 @@ class RenderHandler(BaseHTTPRequestHandler):
             wire.send("open", asset=job["asset"])
             ready = next_message(messages, "ready")
 
+            revision = 0
+
             def draw(view):
+                nonlocal revision
                 # Let the Gaussian depth sort settle after changing cameras.
                 for _ in range(2):
-                    wire.send("draw", frame=view)
+                    # FullSplatRenderer caches by revision, including on the settle pass.
+                    revision += 1
+                    wire.send("draw", frame=dict(view, revision=revision))
                     pixels = next_message(messages, "pixels")
                 if len(pixels) != RENDER_SIZE[0] * RENDER_SIZE[1] * 4:
                     raise ValueError("The renderer returned an incomplete frame.")
                 return Image.frombytes("RGBA", RENDER_SIZE, pixels).convert("RGB")
 
-            write_packet(job["folder"], job["orbit"], draw)
+            job["regions"] = write_packet(job["folder"], job["orbit"], draw, job["points"], job["radius"])
             job["result"].put(ready["adapter"])
         except Exception as error:
             job["result"].put(error)
@@ -233,7 +239,7 @@ def capture(job, runtime, profile):
             exit_watcher = Thread(target=report_browser_exit, args=(browser, job["result"]), daemon=True)
             exit_watcher.start()
             try:
-                result = job["result"].get(timeout=45 + 8 * (len(job["orbit"]) + len(CLOSEUPS)))
+                result = job["result"].get(timeout=45 + 8 * (len(job["orbit"]) + MACRO_FRAMES))
             except Empty as error:
                 raise ValueError("Stackroom's browser renderer did not finish.") from error
             if isinstance(result, Exception):
@@ -247,49 +253,78 @@ def capture(job, runtime, profile):
             thread.join()
 
 
-def write_packet(folder, orbit, draw):
-    """Encode the orbit as it renders. Save only the matching views and the sheet."""
-    views = folder / "views"
-    views.mkdir()
-    path = folder / "overview.mp4"
+def write_video(path, frames, draw, save):
+    """Stream each sequence while saving lossless samples before compression."""
     video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, RENDER_SIZE)
     try:
         if not video.isOpened():
             raise ValueError("Could not open the MP4 encoder.")
-        for i, view in enumerate(orbit):
+        for i, view in enumerate(frames):
             image = draw(view)
             video.write(cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR))
-            if i % FRAMES_PER_VIEW == 0:
-                image.save(views / f"{i // FRAMES_PER_VIEW + 1:03d}.png", compress_level=1)
+            save(i, image)
     finally:
         video.release()
     check = cv2.VideoCapture(str(path))
     try:
-        if check.get(cv2.CAP_PROP_FRAME_COUNT) != len(orbit):
-            raise ValueError("The encoder returned an incomplete overview video.")
+        if check.get(cv2.CAP_PROP_FRAME_COUNT) != len(frames):
+            raise ValueError(f"The encoder returned an incomplete {path.name}.")
     finally:
         check.release()
 
-    write_sheet(folder, numbered_views(orbit), draw)
+
+def write_packet(folder, orbit, draw, points, radius):
+    views = folder / "views"
+    views.mkdir()
+
+    def save_view(i, image):
+        if i % FRAMES_PER_VIEW == 0:
+            image.save(views / f"{i // FRAMES_PER_VIEW + 1:03d}.png", compress_level=1)
+
+    write_video(folder / "overview.mp4", orbit, draw, save_view)
+    frames = numbered_views(orbit)
+    regions = macro_views.select_regions(folder, frames, points, radius)
+    for key, region in regions.items():
+        directory = folder / "macro" / key
+        directory.mkdir(parents=True)
+        arc = list(macro_views.arc_frames(frames[region["view"]], region))
+        region["frames"] = arc
+        strip = Image.new("RGB", (5 * RENDER_SIZE[0], RENDER_SIZE[1]))
+
+        def save_macro(i, image):
+            if i in macro_views.STILLS:
+                image.save(directory / f"{int(macro_views.ANGLES[i]):+03d}.png", compress_level=1)
+                strip.paste(image, (macro_views.STILLS.index(i) * RENDER_SIZE[0], 0))
+
+        write_video(directory / "motion.mp4", arc, draw, save_macro)
+        strip.save(directory / "strip.png", compress_level=1)
+    write_sheet(folder, frames, regions)
+    return regions
 
 
-def write_sheet(folder, frames, draw):
-    """Show two narrower fields of view above the time-ordered thumbnail grid."""
+def write_sheet(folder, frames, regions):
+    """Locate the four macro inspections above the time-ordered thumbnail grid."""
     width, height = RENDER_SIZE
     columns = 8
     rows = VIEW_COUNT // columns
     gap, caption = 12, 36
     thumb_width = (2 * width - (columns - 2) * gap) // columns
     thumb_height = round(thumb_width * height / width)
-    grid_top = height + caption + 2 * gap
+    locator = (2 * thumb_width + gap, 2 * thumb_height)
+    grid_top = locator[1] + caption + 2 * gap
     sheet = Image.new("RGB", (2 * width + 3 * gap, grid_top + rows * (thumb_height + caption + gap)), "#202124")
     labels = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=22)
-    for i, name in enumerate(CLOSEUPS):
-        close = draw({**frames[name], "fov": CLOSEUP_FOV})
-        x = gap + i * (width + gap)
-        sheet.paste(close, (x, gap))
-        labels.text((x, gap + height + 6), f"Close-up   /   {name}", font=font, fill="white")
+    for i, (key, region) in enumerate(regions.items()):
+        name, zoom = region["view"], region["magnification"]
+        x = gap + i * (locator[0] + gap)
+        with Image.open(folder / "views" / f"{name}.png") as image:
+            sheet.paste(image.resize(locator, Image.Resampling.LANCZOS), (x, gap))
+        u, v = np.array(region["pixel"]) * locator / RENDER_SIZE + [x, gap]
+        w, h = np.array(locator) / (2 * zoom)
+        labels.rectangle((u-w, v-h, u+w, v+h), outline="#ffce51", width=3)
+        labels.text((x, gap + locator[1] + 6), f"{key}   /   {region['reason']}   /   {name}   /   {zoom}×",
+                    font=font, fill="white")
     for i, name in enumerate(frames):
         x = gap + (i % columns) * (thumb_width + gap)
         y = grid_top + (i // columns) * (thumb_height + caption + gap)
@@ -304,7 +339,7 @@ def write_sheet(folder, frames, draw):
 
 def renderer_revision(runtime):
     checksum = sha256()
-    for path in (Path(__file__), ROOT / "bokehforge" / "uv.lock",
+    for path in (Path(__file__), Path(macro_views.__file__), ROOT / "bokehforge" / "uv.lock",
                  STATIC / "splat-render.html", STATIC / "splat-render.js"):
         checksum.update(path.read_bytes())
     chrome = Path(shutil.which(runtime.chrome, path=runtime.env.get("PATH")) or runtime.chrome)
@@ -353,9 +388,19 @@ def render_asset(source, folder, runtime, packet_revision, cache_root):
                 source_extent_m=calibration.get("source_extent_m") if calibrated else None)
 
 
+def complete_macros(cache, record):
+    regions = record.get("macros", {})
+    names = ["motion.mp4", "strip.png", *(f"{int(macro_views.ANGLES[i]):+03d}.png" for i in macro_views.STILLS)]
+    return (regions.keys() == macro_views.REGIONS.keys()
+            and all(len(region.get("frames", ())) == len(macro_views.ANGLES)
+                    and all((cache / "macro" / key / name).is_file() for name in names)
+                    for key, region in regions.items()))
+
+
 def render_or_reuse(asset, data, source, folder, runtime, cache):
     record = read_object(cache / "record.json")
     if (record.get("status") == "rendered" and (cache / "packet.png").is_file()
+            and complete_macros(cache, record)
             and (cache / "overview.mp4").is_file() and len(record.get("frames", ())) == VIEW_COUNT
             and all((cache / "views" / f"{name}.png").is_file() for name in record["frames"])):
         shutil.copytree(cache, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("record.json"))
@@ -376,8 +421,10 @@ def render_or_reuse(asset, data, source, folder, runtime, cache):
         data["ply_version"] = file_revision(path.stat())
         if asset.mesh:
             files["mesh"] = asset.mesh
-        orbit = orbit_frames(*fit_orbit(path, header), data)
-        job = dict(token=token_urlsafe(24), asset=data, files=files, orbit=orbit, folder=folder, result=Queue())
+        center, radius, points = fit_orbit(path, header)
+        orbit = orbit_frames(center, radius, data)
+        job = dict(token=token_urlsafe(24), asset=data, files=files, orbit=orbit, folder=folder, result=Queue(),
+                   points=points, radius=radius)
         adapter = capture(job, runtime, str(Path(tmp) / "browser"))
     # Renaming or copying the same PLY must not buy another selector trial.
     with source.open("rb") as stream:
@@ -386,13 +433,14 @@ def render_or_reuse(asset, data, source, folder, runtime, cache):
         with asset.mesh.open("rb") as stream:
             digest.update(file_digest(stream, "sha256").digest())
     verify_sources(asset)
-    record = {"status": "rendered", "evidence": "fresh", "view_scope": "spiral",
+    record = {"rubric": RUBRIC, "status": "rendered", "evidence": "fresh", "view_scope": "spiral",
               "gaussians": data["gaussians"],
               "up": data["up"], "mesh": data["mesh"], "adapter": adapter,
               "source_revision": asset.data["ply_version"], "frames": numbered_views(orbit),
               "video_fps": VIDEO_FPS, "video_frames": len(orbit), "frames_per_view": FRAMES_PER_VIEW,
               "turns": TURNS, "native_views": NATIVE_VIEWS,
-              "closeup_views": CLOSEUPS, "closeup_fov": CLOSEUP_FOV,
+              "macros": job["regions"], "macro_angles": macro_views.ANGLES.tolist(),
+              "closeup_views": [r["view"] for r in job["regions"].values()],
               "candidate": digest.hexdigest()}
     try:
         cache_packet(cache, folder, record)
@@ -594,9 +642,10 @@ def technical_score(points):
     if any(type(v) is not int or v not in ANCHORS for v in points.values()):
         raise ValueError(f"Choose a valid {RUBRIC} anchor for every criterion")
     scores = [points[k] for k in REALISM]
-    mean = Fraction(sum(scores), len(scores))
-    realism = (3 * min(scores) + mean) / 4
-    return (points["faithfulness"] + 3 * realism) / 4
+    other = sum(points[k] for k in ("construction", "geometry", "consistency"))
+    return (Fraction(points["faithfulness"], 4) + Fraction(min(scores), 2)
+            + Fraction(points["macro_detail"] + points["optical_behavior"], 10)
+            + Fraction(other, 60))
 
 
 def grade_ceiling(points, full_inspection):
@@ -650,7 +699,7 @@ def packet_index(output, entry):
     else:
         folder = output / entry["code"]
         packet.update(packet=str(folder / "packet.png"), video=str(folder / "overview.mp4"),
-                      views=len(entry["frames"]))
+                      views=len(entry["frames"]), macro=str(folder / "macro"))
         for field in ("view_scope", "mesh", "video_fps", "frames_per_view", "closeup_views",
                       "native_views", "calibrated_scale", "source_extent_m", "lineup", "blind_error"):
             if field in entry:

@@ -1,6 +1,6 @@
 # BokehForge Synth asset-grading rubric
 
-Rubric version `synth-asset-realism-v15`.
+Rubric version `synth-asset-realism-v16`.
 
 A perfect asset matches the original generation prompt and could pass for
 a photograph of the **same physical object from any direction** at the
@@ -56,9 +56,22 @@ and skip the blind trial.
 | --- | --- |
 | `001/overview.mp4` | Seven-turn spherical spiral from top to bottom, 379 frames at 1280 × 1024 and 24 fps. |
 | `001/views/001.png` through `064.png` | 64 lossless 1280 × 1024 views at equal distances along the spiral, one every 0.25 s from 0.00 to 15.75 s. |
-| `001/packet.png` | Two tighter 1280 × 1024 renders from cameras 017 and 050 above an 8 × 8 thumbnail grid with view numbers and times. |
-| `manifest.json` | Original prompt, available scale information, camera poses and candidate identity. |
+| `001/packet.png` | Four labeled locator boxes on the source views above the 8 × 8 spiral grid with view numbers and times. |
+| `001/macro/{A,B,C,D}/+00.png` | Four independently targeted 1280 × 1024 lossless close-ups. |
+| `motion.mp4` in each macro directory | A 40° sweep about the same surface point under fixed lighting. 49 frames at 24 fps, including both ends of the two-second path. |
+| `strip.png` in each macro directory | Five native renders side by side, also saved individually as `-20.png`, `-10.png`, `+00.png`, `+10.png` and `+20.png`. |
+| `manifest.json` | Original prompt, available scale information, candidate identity, spiral poses, `macros` with targets, source pixels, selection reasons, magnifications and poses, and `macro_angles` in degrees. |
 | `lineup` in the index | Separate anonymous directory with A–J only. Leave it closed during technical assessment. |
+
+The macro cameras use projected Gaussian centers, local depth, silhouette
+coverage and image gradients at two scales across the 64 views. A seeks
+an exposed surface (5×), B fine structure (8×), C an edge, opening or
+junction (6×), and D the reverse side relative to A (5×). The selector
+prefers separated points and directions, relaxing separation for sparse
+assets. It never reads the prompt. Each camera aims at a fixed 3D point,
+narrows the field of view and renders the asset again. Locator boxes
+approximate the center frame. The labels describe selection goals and
+do not establish what a patch contains.
 
 All evidence comes from this packet. Adapt how much you inspect, without
 requesting additional renders. Preparing the packet never reserves a trial.
@@ -109,7 +122,17 @@ details open.
 2. **Inspect three or four lossless views at 1:1.** Check the weakest
    direction, then 005, 035 and 055. Open each native view only once.
    Complete this step even when the first view reveals a major failure.
-3. **Reconcile the views before scoring.** Check each observable prompt
+3. **Inspect every macro region, regardless of likely score.** Open all
+   four `+00.png` stills at 1:1. Follow each entire `motion.mp4` at 8 fps
+   or more with at least a 384 px short side. Compare all five angles on
+   each strip, using the individual lossless frames for subtle changes.
+   If native video understanding is unavailable, inspect ordered decoded
+   frames at the same sampling rate and size. Check the endpoints even
+   if the video sampler omits them. A still or strip alone cannot establish
+   temporal continuity. Record one concrete observation each for macro
+   detail and optical behavior, even when both pass. Cite region IDs and
+   angles. These required checks are outside the numbered-view budget.
+4. **Reconcile the views before scoring.** Check each observable prompt
    requirement against the whole object. Follow distinctive features
    across angles, including where they disappear and reappear. Check
    whether their extent, arrangement and relationships make sense. A
@@ -118,7 +141,7 @@ details open.
    views and check the full extent of each instance. Distinguish genuine
    omissions or duplicates from occlusion. Judge physical plausibility
    even where the prompt leaves the design open.
-4. **Resolve specific uncertainties.** Assign provisional anchors. If two
+5. **Resolve specific uncertainties.** Assign provisional anchors. If two
    anchors remain plausible for a criterion, identify the visible difference
    that would decide between them. For example, would a second angle show
    that the apparent gap is an opening or a dark patch? Check the most
@@ -127,20 +150,20 @@ details open.
    Reassess after each view. Stop as soon as no remaining view could
    settle such a question or after **two extra views across all criteria**
    in this step. Do not collect more examples of a confirmed defect.
-5. **Verify potential high scores.** If the resulting technical score is
-   at least 94.5 before deductions or ceilings, also inspect both close-ups
-   and views 001 and 064 at native scale. These mandatory checks are
+6. **Verify potential high scores.** If the resulting technical score is
+   at least 94.5 before deductions or ceilings, also inspect views 001
+   and 064 at native scale. These mandatory checks are
    outside the ordinary three-to-six-view budget. Recheck the subject
    against the prompt and inspect fine detail, junctions and optical
    behavior. If the score still qualifies, use up to two further numbered
-   views under the same decision rule as step 4. Set `full_inspection=True`
+   views under the same decision rule as step 5. Set `full_inspection=True`
    only after completing the high-score checks with no unresolved question
    that could change an anchor. Otherwise the ceiling is 94.
 
 At the stopping point, score only substantiated defects. Note any remaining
 uncertainty in the private record. A hidden detail alone earns no penalty.
-If essential evidence is unavailable and you cannot support all six
-judgments, record `-1` and skip the blind trial for this input.
+If any mandatory macro evidence is missing or unusable, or you cannot
+support all six judgments, record `-1` and skip the blind trial for this input.
 
 ### Assign points
 
@@ -155,15 +178,25 @@ prompt mismatch separately when it violates an explicit requirement.
 | `faithfulness` | Original subject identity, dimensions, counts, defining features, colors, materials, markings and requested condition. |
 | `construction` | Physical possibility, anatomy, working openings, connectivity, assembly and interiors. Could the parts actually fit together? |
 | `geometry` | Proportions, thickness, contours, junctions and three-dimensional relief at every visible scale. |
-| `microstructure` | Material-specific pits, fibers, hairs, machining marks, wear or grain at 1:1. Generic noise earns no credit. A smooth surface can earn 100. |
-| `material` | Roughness, reflectance, highlight motion, iridescence, transmission, refraction and scattering where observable. Judge behavior under the available light. |
+| `macro_detail` | Resolution and separation of material-specific structures at 1:1 in the macro views. Check fibers, hairs, pits, machining marks, wear and edge definition. Generic noise earns no credit. A smooth surface can earn 100. |
+| `optical_behavior` | Material appearance and its response to camera movement. Check roughness, reflections, highlights, iridescence, transmission, refraction and scattering where observable. |
 | `consistency` | Persistence, parallax, occlusion, attachment and layer order as the camera moves. Watch for popping, holes and texture sliding. |
 
 Track physical marks such as scratches with the surface. Reflections and
 highlights may move. A reflection visibly painted onto a surface is a
-material defect. A joint missing in every view affects construction. A joint
-that comes apart only as the camera moves affects consistency. Ordinary
-foreshortening and occlusion are valid. Do not claim to verify relighting.
+defect in optical behavior. A smeared scratch affects macro detail. A
+scratch that slides over the object affects consistency. A joint missing
+in every view affects construction. A joint that comes apart only as
+the camera moves affects consistency. Ordinary
+foreshortening and occlusion are valid.
+
+On brushed metal, compare highlights with fixed machining marks. On glass,
+track internal inclusions relative to the rim as well as surface glints.
+On iridescent cuticle, check that color shifts follow curvature. Matte
+materials can show very little change. Do not require arbitrary movement
+or penalize the absence of reflected scenery on a uniform background.
+Judge only observable behavior under the supplied illumination. The packet
+cannot verify relighting or physically exact environmental refraction.
 
 Choose exactly one integer anchor per criterion. Starting at 0, use the
 first condition you can substantiate. Consider severity, extent and
@@ -184,6 +217,23 @@ persistence. A single bad direction counts. Never interpolate.
 | 98 | Only a borderline suspicion under sustained scrutiny. | Only a borderline deviation. |
 | 100 | No identifiable departure from photographic reality. | All observable asset requirements are met. |
 
+### Macro and optical examples
+
+Use the same anchors above. These examples clarify severity at the intended
+magnification. Judge the visible extent on the object, since a macro frame
+can cover a very small patch. Exclude video compression and camera artifacts.
+
+| Points | Macro detail | Optical behavior |
+| ---: | --- | --- |
+| 20 | Defining fine structures absent or completely fused. | A defining property is absent, such as clear glass appearing opaque. |
+| 35 | Large areas dissolve into blobs, streaks or disconnected splats. | Painted reflections cover substantial areas. |
+| 50 | Convincing at overview size but a substantial region breaks down close up. | Broad material cues survive but directional response is substantially wrong. |
+| 65 | Clear local smearing or malformed fine features. | Clear local highlight sticking, implausible transmission or directional discontinuities. |
+| 75 | Several definite defects visible only at macro scale. | Several subtle but definite errors during movement. |
+| 85 | One isolated artificial fine feature. | One isolated subtle discontinuity or implausible response. |
+| 95 | One minor discrepancy remains physically plausible. | One minor optical discrepancy remains physically plausible. |
+| 100 | Material-appropriate detail survives all supplied magnifications. | All observable optical behavior remains physically convincing throughout movement. |
+
 ### Distinguish identity from other requirements
 
 A defining requirement determines the requested kind, essential form or
@@ -202,7 +252,7 @@ satisfy “a strawberry” and still fail “half a strawberry.”
 
 Score construction independently. A sealed bore earns 20 for construction
 even when faithfulness is 10. A body collapsing into a sheet from one
-direction earns 10 for construction. For microstructure, use 75 for
+direction earns 10 for construction. For macro detail, use 75 for
 several visibly fused claws at native scale or 85 for one isolated fused tip.
 
 ## Technical score
@@ -215,8 +265,11 @@ inspection status and observations before viewing any lineup, ranking or
 key. Never revise them based on the blind result.
 
 ```text
-realism = 0.75 × min(five realism scores) + 0.25 × mean(five realism scores)
-technical = 0.75 × realism + 0.25 × faithfulness
+technical = 0.25 × faithfulness
+          + 0.50 × min(construction, geometry, macro_detail, optical_behavior, consistency)
+          + 0.10 × macro_detail
+          + 0.10 × optical_behavior
+          + 0.05 × mean(construction, geometry, consistency)
 ```
 
 ## Blind comparison
@@ -327,14 +380,16 @@ are visible. For example, a grader might provide the following inputs.
 
 ```python
 points = dict(faithfulness=20, construction=20, geometry=65,
-              microstructure=50, material=75, consistency=90)
+              macro_detail=50, optical_behavior=75, consistency=90)
 defects = ["005 and 055 show a sealed bore despite the opposed knurls.",
-           "035 shows several fused ridges within the upper band."]
+           "B at 0° shows several fused ridges within the upper band.",
+           "D at −10° to +10° shows glints pinned to several ridges."]
 ```
 
 Keep the helper's returned record with the rubric version, input position
 and packet directory. Privately retain the weakest view, native views
-checked and a brief reason for each extra view. The helper returns the
+checked, the macro and optical observations, and a brief reason for each
+extra view. The helper returns the
 points, defects, technical score, ranking, probability, rank, deduction,
 ceiling and final integer. For an incomplete input, retain available
 observations and a short reason. Never replace missing evidence with a
