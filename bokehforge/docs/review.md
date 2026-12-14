@@ -60,9 +60,11 @@ scroll to dolly. **Fly** enables free camera motion and roll. The controls
 below the viewer describe the keyboard shortcuts and restore the frame or
 switch to a saved camera.
 
-Stackroom renders the splats and any GLB backing mesh on the server. The
-browser receives WebRTC video while you move the camera. Stackroom targets
-30 fps and adjusts the video bitrate and resolution as bandwidth changes.
+Stackroom renders the splats and any GLB backing mesh together on the server.
+For each camera position, the live video and still use the same image. The
+video is scaled down and compressed, so fine textures and edges can look
+softer while you move. The WebRTC stream targets
+30 fps and adapts its bitrate and resolution as bandwidth changes.
 While WebRTC connects or if it fails, you can still move the camera using
 smaller previews sent over Stackroom’s existing connection.
 When the view settles, Stackroom sends a full-detail, lossless still sized to
