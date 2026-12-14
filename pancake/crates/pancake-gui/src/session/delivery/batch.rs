@@ -420,7 +420,7 @@ mod tests {
         };
         let cancelled = AtomicBool::new(false);
         let path = publish(&item, artifact, tmp.path(), &item.sources, &cancelled)?;
-        if path != tmp.path().join("fern-job-02 (2).tif")
+        if path != tmp.path().canonicalize()?.join("fern-job-02 (2).tif")
             || std::fs::read(existing)? != b"previous export"
             || decode(&path)?.sample_encoding() != SampleEncoding::U16
         {

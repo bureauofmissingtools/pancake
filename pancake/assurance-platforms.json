@@ -14,7 +14,7 @@
     "crates/pancake-web": "pancake-web",
     "crates/pancake-workspace": "pancake-workspace"
   },
-  "dependency_graph": "4359bcad15bce2eeeb6889f72fecf8bf32519d57adceb99db59ab9ef5742084b",
+  "dependency_graph": "e4240f424e8ad455ff7c61d0c4a97ff8507826f850068839dcbeb675a0bbe252",
   "host_selectors": {
     "src/config/paths.rs": {
       "cfg!(windows)": 1
@@ -168,6 +168,10 @@
     },
     "crates/pancake-gui/src/session/gallery.rs": {
       "cfg!(target_os=\"macos\")": 1
+    },
+    "crates/pancake-gui/src/session/retouch.rs": {
+      "cfg(not(windows))": 1,
+      "cfg(windows)": 2
     },
     "crates/pancake-gui/src/session.rs": {
       "cfg(not(target_os=\"linux\"))": 1,
