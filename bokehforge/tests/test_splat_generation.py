@@ -329,12 +329,18 @@ def test_photo_stages_use_the_same_subject_and_each_generated_pose(tmp_path):
         calls.append("studio")
         return response
 
+    interrupted = False
+
     def edit(**kwargs):
+        nonlocal interrupted
         reference, pose = kwargs["image"]
         assert Path(reference.name) == tmp_path / "studio.png"
         assert Path(pose.name) == tmp_path / f"guide-{len(calls) - 1}.png"
         assert kwargs["model"] == MODEL and "A test subject" in kwargs["prompt"]
         assert reference.read() and pose.read()
+        if len(calls) == 4 and not interrupted:
+            interrupted = True
+            raise ConnectionError("interrupted edit")
         calls.append("view")
         return response
 
@@ -345,7 +351,13 @@ def test_photo_stages_use_the_same_subject_and_each_generated_pose(tmp_path):
     assert payload["job"]["seed"] == 123
     for i in range(8):
         (tmp_path / f"guide-{i}.png").write_bytes(buffer.getvalue())
+    # Re-enter after the studio image and three edits have been committed.
+    run(client, request, "studio", payload)
+    with pytest.raises(ConnectionError, match="interrupted edit"):
+        run(client, request, "views", payload)
+    (tmp_path / "edit-3.pending").write_bytes(b"interrupted")
     run(client, request, "views", payload)
+    assert not (tmp_path / "edit-3.pending").exists()
     assert calls == ["studio"] + ["view"] * 8
     assert len(list(tmp_path.glob("edit-*.png"))) == 8
 

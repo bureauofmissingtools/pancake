@@ -142,10 +142,22 @@ cache, usually `~/.cache/huggingface/hub`. Worktrees using the same cache
 reuse those files. Set `HF_HOME` or `HF_HUB_CACHE` before starting Stackroom
 to change the cache location.
 
-Jobs run serially on the Stackroom host. Cancel a queued or running job from
-the job list. The log shows model setup, inference, and any failures. Completed
-PLYs appear in **Saved splats** and are stored under `generated/` in the splat
-store.
+Jobs run one at a time on the Stackroom host. Stackroom tries model setup,
+the studio photo, 3D reconstruction, pose photos, surface fitting and calibration
+up to three times each, waiting one then two seconds between attempts. If a
+stage still fails, Stackroom retries the pipeline once. Open **Log** to see
+the attempts. If the job fails, select **Retry** beside it to queue the same
+prompt, seed, size and API endpoint again. Changes to the form apply only to
+new jobs.
+
+When Stackroom restarts, it automatically resumes interrupted jobs in queue
+order. Retries and restarts reuse completed stages and saved photos. An image
+request interrupted before its result was saved may be billed again. Select
+**Cancel** to stop a job and discard its unfinished work. Cancelled jobs stay
+cancelled. Older jobs without saved generation settings cannot be resumed.
+
+Completed PLYs appear in **Saved splats** and are stored under `generated/` in
+the splat store.
 
 ## Set up the stackers
 

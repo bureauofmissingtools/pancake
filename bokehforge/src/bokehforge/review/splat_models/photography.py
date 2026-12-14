@@ -8,7 +8,7 @@ from pathlib import Path
 
 from framing import arrangement, axial, elevated, pairs
 from PIL import Image
-from runtime import VIEW_COUNT, stage
+from runtime import VIEW_COUNT, atomic_json, stage
 
 MODEL = "gpt-image-2.6"
 SIZE = "2048x2048"
@@ -62,22 +62,30 @@ def save(response, path):
     raw = base64.b64decode(response.data[0].b64_json, validate=True)
     with Image.open(io.BytesIO(raw)) as generated:
         image = generated.convert("RGB")
-        image.save(path)
+        pending = path.with_suffix(".pending")
+        image.save(pending, format="PNG")
+        pending.replace(path)
         return image.size
 
 
 def studio(client, folder, job):
     stage("Generating the studio photograph")
     job["image_prompt"] = studio_prompt(job["prompt"])
-    response = client.images.generate(
-        model=MODEL,
-        prompt=job["image_prompt"],
-        size=SIZE,
-        quality="high",
-        output_format="png",
-        n=1,
-    )
-    actual = save(response, folder / "studio.png")
+    output = folder / "studio.png"
+    if output.is_file():
+        # The image can be committed just before a shutdown interrupts the receipt.
+        with Image.open(output) as image:
+            actual = image.size
+    else:
+        response = client.images.generate(
+            model=MODEL,
+            prompt=job["image_prompt"],
+            size=SIZE,
+            quality="high",
+            output_format="png",
+            n=1,
+        )
+        actual = save(response, output)
     job["image_api"] = {
         "model": MODEL,
         "requested_size": SIZE,
@@ -100,6 +108,10 @@ def view_prompt(prompt):
 def photograph(client, folder, job):
     prompt = view_prompt(job["prompt"])
     for i in range(VIEW_COUNT):
+        # A restarted views process can continue at the first uncommitted edit.
+        output = folder / f"edit-{i}.png"
+        if output.is_file():
+            continue
         stage(f"Photographing additional poses ({i + 1}/{VIEW_COUNT})")
         with (
             (folder / "studio.png").open("rb") as studio_image,
@@ -113,7 +125,7 @@ def photograph(client, folder, job):
                 quality="high",
                 n=1,
             )
-        save(response, folder / f"edit-{i}.png")
+        save(response, output)
 
 
 def main(request, mode):
@@ -138,7 +150,7 @@ def run(client, request, mode, payload):
     job = payload["job"]
     if mode == "studio":
         studio(client, request.parent, job)
-        request.write_text(json.dumps(payload), encoding="utf-8")
+        atomic_json(request, payload)
     elif mode == "views":
         photograph(client, request.parent, job)
     else:

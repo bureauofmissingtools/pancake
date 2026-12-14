@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -30,7 +31,9 @@ from runtime import (
     TRIPO_SOURCE,
     TRIPO_SOURCE_REVISION,
     ModelRuntime,
+    atomic_json,
     cached_snapshot,
+    retry,
     sha256,
     stage,
 )
@@ -405,22 +408,39 @@ def generate(runtime, request):
         "openai_base_url", os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
     )
     api_env = client_environment(os.environ, endpoint)
-    ensure_setup(runtime)
-    job["model_paths"] = runtime.job_settings()
-    request.write_text(json.dumps({"job": job}), encoding="utf-8")
+
+    def prepare_job():
+        ensure_setup(runtime)
+        return runtime.job_settings()
+
+    job["model_paths"] = retry("model setup", prepare_job)
+    atomic_json(request, payload)
     api_env.update(PYTHONUNBUFFERED="1", PYTHONPATH="", PYTHONDONTWRITEBYTECODE="1")
     gpu_env = runtime.environment()
     client = Path(__file__).with_name("photography.py").resolve()
     worker = Path(__file__).with_name("worker.py").resolve()
-    for python, script, mode, env in (
-        (runtime.client_python, client, "studio", api_env),
-        (runtime.python, worker, "shape", gpu_env),
-        (runtime.client_python, client, "views", api_env),
-        (runtime.python, worker, "fit", gpu_env),
-    ):
-        result = subprocess.run([python, script, request, mode], env=env, check=False)
-        if result.returncode:
-            return result.returncode
+    steps = (
+        ("studio", "studio photograph", runtime.client_python, client, api_env),
+        ("shape", "3D reconstruction", runtime.python, worker, gpu_env),
+        ("views", "pose photographs", runtime.client_python, client, api_env),
+        ("fit", "surface fitting", runtime.python, worker, gpu_env),
+    )
+    # Commit a checkpoint only after the child has closed all its outputs.
+    # The studio child adds the image prompt and API receipt to the request.
+    for index, (mode, label, python, script, env) in enumerate(steps, 1):
+        if index <= payload.get("completed_steps", 0):
+            continue
+        command = [python, script, request, mode]
+        try:
+            retry(label, partial(subprocess.run, command, env=env, check=True))
+        except subprocess.CalledProcessError as exc:
+            return exc.returncode
+        payload = json.loads(request.read_text(encoding="utf-8"))
+        payload["completed_steps"] = index
+        atomic_json(request, payload)
+    (request.parent / "scaffold.npz").unlink(missing_ok=True)
+    for guide in request.parent.glob("guide-*.png"):
+        guide.unlink()
     return 0
 
 

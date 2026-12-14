@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import time
 from hashlib import file_digest
 from hashlib import sha256 as hash_bytes
 from pathlib import Path
@@ -60,6 +61,26 @@ EXPORT_SETTINGS = {
 
 def stage(message):
     print(f"STACKROOM_STAGE {message}", flush=True)
+
+
+def retry(label, operation, *, attempts=3, report=stage, wait=time.sleep):
+    """Retry a failed step with bounded backoff. A server stop wakes the wait."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return operation()
+        except Exception:
+            if attempt == attempts:
+                raise
+            delay = 2 ** (attempt - 1)
+            report(f"Retrying {label} in {delay}s (attempt {attempt + 1}/{attempts})")
+            if wait(delay):
+                raise
+
+
+def atomic_json(path, value):
+    pending = path.with_suffix(".pending")
+    pending.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    pending.replace(path)
 
 
 def sha256(path):

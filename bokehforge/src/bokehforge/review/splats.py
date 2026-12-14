@@ -3,21 +3,21 @@
 from collections import deque
 from contextlib import suppress
 from datetime import datetime, timezone
-import json
 import os
 from pathlib import Path
 from secrets import randbits, token_hex
+import shutil
 import signal
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
-from threading import RLock, Thread
+from threading import Event, RLock, Thread
 
 from filelock import FileLock, Timeout
 
 from .splat_library import SplatLibrary, file_revision, read_object
 from .splat_models.endpoint import DEFAULT_BASE_URL, api_endpoint
 from .splat_models.prompt import EXAMPLE_PROMPTS, export_asset, prompt_request
+from .splat_models.runtime import atomic_json, retry
 from .splat_render import SplatViews
 
 
@@ -26,10 +26,16 @@ ACTIVE = {"queued", "running", "stopping"}
 JOB_STATUSES = ACTIVE | {"completed", "failed", "cancelled", "interrupted"}
 
 
-def atomic_json(path, value):
-    pending = path.with_suffix(".pending")
-    pending.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    pending.replace(path)
+def resumable(job):
+    """Only replay complete, validated requests for the current generator."""
+    if job.get("method") != "Text-to-splat" or job["count"] != 1 or job.get("completed", 0) != 0:
+        return False
+    try:
+        subject = prompt_request({"prompt": job["prompt"], "seed": job["seed"]})
+        api_endpoint(job["openai_base_url"])
+        return subject["extent_m"] == job.get("extent_m")
+    except (KeyError, ValueError):
+        return False
 
 
 class Splats:
@@ -49,6 +55,10 @@ class Splats:
         self.lock = RLock()
         self.jobs = {}
         self.queue = deque()
+        # Different review workspaces can share a splat store. Only one may
+        # recover or write its pending jobs at a time.
+        self.queue_lock = FileLock(self.store / "jobs/.queue.lock", timeout=0, thread_local=False)
+        self.stop = Event()
         self.worker = None
         self.process = None
         self.current = None
@@ -57,25 +67,54 @@ class Splats:
         self.serial = 0
         self.last_asset = None
         self.library.scan()
-        self._restore()
-        self._publish()
+        with self.lock:
+            self._restore()
+            self._publish()
+            self._start_worker()
 
     def _restore(self):
-        for path in sorted((self.store / "jobs").glob("*.json")):
+        directory = self.store / "jobs"
+        if not directory.is_dir():
+            return
+        with suppress(Timeout, OSError):
+            self.queue_lock.acquire()
+        for path in sorted(directory.glob("*.json")):
             job = read_object(path)
             status = job.get("status")
-            if (job.get("id") != path.stem or not isinstance(job.get("created"), str)
+            if (job.get("id") != path.stem or path.stem in {"", ".", ".."}
+                    or not isinstance(job.get("created"), str) or not isinstance(job.get("queued_at", ""), str)
                     or not isinstance(job.get("label"), str) or type(job.get("count")) is not int
                     or not isinstance(status, str) or status not in JOB_STATUSES):
                 continue
-            if status in ACTIVE:
-                finished = sum(1 for _ in (self.store / "generated" / job["id"]).glob("[0-9]*/source.ply"))
-                job.update(status="interrupted", completed=finished, stage="Stackroom closed during this batch")
             self.jobs[job["id"]] = job
+            if status not in ACTIVE | {"interrupted"}:
+                continue
+            if not self.queue_lock.is_locked:
+                job.update(status="interrupted", stage="Generation queue unavailable in this server")
+            elif status == "stopping" and job.get("stage") != "Stackroom is stopping generation":
+                job.update(status="cancelled", stage="Generation stopped")
+            elif resumable(job):
+                job.update(status="queued", stage="Resuming generation", error=None)
+            else:
+                job.update(status="interrupted", stage="Cannot resume this saved request")
+        pending = [job for job in self.jobs.values() if job["status"] == "queued"]
+        pending.sort(key=lambda job: job.get("queued_at", job["created"]))
+        self.queue.extend(job["id"] for job in pending)
+
+    def _start_worker(self):
+        if self.worker is not None:
+            return
+        if not self.queue:
+            self.queue_lock.release()
+            return
+        self.worker = Thread(target=self._run, name="stackroom-splats", daemon=True)
+        self.worker.start()
 
     def _public(self, job):
-        return {key: job.get(key) for key in ("id", "method", "label", "count", "completed", "status", "stage",
-                                               "created", "last_asset", "error")}
+        data = {key: job.get(key) for key in ("id", "method", "label", "count", "completed", "status", "stage",
+                                              "created", "last_asset", "error")}
+        data["can_retry"] = job["status"] == "failed" and resumable(job)
+        return data
 
     def _publish(self):
         self.events.publish("splats", lambda: {
@@ -151,14 +190,39 @@ class Splats:
                    "status": "queued", "completed": 0, "count": 1,
                    "created": datetime.now(timezone.utc).isoformat(), "stage": "Waiting for the generator"}
             (self.store / "jobs").mkdir(parents=True, exist_ok=True)
+            return self._enqueue(job)
+
+    def retry(self, job_id):
+        with self.lock:
+            if self.closed:
+                raise ValueError("Stackroom is closing")
+            if job_id not in self.jobs:
+                raise KeyError("Generation batch unavailable")
+            job = self.jobs[job_id]
+            if job["status"] != "failed" or not resumable(job):
+                raise ValueError("Only failed text-to-splat jobs with saved settings can be retried.")
+            return self._enqueue({**job, "status": "queued", "stage": "Retry queued", "error": None,
+                                  "queued_at": datetime.now(timezone.utc).isoformat()})
+
+    def _enqueue(self, job):
+        try:
+            if not self.queue_lock.is_locked:
+                self.queue_lock.acquire()
+            path = self.store / "jobs" / f"{job['id']}.json"
+            if job["id"] in self.jobs and read_object(path).get("status") != "failed":
+                raise ValueError("This job has already been retried.")
             self._save(job)
-            self.jobs[job_id] = job
-            self.queue.append(job_id)
-            self._publish()
+        except Timeout as exc:
+            raise ValueError("Another Stackroom server is generating splats in this store") from exc
+        except Exception:
             if self.worker is None:
-                self.worker = Thread(target=self._run, name="stackroom-splats", daemon=True)
-                self.worker.start()
-            return self._public(job)
+                self.queue_lock.release()
+            raise
+        self.jobs[job["id"]] = job
+        self.queue.append(job["id"])
+        self._publish()
+        self._start_worker()
+        return self._public(job)
 
     def _save(self, job):
         atomic_json(self.store / "jobs" / f"{job['id']}.json", job)
@@ -175,64 +239,96 @@ class Splats:
             with self.lock:
                 if self.closed or not self.queue:
                     self.worker = None
+                    self.queue_lock.release()
                     return
                 job = self.jobs[self.queue.popleft()]
                 if job["status"] != "queued":
                     continue
                 self.current = job["id"]
+                self.stop.clear()
                 job["status"] = "running"
             try:
-                self._batch(job)
+                self._retry(job, "generation", lambda: self._batch(job), attempts=2)
             except Exception as exc:
                 with self.lock:
-                    if job["status"] != "stopping":
+                    if job["status"] == "running":
                         with suppress(OSError):
-                            self._state(job, status="failed", error=str(exc))
+                            self._state(job, status="failed", stage="Generation stopped after retries", error=str(exc))
             finally:
                 with self.lock:
                     if job["status"] == "stopping":
-                        status = "interrupted" if self.closed else "cancelled"
                         with suppress(OSError):
-                            self._state(job, status=status, stage="Generation stopped")
+                            self._state(job, status="cancelled", stage="Generation stopped")
+                        shutil.rmtree(self._output(job), ignore_errors=True)
                     self.current = None
                     self.process = None
 
+    def _retry(self, job, label, operation, *, attempts=3):
+        def report(message):
+            with self.lock:
+                if job["status"] == "running":
+                    self._state(job, stage=message)
+                    with (self.store / "jobs" / f"{job['id']}.log").open("a", encoding="utf-8") as log:
+                        log.write(message + "\n")
+
+        return retry(label, operation, attempts=attempts, report=report, wait=self.stop.wait)
+
+    def _output(self, job):
+        return self.store / "generated" / job["id"] / ".building"
+
     def _batch(self, job):
-        destination = self.store / "generated" / job["id"]
-        destination.mkdir(parents=True, exist_ok=True)
+        output = self._output(job)
+        output.parent.mkdir(parents=True, exist_ok=True)
         self.device_lock.parent.mkdir(parents=True, exist_ok=True)
         log = self.store / "jobs" / f"{job['id']}.log"
         try:
             with FileLock(self.device_lock, timeout=0), log.open("a", encoding="utf-8", buffering=1) as stream:
-                self._generate(job, destination, stream)
+                self._generate(job, output, stream)
         except Timeout as exc:
             raise RuntimeError("Another Stackroom server is generating splats in this workspace") from exc
 
-    def _generate(self, job, destination, log):
+    @staticmethod
+    def _prepare_request(job, output):
+        request = output / "request.json"
+        subject = {k: job[k] for k in ("prompt", "seed", "extent_m")}
+        if request.exists():
+            checkpoint = read_object(request)
+            saved = checkpoint.get("job", {})
+            if (checkpoint.get("openai_base_url") != job["openai_base_url"]
+                    or not isinstance(saved, dict) or any(saved.get(k) != v for k, v in subject.items())):
+                raise ValueError("The generation checkpoint does not match this job.")
+        else:
+            atomic_json(request, {"job": subject, "openai_base_url": job["openai_base_url"]})
+        return request
+
+    def _generate(self, job, output, log):
         log.write(f"Text-to-splat · seed {job['seed']}\n")
-        with TemporaryDirectory(prefix=".building-", dir=destination) as staging:
-            output = Path(staging)
-            request = output / "request.json"
-            atomic_json(request, {"job": {k: job[k] for k in ("prompt", "seed", "extent_m")},
-                                  "openai_base_url": job["openai_base_url"]})
-            command = [sys.executable, str(GENERATOR), *self.generator_args, "--generate", str(request)]
-            if not self._run_process(job, command, output, log, "Preparing generation"):
-                return
+        finished = output.parent / "00000001"
+        # A crash can happen after the atomic rename but before the job save.
+        if not finished.exists():
+            output.mkdir(exist_ok=True)
+            if not (output / ".generated").exists():
+                request = self._prepare_request(job, output)
+                command = [sys.executable, str(GENERATOR), *self.generator_args, "--generate", str(request)]
+                if not self._run_process(job, command, output, log, "Preparing generation"):
+                    return
+                (output / ".generated").touch()
             with self.lock:
                 if job["status"] != "running":
                     return
                 self._state(job, stage="Calibrating the splat")
-            export_asset(output, job)
-            with self.lock:
-                if job["status"] != "running":
-                    return
-                request.unlink()
-                finished = destination / "00000001"
+            self._retry(job, "calibration", lambda: export_asset(output, job))
+        with self.lock:
+            if job["status"] != "running":
+                return
+            if not finished.exists():
+                (output / "request.json").unlink(missing_ok=True)
                 output.replace(finished)
-                asset_id = self.library.add_generated(finished / "source.ply")
-                self.serial += 1
-                self.last_asset = asset_id
-                self._state(job, status="completed", completed=1, last_asset=asset_id, stage="Asset saved")
+            (finished / ".generated").unlink(missing_ok=True)
+            asset_id = self.library.add_generated(finished / "source.ply")
+            self.serial += 1
+            self.last_asset = asset_id
+            self._state(job, status="completed", completed=1, last_asset=asset_id, stage="Asset saved")
 
     def _run_process(self, job, command, cwd, log, stage):
         with self.lock:
@@ -275,12 +371,14 @@ class Splats:
             job = self.jobs[job_id]
             if job["status"] == "queued":
                 self._state(job, status="cancelled", stage="Batch cancelled")
+                shutil.rmtree(self._output(job), ignore_errors=True)
             elif job["status"] == "running":
                 self._state(job, status="stopping", stage="Stopping generation")
                 self._terminate()
             return self._public(job)
 
     def _terminate(self):
+        self.stop.set()
         if self.process is not None:
             Thread(target=self._stop_process, args=(self.process,), daemon=True).start()
 
@@ -310,9 +408,9 @@ class Splats:
                         self._state(job, status="interrupted", stage="Stackroom closed before generation started")
             if self.current is not None:
                 job = self.jobs[self.current]
-                if job["status"] in {"running", "stopping"}:
+                if job["status"] == "running":
                     with suppress(OSError):
-                        self._state(job, status="stopping", stage="Stackroom is stopping generation")
+                        self._state(job, status="interrupted", stage="Stackroom closed during generation")
                     self._terminate()
             worker = self.worker
         self.views.close()

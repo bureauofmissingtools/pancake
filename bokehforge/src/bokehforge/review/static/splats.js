@@ -330,28 +330,38 @@ function renderBatches(jobs) {
       const open = node("button", "Open latest", "quiet");
       open.type = "button";
       open.addEventListener("click", () => openAsset(open.dataset.asset));
-      const cancel = node("button", "Cancel", "quiet");
-      cancel.type = "button";
-      cancel.addEventListener("click", async () => {
-        cancel.disabled = true;
-        try {
-          await request("/api/splats/cancel", { id: job.id });
-        } catch (err) {
-          formMessage(err.message, true);
-          cancel.disabled = false;
-        }
-      });
+      function jobAction(label, path) {
+        const button = node("button", label, "quiet");
+        button.type = "button";
+        button.setAttribute("aria-label", `${label} generation for ${job.label}`);
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          button.setAttribute("aria-busy", "true");
+          try {
+            await request(path, { id: job.id });
+            formMessage("");
+          } catch (err) {
+            formMessage(err.message, true);
+          } finally {
+            button.removeAttribute("aria-busy");
+            renderBatches(latestJobs);
+          }
+        });
+        return button;
+      }
+      const cancel = jobAction("Cancel", "/api/splats/cancel");
+      const retry = jobAction("Retry", "/api/splats/retry");
       const log = node("a", "Log", "button quiet");
       log.href = query("/api/splats/log", { id: job.id });
       log.target = "_blank";
       log.rel = "noopener";
-      actions.append(open, cancel, log);
+      actions.append(open, cancel, retry, log);
       item.append(title, detail, progress, error, actions);
-      parts = { detail, progress, error, open, cancel };
+      parts = { detail, progress, error, open, cancel, retry };
       batchItems.set(job.id, parts);
       list.prepend(item);
     }
-    const { detail, progress, error, open, cancel } = parts;
+    const { detail, progress, error, open, cancel, retry } = parts;
     detail.textContent = `${statusLabels[job.status]} · ${formatter.format(job.completed)} / ${formatter.format(job.count)} · ${job.stage}`;
     progress.max = job.count;
     progress.value = job.completed;
@@ -360,7 +370,9 @@ function renderBatches(jobs) {
     open.hidden = !job.last_asset;
     open.dataset.asset = job.last_asset ?? "";
     cancel.hidden = !["queued", "running", "stopping"].includes(job.status);
-    cancel.disabled = !connected || job.status === "stopping";
+    cancel.disabled = !connected || job.status === "stopping" || cancel.hasAttribute("aria-busy");
+    retry.hidden = !job.can_retry;
+    retry.disabled = !connected || retry.hasAttribute("aria-busy");
   }
 }
 

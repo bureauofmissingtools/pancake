@@ -268,9 +268,6 @@ def fit(folder, job):
     (folder / "generation.json").write_text(
         json.dumps(receipt, allow_nan=False), encoding="utf-8"
     )
-    (folder / "scaffold.npz").unlink()
-    for i in range(VIEW_COUNT):
-        (folder / f"guide-{i}.png").unlink()
 
 
 def main(request, mode):

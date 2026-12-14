@@ -727,6 +727,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(409, {"error": str(exc), "rating": exc.rating})
         elif path == "/api/splats/batches":
             self.json(202, app.splats.start(form))
+        elif path == "/api/splats/retry":
+            self.json(202, app.splats.retry(form["id"]))
         elif path == "/api/splats/cancel":
             self.json(200, app.splats.cancel(form["id"]))
         elif path == "/api/splats/refresh":

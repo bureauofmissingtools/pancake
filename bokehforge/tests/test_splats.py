@@ -480,3 +480,205 @@ def test_setup_uses_default_hub_for_partial_and_missing_snapshots(tmp_path, monk
     (snapshot / "config").unlink()
     splat_setup.install_weights(*args)
     assert calls == [True, False]
+
+
+def test_generator_retries_each_component_and_resumes_at_failed_step(tmp_path, monkeypatch, splat_setup):
+    from functools import partial
+    from subprocess import CalledProcessError
+
+    setup = splat_setup
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"job": {"prompt": "pinecone"}, "openai_base_url": "http://localhost:8317"}))
+    runtime = SimpleNamespace(client_python="client", python="gpu", environment=dict, job_settings=dict)
+    calls, delays = [], []
+
+    def prepare(runtime):
+        calls.append("setup")
+        if calls.count("setup") == 1:
+            raise OSError("download interrupted")
+
+    def run(command, *, env, check):
+        mode = command[-1]
+        calls.append(mode)
+        if calls.count(mode) <= (3 if mode == "fit" else 1):
+            raise CalledProcessError(1, command)
+        payload = json.loads(request.read_text())
+        if mode == "studio":
+            payload["job"]["image_prompt"] = "studio receipt"
+            request.write_text(json.dumps(payload))
+        else:
+            assert payload["job"]["image_prompt"] == "studio receipt"
+
+    monkeypatch.setattr(setup, "retry", partial(setup.retry, wait=delays.append))
+    monkeypatch.setattr(setup, "ensure_setup", prepare)
+    monkeypatch.setattr(setup.subprocess, "run", run)
+    assert setup.generate(runtime, request) == 1
+    assert calls == ["setup", "setup", "studio", "studio", "shape", "shape", "views", "views", "fit", "fit", "fit"]
+    assert delays == [1, 1, 1, 1, 1, 2]
+    assert setup.generate(runtime, request) == 0
+    assert calls[11:] == ["setup", "fit"]
+
+
+def saved_job(store, job_id, status, **changes):
+    jobs = store / "jobs"
+    jobs.mkdir(parents=True, exist_ok=True)
+    job = {**prompt_request({"prompt": "A 32 mm beetle", "seed": 0}),
+           "id": job_id, "created": "2026-01-01", "status": status, "count": 1, "completed": 0,
+           "method": "Text-to-splat", "openai_base_url": "https://example.org/api", **changes}
+    (jobs / f"{job_id}.json").write_text(json.dumps(job))
+    return job
+
+
+def test_sidebar_retries_saved_request_and_cancel_interrupts_backoff(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    saved_job(tmp_path, "beetle", "failed", error="temporary failure", stage="Fitting")
+    saved_job(tmp_path, "legacy", "failed", method="flashworld", stage="Setup")
+    (tmp_path / "jobs/beetle.log").write_text("previous attempt\n")
+    events = Events()
+    app = Splats(SimpleNamespace(root=tmp_path, splat_store=tmp_path), events)
+    attempts = []
+
+    def fail(job):
+        attempts.append(job.copy())
+        raise RuntimeError("generator offline")
+
+    monkeypatch.setattr(app, "_batch", fail)
+    wait = app.stop.wait
+    monkeypatch.setattr(app.stop, "wait", lambda delay: wait(10))
+    with sync_playwright() as playwright, ReviewServer(("127.0.0.1", 0)) as server:
+        server.app = SimpleNamespace(splats=app, events=events, socket_rate=None, scores=SimpleNamespace(close=lambda: None))
+        if not Path(playwright.chromium.executable_path).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the generation sidebar")
+        browser = playwright.chromium.launch(executable_path=playwright.chromium.executable_path)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": .02})
+        thread.start()
+        try:
+            page = browser.new_page()
+            page.goto(f"http://127.0.0.1:{server.server_port}/splats")
+            retry = page.get_by_role("button", name="Retry generation for A 32 mm beetle")
+            expect(retry).to_have_count(1)
+            page.locator("#splat-prompt").fill("A different prompt")
+            retry.press("Enter")
+            expect(page.get_by_text("Retrying generation", exact=False)).to_be_visible()
+            expect(retry).to_be_hidden()
+            expect(page.get_by_text("temporary failure")).to_be_hidden()
+            with pytest.raises(ValueError):
+                app.retry("beetle")
+            with pytest.raises(ValueError):
+                app.retry("legacy")
+            page.get_by_role("button", name="Cancel generation for A 32 mm beetle").click()
+            expect(page.get_by_text("Cancelled", exact=False)).to_be_visible()
+            expect(page.locator("#splat-prompt")).to_have_value("A different prompt")
+            attempt, = attempts
+            assert (attempt["id"], attempt["seed"], attempt["prompt"]) == ("beetle", 0, "A 32 mm beetle")
+            assert attempt["openai_base_url"] == "https://example.org/api"
+            assert app.log("beetle").startswith(b"previous attempt\nRetrying generation")
+        finally:
+            browser.close()
+            server.shutdown()
+            thread.join()
+
+
+def test_shutdown_preserves_checkpoints_and_resumes_running_and_queued_jobs(tmp_path, monkeypatch):
+    args = SimpleNamespace(root=tmp_path, splat_store=tmp_path)
+    started, complete = Event(), Event()
+    processes, exports = [], []
+
+    class Subscriber:
+        def publish(self, name, snapshot):
+            jobs = snapshot()["jobs"]
+            if len(jobs) == 2 and all(job["status"] == "completed" for job in jobs):
+                complete.set()
+
+    def generate(self, job, command, output, log, stage):
+        processes.append(job["seed"])
+        checkpoint = output / "request.json"
+        payload = json.loads(checkpoint.read_text())
+        if len(processes) == 1:
+            payload["completed_steps"] = 2
+            checkpoint.write_text(json.dumps(payload))
+            started.set()
+            assert self.stop.wait(10)
+            return False
+        if job["seed"] == 1:
+            assert payload["completed_steps"] == 2
+        return True
+
+    def export(output, job):
+        exports.append(job["seed"])
+        if len(exports) == 1:
+            raise OSError("temporary write failure")
+        write_test_splat(output)
+
+    monkeypatch.setattr(Splats, "_run_process", generate)
+    monkeypatch.setattr("bokehforge.review.splats.export_asset", export)
+    app = Splats(args, Subscriber())
+    try:
+        app.start({"prompt": "beetle", "seed": 1})
+        assert started.wait(5)
+        app.start({"prompt": "leaf", "seed": 2})
+        other = Splats(args, Subscriber())
+        try:
+            assert other.worker is None
+        finally:
+            other.close()
+    finally:
+        app.close()
+    assert all(job["status"] == "interrupted" for job in app.jobs.values())
+    resumed = Splats(args, Subscriber())
+    try:
+        assert complete.wait(8)
+        assert processes == [1, 1, 2]
+        assert exports == [1, 1, 2]
+        assert len(resumed.assets()["assets"]) == 2
+        assert not list((tmp_path / "generated").rglob(".building"))
+    finally:
+        resumed.close()
+
+
+def write_test_splat(folder):
+    properties = "".join(f"property float {name}\n" for name in sorted(GAUSSIAN_PROPERTIES))
+    (folder / "source.ply").write_bytes(
+        f"ply\nformat binary_little_endian 1.0\nelement vertex 1\n{properties}end_header\n".encode()
+        + bytes(4 * len(GAUSSIAN_PROPERTIES))
+    )
+
+
+def test_startup_recovers_in_queue_order_without_replaying_saved_assets(tmp_path, monkeypatch):
+    saved_job(tmp_path, "later", "queued", created="2026-01-03")
+    saved_job(tmp_path, "earlier", "running", created="2026-01-02")
+    saved_job(tmp_path, "manual", "interrupted", queued_at="2026-01-04")
+    saved_job(tmp_path, "renamed", "running")
+    saved_job(tmp_path, "cancelled", "cancelled")
+    saved_job(tmp_path, "stopping", "stopping", stage="Stopping generation")
+    saved_job(tmp_path, "bad", "running", seed=-1)
+    saved_job(tmp_path, "failed", "failed")
+    saved_job(tmp_path, "done", "completed", completed=1)
+    finished = tmp_path / "generated/renamed/00000001"
+    finished.mkdir(parents=True)
+    write_test_splat(finished)
+    attempts = []
+    done = Event()
+
+    def fail(self, job, *args):
+        attempts.append(job["id"])
+        raise RuntimeError("offline")
+
+    class Subscriber:
+        def publish(self, name, snapshot):
+            if any(job["id"] == "manual" and job["status"] == "failed" for job in snapshot()["jobs"]):
+                done.set()
+
+    monkeypatch.setattr(Splats, "_run_process", fail)
+    app = Splats(SimpleNamespace(root=tmp_path, splat_store=tmp_path), Subscriber())
+    try:
+        assert done.wait(10)
+        assert attempts == ["earlier", "earlier", "later", "later", "manual", "manual"]
+        assert app.jobs["renamed"]["status"] == "completed"
+        assert app.jobs["renamed"]["last_asset"] == app.assets()["assets"][0]["id"]
+        assert app.jobs["stopping"]["status"] == "cancelled"
+        assert app.jobs["bad"]["status"] == "interrupted"
+        assert app.jobs["manual"]["error"] == "offline"
+    finally:
+        app.close()

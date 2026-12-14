@@ -8,7 +8,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .calibration import calibrate
-from .runtime import EXPORT_SETTINGS, sha256
+from .runtime import EXPORT_SETTINGS, atomic_json, sha256
 
 
 PROMPT_LIMIT = 8192
@@ -79,22 +79,26 @@ def export_asset(folder, job):
     native = folder / "native.ply"
     ply = folder / "source.ply"
     inference = json.loads(receipt.read_text(encoding="utf-8"))
-    if (inference.get("seed") != job["seed"] or inference.get("prompt") != job["prompt"]
-            or inference.get("source_ply_sha256") != sha256(native)):
+    if inference.get("seed") != job["seed"] or inference.get("prompt") != job["prompt"]:
+        raise ValueError("The generator receipt does not match this prompt.")
+    if inference.get("ply_sha256") and inference["ply_sha256"] == sha256(ply):
+        native.unlink(missing_ok=True)
+        return
+    if inference.get("source_ply_sha256") != sha256(native):
         raise ValueError("The generator receipt does not match this prompt and PLY.")
     extent_m = job["extent_m"]
     span, calibration = calibrate(native, ply, extent_m, job["seed"], EXPORT_SETTINGS, inference)
     capture = folder / "capture"
-    capture.mkdir()
+    capture.mkdir(exist_ok=True)
     (capture / "capture.json").write_text(
         json.dumps({"positions_to_metres": 1., "source_extent_m": extent_m}), encoding="utf-8",
     )
     (folder / "trajectory.json").write_text(json.dumps(review_cameras(extent_m, span)), encoding="utf-8")
-    receipt.write_text(json.dumps({
+    atomic_json(receipt, {
         **inference, "label": job["label"], "model": "Text-to-splat", "up": "z", "camera_mode": "scene",
         "extent_m": extent_m, "closest_vertical_field_m": .83 * extent_m, "focus_fractions": [.10, .50, .92],
         "support": False, "orbit_center": [0., 0., float(.52 * span[2])],
         "calibration_settings": EXPORT_SETTINGS, "calibration": calibration,
         "gaussians": calibration["kept_gaussians"], "ply_sha256": sha256(ply),
-    }, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    })
     native.unlink()
