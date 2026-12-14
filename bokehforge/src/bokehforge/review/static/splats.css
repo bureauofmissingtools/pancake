@@ -33,6 +33,13 @@
 
 .splat-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; overflow-wrap: anywhere; }
 .splat-title .muted { font-size: .75rem; }
+
+/* Keep every mode in the same grid cell. Wrapping the heading differently
+   on a mode change resizes the viewport and starts another camera move. */
+#splat-view-mode { display: grid; }
+#splat-view-mode > span { grid-area: 1 / 1; }
+#splat-view-mode > [aria-hidden="true"] { visibility: hidden; }
+
 .splat-pane-heading a { flex-shrink: 0; }
 .splat-connection { padding: .5rem .75rem; margin: 0; }
 .splat-library-tools { display: grid; gap: .5rem; padding: .75rem; }
