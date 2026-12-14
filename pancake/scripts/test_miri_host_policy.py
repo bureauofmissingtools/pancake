@@ -1,12 +1,13 @@
 """Guard the explicit cross-host Miri contract without weakening native gates."""
 
-import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+from scripts.miri_host_policy import boundary
 
 
 class MiriHostPolicyTests(unittest.TestCase):
@@ -22,9 +23,9 @@ class MiriHostPolicyTests(unittest.TestCase):
         files = {'src/lib.rs': 'pub fn checked() {}\n', 'Cargo.toml': '[package]\n', 'Cargo.lock': 'version = 4\n'}
         for name, content in files.items():
             (self.root / name).write_text(content)
-        self.policy = {'schema_version': 1, 'canonical_miri_host': 'Darwin',
+        self.policy = {'schema_version': 2, 'canonical_miri_host': 'Darwin',
                        'required_ci_job': 'nightly', 'nightly': 'nightly-2026-11-15',
-                       'reviewed_files': {name: hashlib.sha256((self.root / name).read_bytes()).hexdigest() for name in files}}
+                       **boundary(self.root)}
         (self.root / 'assurance-platforms.json').write_text(json.dumps(self.policy))
 
     def invoke(self, host, mode):
@@ -47,75 +48,33 @@ class MiriHostPolicyTests(unittest.TestCase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('requires canonical Darwin host', refused.stderr)
 
-    def test_changed_or_new_production_source_requires_boundary_review(self):
-        (self.root / 'src/lib.rs').write_text('#[cfg(target_os = "linux")] pub fn changed() {}\n')
+    def test_neutral_edits_do_not_require_review_but_platform_branches_do(self):
+        (self.root / 'src/view.slint').write_text('export component View {}')
+        (self.root / 'src/extra.rs').write_text('pub fn neutral() {}')
+        result = self.invoke('Darwin', 'validate')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for branch in ('#[cfg( target_os = "linux" )]', 'use std::os::unix::fs;',
+                       '#[cfg_attr(\n miri, ignore)]', 'if cfg!(windows) {}'):
+            (self.root / 'src/extra.rs').write_text(branch)
+            result = self.invoke('Darwin', 'validate')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('src/extra.rs', result.stderr)
+
+    def test_new_crates_and_features_require_review(self):
+        crate = self.root / 'crates/new'
+        crate.mkdir(parents=True)
+        (crate / 'Cargo.toml').write_text('[package]')
+        (self.root / 'Cargo.toml').write_text('[package]\n[features]\nnew = []')
         result = self.invoke('Darwin', 'validate')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('changed reviewed file', result.stderr)
-        (self.root / 'src/lib.rs').write_text('pub fn checked() {}\n')
-        (self.root / 'src/linux.rs').write_text('pub fn platform_only() {}\n')
-        result = self.invoke('Darwin', 'validate')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('production source inventory changed', result.stderr)
-
-    def test_workspace_crate_manifest_and_source_require_reviewed_hashes(self):
-        cli = self.root / 'crates/pancake-cli'
-        (cli / 'src').mkdir(parents=True)
-        files = {'crates/pancake-cli/Cargo.toml': '[package]\n',
-                 'crates/pancake-cli/src/main.rs': 'fn main() {}\n'}
-        for name, content in files.items():
-            (self.root / name).write_text(content)
-        missing = self.invoke('Darwin', 'validate')
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn('production source inventory changed', missing.stderr)
-
-        self.policy['reviewed_files'].update(
-            {name: hashlib.sha256(content.encode()).hexdigest() for name, content in files.items()}
-        )
-        (self.root / 'assurance-platforms.json').write_text(json.dumps(self.policy))
-        reviewed = self.invoke('Darwin', 'validate')
-        self.assertEqual(reviewed.returncode, 0, reviewed.stderr)
-        (cli / 'Cargo.toml').write_text('[package]\nname = "changed"\n')
-        changed = self.invoke('Darwin', 'validate')
-        self.assertNotEqual(changed.returncode, 0)
-        self.assertIn('changed reviewed file crates/pancake-cli/Cargo.toml', changed.stderr)
-
-    def test_embedded_slint_source_requires_reviewed_hash(self):
-        gui = self.root / 'crates/pancake-gui'
-        (gui / 'src').mkdir(parents=True)
-        files = {'crates/pancake-gui/Cargo.toml': '[package]\n',
-                 'crates/pancake-gui/src/main.rs': 'fn main() {}\n',
-                 'crates/pancake-gui/src/workspace.slint': 'export component Window {}\n'}
-        for name, content in files.items():
-            (self.root / name).write_text(content)
-        self.policy['reviewed_files'].update(
-            {name: hashlib.sha256(content.encode()).hexdigest() for name, content in files.items()}
-        )
-        (self.root / 'assurance-platforms.json').write_text(json.dumps(self.policy))
-        reviewed = self.invoke('Darwin', 'validate')
-        self.assertEqual(reviewed.returncode, 0, reviewed.stderr)
-        (gui / 'src/workspace.slint').write_text('export component Different {}\n')
-        changed = self.invoke('Darwin', 'validate')
-        self.assertNotEqual(changed.returncode, 0)
-        self.assertIn('changed reviewed file crates/pancake-gui/src/workspace.slint', changed.stderr)
-
-    def test_embedded_workspace_contract_requires_reviewed_hash(self):
-        data = '{"history_limit": 12}\n'
-        (self.root / 'workspace.json').write_text(data)
-        self.policy['reviewed_files']['workspace.json'] = hashlib.sha256(data.encode()).hexdigest()
-        (self.root / 'assurance-platforms.json').write_text(json.dumps(self.policy))
-        reviewed = self.invoke('Darwin', 'validate')
-        self.assertEqual(reviewed.returncode, 0, reviewed.stderr)
-        (self.root / 'workspace.json').write_text('{"history_limit": 5}\n')
-        changed = self.invoke('Darwin', 'validate')
-        self.assertNotEqual(changed.returncode, 0)
-        self.assertIn('changed reviewed file workspace.json', changed.stderr)
+        self.assertIn('crates/new', result.stderr)
+        self.assertIn('dependency', result.stderr)
 
     def test_dependency_resolution_and_unknown_platform_fail_closed(self):
         (self.root / 'Cargo.lock').write_text('version = 5\n')
         result = self.invoke('Darwin', 'validate')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('changed reviewed file', result.stderr)
+        self.assertIn('dependency', result.stderr)
         (self.root / 'Cargo.lock').write_text('version = 4\n')
         (self.root / 'scripts/tool-versions.sh').write_text('PANCAKE_NIGHTLY=nightly-other\n')
         result = self.invoke('Darwin', 'validate')

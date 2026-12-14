@@ -126,6 +126,14 @@ jobs:
         run: |
           node --test scripts/test-browser-samples.mjs
           node --test --test-skip-pattern='on a hardware WebGPU adapter' scripts/test-web.mjs
+      - name: Upload Chromium failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pancake-browser-failures
+          path: pancake/target/browser-failures/
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pancake-browser
@@ -136,7 +144,11 @@ jobs:
     if: inputs.candidate_sha == ''
     name: Pancake desktop workspace (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
+    # Avoid linking every desktop test binary with cross-crate LTO.
+    # Shipping packages still use the full release profile.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
     strategy:
       fail-fast: false
       matrix:

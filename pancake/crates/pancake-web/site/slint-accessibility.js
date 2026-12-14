@@ -228,5 +228,6 @@ export function mountAccessibility(root, perform, key) {
             // A scroll can reposition a retained node and drop its DOM focus.
             priorFocus.focus({ preventScroll: true });
         }
+        root.dispatchEvent(new Event("pancake-workspace-updated", { bubbles: true }));
     };
 }

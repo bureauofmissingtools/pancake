@@ -91,6 +91,10 @@ RS
 }
 
 case $gate in
+    release-ready)
+        shift
+        python3 -B scripts/release_ready.py "$@"
+        ;;
     lint | fast)
         require_tool actionlint "$PANCAKE_ACTIONLINT_VERSION"
         require_tool shellcheck "$PANCAKE_SHELLCHECK_VERSION"
@@ -102,7 +106,7 @@ case $gate in
         fi
         python3 -B -m unittest discover -s scripts -p 'test_release*.py'
         python3 -B -m unittest discover -s scripts -p test_package_macos.py
-        python3 scripts/miri_host_policy.py "$root" validate
+        bash scripts/check.sh release-ready
         dependency_policy
         cargo fmt --all -- --check
         lint_scope=(--workspace)
@@ -330,7 +334,7 @@ case $gate in
         done 3< target/assurance/local-gates.txt
         ;;
     *)
-        printf 'Usage: check.sh [all|lint|fast|test|test-cpu|test-gui|test-release|test-full|gpu|coverage|coverage-cpu|branches|branches-cpu|deps|mutants|mutants-cpu|miri|nightly|nightly-cpu|layouts|layouts-cpu|sanitizer|sanitizer-gpu|guardrails]\n' >&2
+        printf 'Usage: check.sh [all|release-ready|lint|fast|test|test-cpu|test-gui|test-release|test-full|gpu|coverage|coverage-cpu|branches|branches-cpu|deps|mutants|mutants-cpu|miri|nightly|nightly-cpu|layouts|layouts-cpu|sanitizer|sanitizer-gpu|guardrails]\n' >&2
         exit 2
         ;;
 esac
