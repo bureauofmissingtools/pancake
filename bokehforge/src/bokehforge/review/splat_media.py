@@ -16,6 +16,10 @@ START_BITRATE = 1_100_000
 MAX_BITRATE = 20_000_000
 
 
+def frame_caps(width, height, fps):
+    return f"video/x-raw,format=RGBA,colorimetry=sRGB,width={width},height={height},framerate={fps}/1"
+
+
 def video_offer(sdp):
     video = next((part for part in re.split(r"(?m)^m=", sdp) if part.startswith("video ")), "")
     profiles = re.findall(r"(?m)^a=fmtp:(\d+) ([^\r\n]+)", video)
@@ -82,7 +86,10 @@ def main():
     Gst.util_set_object_arg(source, "leaky-type", "downstream")
     convert = element("videoconvert", "rgb-to-yuv")
     raw = element("capsfilter", "encoder-input")
-    raw.set_property("caps", Gst.Caps.from_string("video/x-raw,format=NV12,colorimetry=bt709"))
+    # Keep the composited image's sRGB transfer curve through H.264. GStreamer's
+    # bt709 preset also changes the transfer tag. Use full range, BT.709
+    # matrix, sRGB transfer and BT.709 primaries, in that order.
+    raw.set_property("caps", Gst.Caps.from_string("video/x-raw,format=NV12,colorimetry=1:3:7:1"))
     factory = encoder_factory()
     encoder = element(factory, "encoder")
     encoder.set_property("bitrate", START_BITRATE // 1000)
@@ -97,8 +104,9 @@ def main():
         else:
             Gst.util_set_object_arg(encoder, "preset", "low-latency-hp")
             Gst.util_set_object_arg(encoder, "rc-mode", "cbr-ld-hq")
+        # Let NVENC size its rate-control buffer. A fixed 90 kbit ceiling
+        # starves keyframes even when WebRTC has ramped up the bitrate.
         encoder.set_property("gop-size", 30)
-        encoder.set_property("vbv-buffer-size", 90)
         encoder.set_property("strict-gop", True)
         encoder.set_property("bframes", 0)
         encoder.set_property("zerolatency", True)
@@ -132,7 +140,7 @@ def main():
     for before, after in zip(elements[:-2], elements[1:-1], strict=True):
         if not before.link(after):
             raise RuntimeError(f"Could not connect {before.name} to {after.name}.")
-    source.set_property("caps", Gst.Caps.from_string("video/x-raw,format=RGBA,width=640,height=360,framerate=30/1"))
+    source.set_property("caps", Gst.Caps.from_string(frame_caps(640, 360, 30)))
     revisions = OrderedDict()
     revisions_lock = Lock()
     source_format = None
@@ -304,8 +312,7 @@ def main():
         settings = message["width"], message["height"], message["fps"]
         width, height, fps = settings
         if source_format != settings:
-            source.set_property("caps", Gst.Caps.from_string(
-                f"video/x-raw,format=RGBA,width={width},height={height},framerate={fps}/1"))
+            source.set_property("caps", Gst.Caps.from_string(frame_caps(width, height, fps)))
             source_format = settings
         clock = pipeline.get_clock()
         if clock is None:
