@@ -132,7 +132,7 @@ async function readLibrary(expected) {
 
 function setViewport(message, percent) {
   $("splat-placeholder").hidden = !message;
-  $("splat-message").textContent = message;
+  if ($("splat-message").textContent !== message) $("splat-message").textContent = message;
   const progress = $("splat-progress");
   progress.hidden = percent === undefined;
   if (percent === null) progress.removeAttribute("value");
@@ -156,9 +156,11 @@ async function renderAsset(asset, run) {
   const ready = await viewer.load(asset, (percent, message) => {
     if (run !== viewing) return;
     setViewport(message ?? (percent === 100 ? "Decoding Gaussian splats…" : "Loading Gaussian splats…"), percent);
-  }, (mode) => {
-    if (run === viewing) setViewMode(mode);
-  });
+  }, (mode, fraction) => {
+    if (run !== viewing) return;
+    if (mode === "refine") $("splat-refinement").value = fraction;
+    setViewMode(mode);
+  }, $("splat-renderer").value);
   if (!ready || run !== viewing) return;
   setViewport("");
   $("camera-mesh").checked = viewer.meshVisible;
@@ -201,6 +203,7 @@ async function openAsset(id) {
     viewer ??= new module.SplatViewer($("splat-viewport"), $("splat-video"), $("splat-still"), cameraControls, (message) => {
       loadedId = undefined;
       $("splat-camera").disabled = true;
+      setViewMode(null);
       setViewport(message);
     });
     currentAsset = asset;
@@ -222,6 +225,22 @@ async function openAsset(id) {
     }
   }
 }
+
+$("splat-renderer").addEventListener("change", async () => {
+  if (!currentAsset) return;
+  const run = ++viewing;
+  loadedId = currentAsset.id;
+  $("splat-camera").disabled = true;
+  setViewMode(null);
+  try {
+    await renderAsset(currentAsset, run);
+  } catch (error) {
+    if (run === viewing) {
+      loadedId = undefined;
+      setViewport(error.message);
+    }
+  }
+});
 
 $("splat-filter").addEventListener("input", renderLibrary);
 $("refresh-splats").addEventListener("click", async (event) => {

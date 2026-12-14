@@ -43,6 +43,8 @@ STATIC = Path(__file__).with_name("static")
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/splats": ("splats.html", "text/html; charset=utf-8"),
           "/splats.js": ("splats.js", "text/javascript; charset=utf-8"),
+          "/splat-chunk.js": ("splat-chunk.js", "text/javascript; charset=utf-8"),
+          "/splat-spark.js": ("splat-spark.js", "text/javascript; charset=utf-8"),
           "/splat-viewer.js": ("splat-viewer.js", "text/javascript; charset=utf-8"),
           "/splat-render.js": ("splat-render.js", "text/javascript; charset=utf-8"),
           "/splat-render.html": ("splat-render.html", "text/html; charset=utf-8"),
@@ -591,6 +593,13 @@ class Handler(BaseHTTPRequestHandler):
             self.json(200, app.splats.generation())
         elif path == "/api/splats/asset":
             self.json(200, app.splats.detail(query["id"]))
+        elif path == "/api/splats/spark":
+            if self.headers.get("Origin") is None or self.headers.get("Upgrade", "").lower() != "websocket":
+                self.json(403, {"error": "Spark preparation requires a same-origin WebSocket."})
+                return
+            source = app.splats.file(query["id"], "ply")
+            events = app.splats.spark.prepare(source, query["v"])
+            serve_websocket(self, events, {})
         elif path == "/api/splats/render":
             if self.headers.get("Origin") is None:
                 self.json(403, {"error": "The splat viewport requires a same-origin connection."})
@@ -627,7 +636,11 @@ class Handler(BaseHTTPRequestHandler):
             session = app.splats.views.local_worker(self, query["session"])
             if query["id"] != session.asset["id"]:
                 raise KeyError("The renderer is viewing a different asset")
-        file = app.splats.file(query["id"], part)
+        if part == "spark":
+            source = app.splats.file(query["id"], "ply")
+            file = app.splats.spark.file(source, query.get("source"))
+        else:
+            file = app.splats.file(query["id"], part)
         filename = f"{query['id']}{file.suffix.lower()}" if query.get("download") == "1" else None
         mime = "model/gltf-binary" if part == "mesh" else "application/octet-stream"
         try:
@@ -637,6 +650,8 @@ class Handler(BaseHTTPRequestHandler):
         with stream:
             stat = fstat(stream.fileno())
             size, revision = stat.st_size, file_revision(stat)
+            if part == "spark" and revision != requested_version:
+                raise KeyError("The Spark asset changed. Reopen the splat.")
             if session is not None:
                 expected = session.asset["mesh_version" if part == "mesh" else "ply_version"]
                 if requested_version != expected or revision != expected:

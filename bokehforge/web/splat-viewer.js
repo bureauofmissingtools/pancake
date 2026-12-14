@@ -48,9 +48,11 @@ export class SplatViewer {
     this.orbit.addEventListener("change", () => this.invalidate());
   }
 
-  clear() {
-    this.remote?.close();
-    this.remote = null;
+  clear(keepCamera = false) {
+    if (!keepCamera) this.cameraAssetId = null;
+    this.loadToken = null;
+    this.renderer?.close();
+    this.renderer = null;
     this.asset = null;
     this.keys.clear();
   }
@@ -59,6 +61,7 @@ export class SplatViewer {
     const size = bounds.getSize(new Vector3());
     if (!Number.isFinite(size.length()) || bounds.isEmpty()) throw new Error("This PLY has no finite Gaussian bounds.");
     this.asset = asset;
+    this.cameraAssetId = asset.id;
     bounds.getCenter(this.target);
     this.radius = Math.max(size.length() / 2, 1e-5);
     if (asset.orbit_center) {
@@ -78,21 +81,30 @@ export class SplatViewer {
     this.setMeshVisible(this.meshVisible);
   }
 
-  async load(asset, onProgress, onMode) {
-    const keepCamera = this.asset?.id === asset.id;
+  async load(asset, onProgress, onMode, backend = "spark") {
+    const keepCamera = this.cameraAssetId === asset.id;
     if (!keepCamera) this.meshVisible = true;
-    this.clear();
-    const remote = new RemoteSplat(this.video, this.still, onProgress, onMode, (error) => {
-      if (this.remote === remote) this.onError(error);
-    });
-    this.remote = remote;
+    this.clear(keepCamera);
+    const token = this.loadToken = {};
+    const fail = (message) => {
+      if (token === this.loadToken) this.onError(message);
+    };
+    if (backend === "spark") {
+      const { ClientSplat } = await import("./spark.js");
+      if (token !== this.loadToken) return false;
+      this.renderer = new ClientSplat(this.viewport, this.camera, () => this.invalidate(), onProgress, onMode, fail);
+    } else {
+      this.renderer = new RemoteSplat(this.video, this.still, onProgress, onMode, fail);
+    }
+    const renderer = this.renderer;
     try {
-      const bounds = await remote.open(asset);
-      if (!bounds || remote !== this.remote) return false;
+      const bounds = await renderer.open(asset);
+      if (!bounds || renderer !== this.renderer) return false;
       this.prepareView(asset, new Box3(new Vector3().fromArray(bounds[0]), new Vector3().fromArray(bounds[1])), keepCamera);
-      return await remote.firstPicture();
+      return await renderer.firstPicture();
     } catch (error) {
-      remote.close();
+      renderer.close();
+      if (renderer !== this.renderer) return false;
       throw error;
     }
   }
@@ -263,7 +275,7 @@ export class SplatViewer {
       }
       this.lastTime = time;
       if (this.asset && this.size) {
-        this.remote?.move({
+        this.renderer?.move({
           size: this.size, position: this.camera.position.toArray(), quaternion: this.camera.quaternion.toArray(),
           clip: [this.camera.near, this.camera.far], fov: this.camera.fov, mesh: this.meshVisible,
         });

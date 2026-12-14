@@ -19,6 +19,7 @@ from .splat_models.endpoint import DEFAULT_BASE_URL, api_endpoint
 from .splat_models.prompt import EXAMPLE_PROMPTS, export_asset, prompt_request
 from .splat_models.runtime import atomic_json, retry
 from .splat_render import SplatViews
+from .splat_spark import SparkCache
 
 
 GENERATOR = Path(__file__).with_name("splat_models") / "setup.py"
@@ -50,6 +51,7 @@ class Splats:
             self.generator_args.extend(["--python", str(python.expanduser().absolute())])
         paths = [path.expanduser().resolve() for path in getattr(args, "splat_root", None) or []]
         self.library = SplatLibrary(self.store, paths)
+        self.spark = SparkCache(self.store)
         self.views = SplatViews(getattr(args, "splat_media_python", None),
                                 getattr(args, "splat_stun_server", None), getattr(args, "splat_turn_server", None))
         self.lock = RLock()
@@ -413,6 +415,7 @@ class Splats:
                         self._state(job, status="interrupted", stage="Stackroom closed during generation")
                     self._terminate()
             worker = self.worker
+        self.spark.close()
         self.views.close()
         if worker is not None:
             worker.join()

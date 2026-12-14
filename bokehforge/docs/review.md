@@ -60,6 +60,38 @@ scroll to dolly. **Fly** enables free camera motion and roll. The controls
 below the viewer describe the keyboard shortcuts and restore the frame or
 switch to a saved camera.
 
+Use **Renderer** to switch between **Spark (client)**, the default, and
+**Server**. Switching keeps the current camera and mesh visibility.
+**Show mesh** toggles a GLB backing mesh. **Save PLY** downloads the original.
+
+### Spark client renderer
+
+Spark renders in your browser using WebGL 2. On the first open, Stackroom
+prepares a multiresolution RAD file on the server. The progress bar follows
+setup, conversion, download and the first draw. You can move the camera as
+soon as the coarse view appears. **Refining** shows how many of the pages
+requested for the current view are in memory. Spark prioritizes nearby
+detail in front of the camera and fetches byte ranges as you move. A view
+of an entire object can eventually use the whole file.
+
+The first conversion needs Cargo, Rust and internet access on the server.
+Stackroom builds Spark 2.4.0’s CPU converter in the server user's cache.
+To use a preinstalled converter, set `STACKROOM_SPARK_BUILD_LOD` to the
+path of the [build-lod executable](https://sparkjs.dev/docs/lod-getting-started/).
+The browser code ships with Stackroom. Spark needs no video encoder or GPU
+on the server.
+
+Stackroom stores the converted files under `spark/` in the splat store.
+Reopening an unchanged PLY reuses the conversion, including after a server
+restart. Changing the source creates a new cache entry. You can remove the
+`spark/` directory while Stackroom is stopped to reclaim space.
+
+For a full-detail comparison or a browser without WebGL 2, choose **Server**.
+Spark uses compressed data and a device-dependent detail budget, so fine
+edges, shading and mesh intersections can differ between renderers.
+
+### Server renderer
+
 Stackroom renders the splats and any GLB backing mesh together on the server.
 For each camera position, the live video and still use the same image. The
 video is scaled down and compressed, so fine textures and edges can look
@@ -70,9 +102,8 @@ smaller previews sent over Stackroom’s existing connection.
 When the view settles, Stackroom sends a full-detail, lossless still sized to
 the viewport in device pixels, up to the server's viewport limits. On a slow
 connection it can display a sharper preview while the lossless image arrives.
-**Show mesh** toggles the backing mesh. **Save PLY** downloads the original.
 
-### Server renderer setup
+#### Server renderer setup
 
 Run `uv sync --frozen` in BokehForge, start Stackroom, and select a saved splat.
 On Windows x64 and macOS, the sync installs GStreamer and its Python bindings.
@@ -97,13 +128,17 @@ host needs different GPU configuration. To reach a viewer outside your local
 network, configure `--splat-stun-server` or `--splat-turn-server` when the
 network requires ICE discovery or a relay.
 
-`--splat-store DIRECTORY` for a different volume and `--splat-root PLY_OR_DIRECTORY`
+### Saved splats
+
+Use `--splat-store DIRECTORY` for a different volume and `--splat-root PLY_OR_DIRECTORY`
 to include saved files from other locations. Repeat `--splat-root` as needed.
 Use **Refresh** after adding files. The store can also contain a `library.json`
 with an `assets` array. Each entry has a `ply` path relative to the store or
 an absolute path, and optional `label`, `id`, `method`, and `up` (`y` or `z`)
 fields. Place `generation.json`, `trajectory.json`, and optionally `backing.glb`
 beside a PLY to supply its recipe, OpenGL camera-to-world poses, and mesh.
+
+### Generate a splat
 
 In **Generate splats**, enter a description or pick an example to fill the
 prompt, then click **Generate**. Include the subject's longest dimension in the
