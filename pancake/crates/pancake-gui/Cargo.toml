@@ -45,5 +45,5 @@ rfd = { version = "=0.18.0", default-features = false }
 winapi-util = "=0.1.11"
 
 [target.'cfg(all(windows, target_env = "msvc"))'.build-dependencies]
-find-msvc-tools = "=0.1.15"
+find-msvc-tools = "=0.1.18"
 image = { version = "=0.25.10", default-features = false, features = ["ico", "png"] }
