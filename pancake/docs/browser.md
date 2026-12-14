@@ -42,7 +42,8 @@ a write fails, check available space and access, then retry the save. Use **Impo
    are highlighted, choose whether to stack all included files or the
    highlighted frames.
 3. Point at a detail and scroll to zoom around it, or use **Fit**, **1:1**,
-   or the zoom buttons to inspect the result.
+   or the zoom buttons to inspect the result. A wheel step changes zoom by
+   about 1%. Scroll lightly on a trackpad for finer adjustments.
    Click a thumbnail to inspect a source, or a retained result under **Results**
    to return to that stack. Choose **Rebuild result** when a saved render is
    missing from local storage. The clock icon restores a past stack's settings,

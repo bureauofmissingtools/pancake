@@ -2636,7 +2636,10 @@ component ViewCanvas inherits Rectangle {
     }
 
     public function scroll-zoom(delta: length, x: length, y: length) {
-        let scale = min(root.max-scale, delta > 0px ? root.zoom * SharedUi.wheel-step : root.zoom / SharedUi.wheel-step);
+        // Slint maps one wheel line to 60 logical pixels. Preserve fractional
+        // trackpad travel and cap large deltas at one step per event.
+        let lines = clamp(delta / 60px, -1, 1);
+        let scale = min(root.max-scale, root.zoom * pow(SharedUi.wheel-step, lines));
         if root.fit-only || scale <= root.fit-scale {
             root.set-zoom(scale);
             return;

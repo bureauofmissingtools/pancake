@@ -5100,6 +5100,7 @@ async function checkWheelZoom(evaluate, page) {
                 [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2]];
         })()
     `);
+    assert.equal(zoom, 1.01);
     // Use the viewport from the same presentation update as the zoom.
     const dx = position.x - viewport[0];
     const dy = position.y - viewport[1];

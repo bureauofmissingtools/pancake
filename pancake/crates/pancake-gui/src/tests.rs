@@ -939,7 +939,7 @@ fn viewer_scroll_anchors_both_axes_at_the_cursor() -> Result<(), Box<dyn Error>>
             let window = workspace.window();
             let _moved =
                 window.dispatch_event_with_result(WindowEvent::PointerMoved { position })?;
-            for delta_y in [1.0, 1.0, -1.0] {
+            for delta_y in [60.0, 120.0, -60.0] {
                 let _scrolled =
                     window.dispatch_event_with_result(WindowEvent::PointerScrolled {
                         position,
@@ -1063,11 +1063,14 @@ fn observe_fit_command(
         Ok(LogicalPosition::new(x, y))
     };
     let window = workspace.window();
-    let _scrolled = window.dispatch_event_with_result(WindowEvent::PointerScrolled {
-        position: position(left.saturating_add(32), y)?,
-        delta_x: 0.0,
-        delta_y: 1.0,
-    })?;
+    // A single 1% step can round to the same width on this narrow portrait.
+    for _ in 0..4_u8 {
+        let _scrolled = window.dispatch_event_with_result(WindowEvent::PointerScrolled {
+            position: position(left.saturating_add(32), y)?,
+            delta_x: 0.0,
+            delta_y: 60.0,
+        })?;
+    }
     let zoomed = render(adapter).map_err(|error| format!("After viewer scroll: {error}"))?;
     let photo_pixels =
         |picture: &[Rgb8Pixel]| picture.iter().filter(|&&pixel| pixel == RESULT).count();
@@ -1166,16 +1169,29 @@ fn observe_zoom_limits(
             window.dispatch_event_with_result(WindowEvent::KeyReleased { text: text.into() })?;
         Ok(())
     };
-    let _scrolled = scroll(1.0)?;
+    // Accumulate enough travel to measure a 1% step even on a narrow photo.
+    for _ in 0..10_u8 {
+        let _scrolled = scroll(60.0)?;
+    }
     let zoomed = photo_width(&render(adapter)?)?;
-    if !(fit.saturating_mul(102)..=fit.saturating_mul(107)).contains(&zoomed.saturating_mul(100)) {
+    if !(fit.saturating_mul(108)..=fit.saturating_mul(113)).contains(&zoomed.saturating_mul(100)) {
         return Err(format!(
-            "One scroll event must grow the image by about 4%, got {fit} to {zoomed} pixels."
+            "Ten wheel steps should grow the photo by about 10%, got {fit} to {zoomed} pixels."
         )
         .into());
     }
-    for _ in 0..3_u8 {
-        let _scrolled = scroll(-1.0)?;
+    // Four quarter-line trackpad events should match a single wheel line.
+    for _ in 0..40_u8 {
+        let _scrolled = scroll(15.0)?;
+    }
+    let fine = photo_width(&render(adapter)?)?;
+    if !(zoomed.saturating_mul(108)..=zoomed.saturating_mul(113))
+        .contains(&fine.saturating_mul(100))
+    {
+        return Err(format!("Unexpected fractional zoom from {zoomed} to {fine} pixels.").into());
+    }
+    for _ in 0..21_u8 {
+        let _scrolled = scroll(-60.0)?;
     }
     if photo_width(&render(adapter)?)? != fit {
         return Err("Scrolling out must stop at fit-to-viewer.".into());

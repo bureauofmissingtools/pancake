@@ -215,7 +215,8 @@ returns to the previous image 100 ms after you move off the thumbnails. Use the
 arrow keys to step through frames.
 
 Point at a detail in a source or result and scroll to zoom in or out around
-that point. Drag to pan. **Fit** recenters the image.
+that point. A wheel step changes zoom by about 1%. Scroll lightly on a trackpad
+for finer adjustments. Drag to pan. **Fit** recenters the image.
 
 Click to select one frame, Shift-click to select a range, or Ctrl-click
 (Command-click on macOS) to add or remove individual frames. Shift-click back
