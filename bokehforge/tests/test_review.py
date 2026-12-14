@@ -60,8 +60,10 @@ def event_payload(message):
 
 
 class ReviewStream:
-    def __init__(self, port):
+    def __init__(self, port, *, host=None, scheme="http"):
         self.port = port
+        self.host = host or f"127.0.0.1:{port}"
+        self.origin = f"{scheme}://{self.host}"
         self.ws = WSConnection(ConnectionType.CLIENT)
         self.messages = deque()
         self.fragments = []
@@ -69,9 +71,8 @@ class ReviewStream:
 
     def __enter__(self):
         self.client = create_connection(("127.0.0.1", self.port), timeout=8)
-        host = f"127.0.0.1:{self.port}"
-        self.client.sendall(self.ws.send(Request(host=host, target="/api/events",
-                                                extra_headers=[(b"origin", f"http://{host}".encode())])))
+        self.client.sendall(self.ws.send(Request(host=self.host, target="/api/events",
+                                                extra_headers=[(b"origin", self.origin.encode())])))
         assert isinstance(self.read(), AcceptConnection)
         return self
 
@@ -504,7 +505,7 @@ def test_stacking_can_extend_a_legacy_evaluation_without_overwriting_its_output(
         reopened.events.close()
 
 
-def test_review_accepts_machine_hostname_and_same_http_origin(tmp_path, monkeypatch):
+def test_review_accepts_proxy_hosts_and_checks_browser_origin(tmp_path, monkeypatch):
     monkeypatch.setattr("bokehforge.review.server.gethostname", lambda: "review-node")
     root = tmp_path / "data"
     write_scene(root, 0.25)
@@ -532,7 +533,17 @@ def test_review_accepts_machine_hostname_and_same_http_origin(tmp_path, monkeypa
             assert status == 200 and json.loads(body)["status"] == "ready"
             assert request(f"127.0.0.1:{port}")[0] == 200
             assert request(f"localhost:{port}")[0] == 200
-            assert request(f"other-site.test:{port}")[0] == 403
+            assert request("other-site.test:9943", "https://other-site.test:9943")[0] == 200
+            public = "desktop.example.ts.net"
+            assert request(public, path="/")[0] == 200
+            assert request(public, f"https://{public}")[0] == 200
+            assert request(f"{public}:443", f"https://{public}")[0] == 200
+            assert request(public, f"https://{public}:8765")[0] == 403
+            assert request(public, "https://other-site.test", "/api/events")[0] == 403
+            assert request(public, "null")[0] == 403
+            assert request("bad.test; script-src *")[0] == 400
+            with ReviewStream(port, host=public, scheme="https"):
+                pass
             assert request(authority, f"http://other-site.test:{port}")[0] == 403
             assert request(authority, path="/api/events")[0] == 403
             assert request(authority, f"http://other-site.test:{port}", "/api/events")[0] == 403

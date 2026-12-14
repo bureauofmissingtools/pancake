@@ -7,7 +7,6 @@ from functools import partial
 from gzip import compress
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from ipaddress import ip_address
 import json
 from os import fstat
 from pathlib import Path
@@ -514,22 +513,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_request(self, route):
         host = self.headers.get("Host", "").lower()
-        port = self.server.server_port
-        destination = self.connection.getsockname()[0]
-        names = self.server.review_hosts | {destination}
-        if ip_address(destination).is_loopback:
-            names.add("localhost")
-        # Trust the literal destination of this connection and configured names.
-        # A hostname that merely resolves here could be used for DNS rebinding.
-        if port == 80:
-            host = host.removesuffix(":80")
-        else:
-            names = {f"{name}:{port}" for name in names}
-        if host not in names:
-            self.json(403, {"error": "Use this computer's hostname or IP address and the review port"})
+        # A proxy can expose any hostname and port. Only reflect a single
+        # well-formed authority into the WebSocket content security policy.
+        if len(self.headers.get_all("Host", [])) != 1 or not re.fullmatch(
+            r"(?:[a-z0-9._-]+|\[[a-f0-9:.]+\])(?::[0-9]{1,5})?", host
+        ):
+            self.json(400, {"error": "Invalid Host header"})
             return
-        origin = self.headers.get("Origin")
-        if origin is not None and origin != f"http://{host}":
+        origins = self.headers.get_all("Origin", [])
+        allowed_origins = {f"http://{host.removesuffix(':80')}", f"https://{host.removesuffix(':443')}"}
+        if len(origins) > 1 or (origins and origins[0] not in allowed_origins):
             self.json(403, {"error": "Cross-origin request refused"})
             return
         self.review_host = host
@@ -781,7 +774,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         if mime.startswith("text/html") and hasattr(self, "review_host"):
-            policy += f"; connect-src 'self' ws://{self.review_host}"
+            policy += f"; connect-src 'self' ws://{self.review_host} wss://{self.review_host}"
             if urlsplit(self.path).path == "/splats":
                 policy += " data: blob:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:"
         self.send_header("Content-Security-Policy", policy)
@@ -806,7 +799,6 @@ class ReviewServer(ThreadingHTTPServer):
         self.assets = {url: StaticAsset.prepare(*source) for url, source in self._reload_source.items()}
         self.reload_revision = None
         self.hostname = gethostname().lower()
-        self.review_hosts = {self.hostname, address[0].lower()} - {ALL_INTERFACES}
         super().__init__(address, Handler)
 
     def refresh_assets(self):

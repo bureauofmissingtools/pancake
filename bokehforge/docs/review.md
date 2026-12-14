@@ -14,7 +14,9 @@ From a checkout, run `uv run --project bokehforge --frozen bokehforge review --r
 
 For edits to the TypeScript URL state, first run `npm --prefix bokehforge/web ci`. Stackroom runs the existing frontend build on changes and refreshes when it succeeds. Build errors appear in the terminal.
 
-The server listens on all IPv4 interfaces by default. From another device, open `http://<hostname>:8765` using the server's hostname or its LAN or Tailscale IPv4 address. The Tailscale MagicDNS short name works when it matches the server's hostname. Any device that can reach the port can review images, save ratings, and start downloads or evaluations. Use `--host 127.0.0.1` for access from the host computer only, or bind to a specific interface by giving its IPv4 address.
+The server listens on all IPv4 interfaces by default. From another device, open `http://<hostname>:8765` using any DNS name or IP address that reaches the server. For an HTTPS reverse proxy such as Tailscale Funnel, preserve the public `Host` header and forward WebSocket upgrades. The browser's origin must match the public hostname and port.
+
+**Stackroom has no sign-in.** Anyone who can reach it can view data, change ratings, start jobs and incur image generation charges. Use a trusted network or require authentication at the proxy. Use `--host 127.0.0.1` to limit direct connections to the local machine. A public proxy on that machine can still forward traffic.
 
 Stackroom uses the [shared data directory](data.md#download-verified-originals) used by the BokehForge CLI and Python library. Set `BOKEHFORGE_DATA_ROOT` across worktrees or pass `--root /path/to/datasets` for this server. By default, Stackroom indexes the configured datasets that are available locally. Use `--config` for a different source configuration, repeat `--dataset` to select specific configured datasets, or pass `--lock` for a pinned source snapshot.
 
