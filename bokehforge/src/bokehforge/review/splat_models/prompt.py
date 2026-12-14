@@ -23,6 +23,16 @@ EXAMPLE_PROMPTS = {
     "Pinecone": "A 59 mm dry open pinecone with overlapping woody scales, dark recesses, ridged grain, and asymmetric tips.",
     "Origami crane": "A 32 mm origami crane folded from burgundy paper, with a pointed beak, spread wings, and sharp, layered creases.",
     "Leaf with dew": "A 54 mm waxy camellia leaf with a prominent midrib, fine secondary veins, and clear water droplets.",
+    "Bumblebee": "A 24 mm bumblebee with fuzzy yellow and black bands, six legs and translucent wings.",
+    "Brass padlock": "A 35 mm brass padlock with a curved steel shackle and a keyway.",
+    "Strawberry": "A 29 mm ripe strawberry with a green leafy cap and pale seeds.",
+    "Glass perfume bottle": "A 42 mm translucent green glass perfume bottle with a faceted stopper.",
+    "Pinecone (36 mm)": "A 36 mm dry brown pinecone with open woody scales.",
+    "Wool mitten": "A 20 mm red knitted wool mitten with a ribbed cuff.",
+    "Scallop shell": "A 31 mm striped sea scallop shell with radiating ribs and a pearly interior.",
+    "Pink orchid": "A 46 mm pink orchid blossom with a speckled throat.",
+    "Integrated circuit": "A 22 mm black integrated circuit in a rectangular package with two rows of silver pins.",
+    "Volcanic rock": "A 33 mm chunk of porous black volcanic rock.",
 }
 
 
