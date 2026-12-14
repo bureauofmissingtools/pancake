@@ -132,6 +132,9 @@ export function recentHistory(receive) {
         const run = async () => {
             const key = await action(db);
             await publish(db);
+            // A relocated folder can replace a card without changing the visible
+            // range. Invalidate any page read that started before the commit.
+            refresh();
             return key;
         };
         return navigator.locks ? navigator.locks.request("pancake-folder-history", run) : run();
