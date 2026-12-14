@@ -220,6 +220,9 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
       - run: bash scripts/check.sh miri
+      - name: Record the verified Miri revision
+        run: |
+          printf 'macOS Miri passed for %s on x86_64-apple-darwin.\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
   sanitizer:
     if: inputs.gate == 'sanitizers' || inputs.gate == 'release' || inputs.gate == 'all'

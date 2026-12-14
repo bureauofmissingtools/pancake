@@ -194,8 +194,13 @@ struct Patch {
 /// Filesystem identity of an opened or confirmed writable project.
 #[derive(Debug)]
 pub(super) struct WorkfileStamp {
-    /// An open identity handle detects rename and replacement on supported platforms.
+    /// Keep the inode alive on systems that support replacing an open file.
+    #[cfg(not(windows))]
     identity: same_file::Handle,
+    /// Windows cannot atomically replace an open destination. Capture the same
+    /// volume and file index used by same-file, then release the handle.
+    #[cfg(windows)]
+    identity: (u64, u64),
     /// Attributes needed to also detect an in-place rewrite.
     modified: std::time::SystemTime,
     /// Size in bytes of the confirmed copy.
@@ -209,6 +214,11 @@ impl WorkfileStamp {
     pub(super) fn read(path: &Path) -> std::io::Result<Self> {
         let identity = same_file::Handle::from_path(path)?;
         let metadata = identity.as_file().metadata()?;
+        #[cfg(windows)]
+        let identity = {
+            let info = winapi_util::file::information(identity.as_file())?;
+            (info.volume_serial_number(), info.file_index())
+        };
         Ok(Self {
             identity,
             modified: metadata.modified()?,
@@ -1760,6 +1770,28 @@ mod tests {
     use pancake::retouch::{Document, fingerprint_file};
 
     use super::{BTreeSet, PathBuf, Project, ProjectCopies};
+
+    /// Stamps must detect a same-size replacement without locking the destination.
+    /// # Errors
+    /// Returns a fixture creation, identity or atomic replacement error.
+    #[test]
+    fn workfile_stamp_allows_replacement_and_rejects_the_new_identity() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("saved.pancake");
+        std::fs::write(&path, b"first")?;
+        let stamp = super::WorkfileStamp::read(&path)?;
+        if !stamp.matches(&path) {
+            return Err(std::io::Error::other("Unchanged workfile did not match"));
+        }
+        let next = tempfile::NamedTempFile::new_in(folder.path())?;
+        std::fs::write(next.path(), b"other")?;
+        next.as_file().set_modified(stamp.modified)?;
+        let _written = next.persist(&path)?;
+        if stamp.matches(&path) {
+            return Err(std::io::Error::other("Replacement kept the previous stamp"));
+        }
+        Ok(())
+    }
 
     /// A changed file cannot become a donor or replace the recorded capture identity.
     /// # Errors

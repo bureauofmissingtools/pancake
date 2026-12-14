@@ -211,6 +211,7 @@ export function mountFiles(root, receive, requestThumbnail) {
                     if (record) record.visit = visit;
                 }
             }
+            if (accepted) root.dispatchEvent(new Event("pancake-import-accepted", { bubbles: true }));
             return accepted;
         } finally {
             if (!accepted) for (const id of created) records.delete(id);

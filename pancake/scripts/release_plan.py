@@ -1,7 +1,6 @@
 """Prepare a Pancake release candidate from Git history."""
 
 import argparse
-import hashlib
 import html
 import json
 import re
@@ -205,11 +204,8 @@ def update_manifests(source, version):
     return changes
 
 
-def prepare_source(source, version):
-    """Write and return the files for a reviewed version-only Cargo change."""
-    policy = validate_assurance(source)
-    previous = release_version(source)
-    lock = source / "Cargo.lock"
+def versioned_lock(lock, previous, version):
+    """Check the exact internal packages before altering any release files."""
     expected_lock = lock.read_text(encoding="utf-8")
     for name in RELEASE_CRATES:
         before = f'[[package]]\nname = "{name}"\nversion = "{previous}"\n'
@@ -217,6 +213,15 @@ def prepare_source(source, version):
         if expected_lock.count(before) != 1:
             raise ValueError(f"Missing reviewed workspace package {name} in Cargo.lock")
         expected_lock = expected_lock.replace(before, after, 1)
+    return expected_lock
+
+
+def prepare_source(source, version):
+    """Write and return the files for a reviewed version-only Cargo change."""
+    validate_assurance(source)
+    previous = release_version(source)
+    lock = source / "Cargo.lock"
+    expected_lock = versioned_lock(lock, previous, version)
 
     ledger = source / "dependency-policy.json"
     reviews = json.loads(ledger.read_text(encoding="utf-8"))
@@ -234,12 +239,8 @@ def prepare_source(source, version):
         actual = path.read_bytes()
         if actual != content.encode("utf-8"):
             raise ValueError(f"Unexpected release change in {path}")
-        policy["reviewed_files"][path.relative_to(source).as_posix()] = hashlib.sha256(actual).hexdigest()
-
-    receipt = source / "assurance-platforms.json"
-    receipt.write_text(json.dumps(policy, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     validate_assurance(source)
-    return (*expected, ledger, receipt)
+    return (*expected, ledger)
 
 
 def prepare(output, revision, mode, releases, repository):

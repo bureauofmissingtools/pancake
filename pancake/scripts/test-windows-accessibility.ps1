@@ -22,6 +22,9 @@ public sealed class PancakeDesktopEvents : IDisposable
             AutomationElement.RootElement, TreeScope.Descendants, (source, args) => changed.Set());
         Automation.AddStructureChangedEventHandler(AutomationElement.RootElement,
             TreeScope.Subtree, (source, args) => changed.Set());
+        Automation.AddAutomationPropertyChangedEventHandler(AutomationElement.RootElement,
+            TreeScope.Subtree, (source, args) => changed.Set(),
+            AutomationElement.NameProperty, AutomationElement.IsEnabledProperty);
         Automation.AddAutomationFocusChangedEventHandler((source, args) => changed.Set());
     }
 
@@ -84,10 +87,14 @@ try {
             [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
         }
     } 'the desktop window'
-    $null = Wait-ForDesktop { Find-Control $window 'import.files' } 'the workspace controls'
+    $loadedLabel = "Add photos$([char]0x2026)"
+    $null = Wait-ForDesktop {
+        (Find-Control $window 'import.files').Current.Name -eq $loadedLabel -and
+            (Find-Control $window 'stack.start').Current.IsEnabled
+    } 'both command-line originals to be ready for stacking'
     $button = [System.Windows.Automation.ControlType]::Button
     $combo = [System.Windows.Automation.ControlType]::ComboBox
-    $null = Assert-Control $window 'import.files' $button "Open files$([char]0x2026)"
+    $null = Assert-Control $window 'import.files' $button $loadedLabel
     $null = Assert-Control $window 'stack.start' $button 'Start stack'
     $null = Assert-Control $window 'stack.method' $combo 'Stack method'
 

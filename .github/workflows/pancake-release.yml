@@ -17,6 +17,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -60,6 +61,11 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           output="$RUNNER_TEMP/pancake-release-candidate"
+          args=()
+          if [[ "$MODE" != build-only ]]; then
+            args=(--source "$GH_REPO" "$GITHUB_SHA" "$GITHUB_REF_NAME")
+          fi
+          bash scripts/check.sh release-ready "${args[@]}"
           version=$(
             gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" | jq 'add' |
               python3 -B scripts/release_plan.py "$output" "$GITHUB_SHA" "$MODE" "$GH_REPO"

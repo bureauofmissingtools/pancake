@@ -583,6 +583,23 @@ async function openBrowser(t, setupScript, extraFlags = [], startPath = "/", opt
     browser.stderr.on("data", (data) => { stderr = (stderr + data).slice(-6000); });
     const closed = new Promise((resolve) => browser.once("close", resolve));
     t.after(async () => {
+        if (t.passed === false && browser.exitCode === null) {
+            try {
+                const base = join(workspace, "target", "browser-failures");
+                await mkdir(base, { recursive: true });
+                const dir = await mkdtemp(join(base, "case-"));
+                await Promise.allSettled([
+                    page("Page.captureScreenshot").then(({ data }) =>
+                        writeFile(join(dir, "screen.png"), Buffer.from(data, "base64"))),
+                    page("Accessibility.getFullAXTree").then(tree =>
+                        writeFile(join(dir, "accessibility.json"), JSON.stringify(tree))),
+                    evaluate("window.workspaceEvents").then(events => writeFile(join(dir, "events.json"),
+                        JSON.stringify({ name: t.name, failures, resourceErrors, events, stderr }, null, 2))),
+                ]);
+            } catch (error) {
+                t.diagnostic(String(error));
+            }
+        }
         browser.kill();
         await closed;
         await rm(profile, { recursive: true, force: true });
@@ -642,10 +659,29 @@ async function openBrowser(t, setupScript, extraFlags = [], startPath = "/", opt
     assert.ok(entry, "The browser distribution needs a runtime entry point.");
     const helpers = `
         window.runtimeAsset = name => new URL(name, new URL(${JSON.stringify(entry)}, location.origin));
+        window.importSerial = 0;
+        window.workspaceEvents = [];
+        for (const type of ["pancake-import-accepted", "pancake-workspace-updated", "pancake-fixture-request"]) {
+            window.addEventListener(type, record, true);
+            function record(event) {
+                if (type === "pancake-import-accepted") window.importSerial++;
+                workspaceEvents.push({ at: performance.now(), type, request: event.detail?.type,
+                    frames: window.control?.("frames.count")?.textContent,
+                    status: window.control?.("stack.status")?.textContent,
+                    queue: window.control?.("export.queue")?.textContent,
+                    delivery: window.control?.("export.status")?.textContent });
+                if (workspaceEvents.length > 60) workspaceEvents.shift();
+            }
+        }
         window.until = (predicate, timeout = 27_000) => new Promise((resolve, reject) => {
             const observer = new MutationObserver(check);
+            const controller = new AbortController();
+            for (const type of ["pancake-import-accepted", "pancake-workspace-updated", "pancake-fixture-request"]) {
+                window.addEventListener(type, check, { signal: controller.signal });
+            }
             observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
             const deadline = setTimeout(() => {
+                controller.abort();
                 observer.disconnect();
                 const details = [...document.querySelectorAll(
                     '[data-slint-id="stack.status"], [data-slint-id="dialog.error"], [data-slint-id="export.status"], [data-slint-id="export.error"]',
@@ -655,6 +691,7 @@ async function openBrowser(t, setupScript, extraFlags = [], startPath = "/", opt
             }, timeout);
             function check() {
                 if (!predicate()) return;
+                controller.abort();
                 observer.disconnect();
                 clearTimeout(deadline);
                 resolve(true);
@@ -1365,6 +1402,13 @@ const controls = `
     window.viewerCenter = () => viewerDescription().match(/Center column ([0-9]+), row ([0-9]+)/)?.slice(1);
     window.viewerHasImage = () => Boolean(control("viewer")) && viewerDescription() !== "No image displayed.";
     window.names = selector => [...document.querySelectorAll(selector)].map(node => node.getAttribute("aria-label"));
+    window.frameRows = () => names('[data-slint-id^="frame."]');
+    window.framesReady = count => control("frames.count")?.textContent === count + (count === 1 ? " frame" : " frames")
+        && frameRows().length === count && frameRows().every(Boolean);
+    window.importedFrames = async (before, count) => {
+        await until(() => importSerial > before && framesReady(count));
+        return frameRows();
+    };
     window.frameNamed = name => [...document.querySelectorAll('[data-slint-id^="frame."]')]
         .find(node => [name, name + ", working"].includes(node.getAttribute("aria-label")));
     window.statusIs = value => until(() => control("stack.status")?.textContent === value);
@@ -1378,8 +1422,9 @@ const controls = `
             return new File([image], name, { type: image.type, lastModified: 0 });
         }));
         await until(() => !id("workspace").inert);
+        const before = importSerial;
         dropFiles(frames);
-        await until(() => control("frames.count")?.textContent === "2 frames");
+        await importedFrames(before, 2);
     };
     window.dropFiles = files => {
         const dataTransfer = new DataTransfer();
@@ -2031,6 +2076,16 @@ test("live follow requests thumbnails beyond the visible browser rail", { timeou
     assert.deepEqual(failures, []);
 });
 
+test("import completion and accessible frame rows can arrive separately", async t => {
+    const { evaluate } = await openFixture(t);
+    assert.deepEqual(await evaluate(`(async () => {
+        const before = importSerial;
+        const complete = importedFrames(before, 2);
+        await loadFixtureFrames();
+        return await complete;
+    })()`), ["focus-far.png", "focus-near.png"]);
+});
+
 test("browser files follow native capture order and retain different files with the same name", { timeout: 40_000 }, async (t) => {
     const { evaluate, page, failures } = await openFixture(t);
     await evaluate(`
@@ -2038,7 +2093,7 @@ test("browser files follow native capture order and retain different files with 
             const data = await pixels();
             dropFiles(["DSC_0001.png", "DSC_9998.png", "DSC_9999.png", "DSC_0002.png"]
                 .map(name => new File([data], name)));
-            await until(() => control("frames.count")?.textContent === "4 frames");
+            await until(() => framesReady(4));
         })()
     `);
     const frames = () => evaluate('names(\'[data-slint-id^="frame."]\')');
@@ -2046,7 +2101,7 @@ test("browser files follow native capture order and retain different files with 
     await evaluate(`
         (async () => {
             dropFiles([new File([await pixels()], "DSC_9998.png")]);
-            await until(() => control("frames.count")?.textContent === "5 frames");
+            await until(() => framesReady(5));
         })()
     `);
     assert.deepEqual(await frames(), ["DSC_0001.png", "DSC_0002.png", "DSC_9998.png", "DSC_9998.png", "DSC_9999.png"]);
@@ -2064,7 +2119,7 @@ test("browser files follow native capture order and retain different files with 
         (async () => {
             await until(() => control("source-list.2")?.getAttribute("aria-pressed") === "true");
             await activate("frames.remove_selected");
-            await until(() => control("frames.count")?.textContent === "4 frames");
+            await until(() => framesReady(4));
         })()
     `);
     assert.deepEqual(await frames(), ["DSC_9998.png", "DSC_9999.png", "DSC_0001.png", "DSC_0002.png"]);
@@ -2093,7 +2148,7 @@ test("dropping one folder skips subfolders without opening a picker", { timeout:
     for (const type of ["dragEnter", "dragOver", "drop"]) {
         await page("Input.dispatchDragEvent", { ...position, type, data: { items: [], files: [folder], dragOperationsMask: 1 } });
     }
-    await evaluate('until(() => control("frames.count")?.textContent === "2 frames")');
+    await evaluate('until(() => framesReady(2))');
     assert.deepEqual(await evaluate('names(\'[data-slint-id^="frame."]\')'), ["photo-0001.png", "photo-0003.png"]);
     assert.match(await evaluate('control("import.status")?.textContent || ""'), /subfolder skipped/);
     assert.deepEqual(failures, []);
@@ -2200,16 +2255,16 @@ test("folder import skips a confirmed renamed output after a browser restart", {
             await page("Input.dispatchDragEvent", { x: 280, y: 140, type, data: { items: [], files: [selection], dragOperationsMask: 1 } });
         }
     };
-    const frameNames = () => evaluate('names(\'[data-slint-id^="frame."]\')');
-    await dropPath(folder);
+    const importPath = async (path, count) => {
+        const before = await evaluate("importSerial");
+        await dropPath(path);
+        return evaluate(`importedFrames(${before}, ${count})`);
+    };
+    const originals = await importPath(folder, 2);
     await evaluate('until(() => control("import.status")?.textContent.includes("Skipped one previous export"))');
     // Directory enumeration can return the two originals in either order.
-    const originals = await frameNames();
     assert.deepEqual(originals.toSorted(), ["original1.png", "original2.png"]);
-    await dropPath(copy);
-    await evaluate(`until(() => control("frames.count")?.textContent === "3 frames"
-        && names('[data-slint-id^="frame."]').length === 3)`);
-    assert.deepEqual(await frameNames(), [...originals, "renamed edit.tif"]);
+    assert.deepEqual(await importPath(copy, 3), [...originals, "renamed edit.tif"]);
     assert.deepEqual(failures, []);
 });
 
@@ -3708,6 +3763,7 @@ test("replacing an earlier file removes its receipt and keeps the close action w
                 reply({ type: "export", id: last("export").id, bytes: new Uint8Array([1]) });
             };
             await write(first);
+            await until(() => control("export.queue")?.textContent === "Result 2 of 2");
             await write(second);
             await until(() => last("drop-results") || control("export.status")?.textContent.includes("previous export"));
             if (last("drop-results") || !unsaved()) throw new Error("Replacing the only receipt cannot permit leaving.");
@@ -3912,6 +3968,7 @@ test("replacing a confirmed workfile keeps the other Retouch project in the leav
             await activateFile("project.close");
             await activate("export.before-transition");
             const write = async (generation, revision) => {
+                await until(() => control("export.summary")?.textContent.includes("Retouch revision " + revision));
                 await activate("export.confirm");
                 await until(() => last("retouch-export")?.document === generation);
                 reply({ type: "retouch-file", id: last("retouch-export").id, document: generation, revision,
@@ -4572,7 +4629,7 @@ test("browser hover keeps the confirmed raster until the next detailed preview a
         (async () => {
             const data = await pixels();
             dropFiles(["frame-a.png", "frame-b.png", "frame-c.png"].map(name => new File([data], name)));
-            await until(() => control("frames.count")?.textContent === "3 frames");
+            await until(() => framesReady(3));
             await renderOriginal(last("preview"));
             await until(() => viewerHasImage());
         })()
@@ -4788,7 +4845,7 @@ test("Retouch keeps editing and saving in reach at phone width", { timeout: 40_0
             await activate("mode.retouch");
             const fixture = await retouchState(id, 1, [1, 2], true);
             reply(fixture);
-            await until(() => control("retouch.size")?.matches(":enabled") && control("retouch.dirty"));
+            await until(() => control("retouch.size")?.matches(":enabled") && control("retouch.dirty")?.textContent === "Unsaved edits");
             const visible = id => {
                 const bounds = control(id)?.getBoundingClientRect();
                 return Boolean(bounds && bounds.top >= 0 && bounds.bottom <= 780);
@@ -4845,7 +4902,7 @@ test("Start stack offers the complete bracket or the highlighted frames", { time
         const source = await pixels();
         await until(() => !id("workspace").inert);
         dropFiles(${JSON.stringify(names)}.map(name => new File([source], name)));
-        await until(() => control("frames.count")?.textContent === "3 frames");
+        await until(() => framesReady(3));
     })()`);
 
     const workerFiles = () => evaluate('last("stack").files.map(file => file.name)');

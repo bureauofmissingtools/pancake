@@ -628,6 +628,7 @@ mod tests {
         let project = profile.join("photo.pancake");
         fs::write(&project, [])?;
         history.project(&project, None, None)?;
+        let project = project.canonicalize()?;
         history.remember(&old)?;
         let mut history = RecentFolders::open(profile)?;
         check(

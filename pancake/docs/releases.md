@@ -16,6 +16,13 @@ When packaging repeatedly on an Apple Silicon Mac, pass `--target-dir "$PWD/targ
 
 ## Publish on GitHub
 
+Run `bash scripts/check.sh release-ready` from `pancake/` for a local preflight.
+Wait for the [Pancake workflow](https://github.com/tasercake/pancake/actions/workflows/pancake.yml)
+to pass on the exact default-branch commit. Publishing checks the latest push
+run once before creating a candidate. If it is pending or failed, follow the
+run link and resolve the issue before dispatching again. Build-only runs can
+use other branches and still run the local preflight.
+
 Select **prerelease** or **stable**, then click **Run workflow**. Actions assigns the version and writes the changelog from Git history. The workflow checks the candidate's headless and browser builds and smoke-tests the desktop packages before publishing. Stable releases also run the dependency policy gate. Run the [Pancake assurance workflow](../../.github/workflows/pancake-assurance.yml) for platform, Miri, randomized-layout, and sanitizer checks. The tag points to the exact commit used for the builds, including the versioned Cargo manifests and lockfile.
 
 - **Prerelease** uses `v<version>-rc.<number>` and describes changes since the newest published prerelease or stable release on the source history.

@@ -1255,6 +1255,13 @@ fn check_retouch_workfile(
     until(receive, || {
         Ok(workspace.get_property("delivery-busy")? == false.into()
             && workspace.get_property("retouch-dirty")? == false.into())
+    })
+    .map_err(|error| {
+        format!(
+            "{error}, delivery: {:?}, Retouch: {:?}",
+            workspace.get_property("delivery-error"),
+            workspace.get_property("retouch-status")
+        )
     })?;
     if workspace.get_property("delivery-visible")? != false.into()
         || std::fs::read(&path)? == original

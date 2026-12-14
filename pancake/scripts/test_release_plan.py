@@ -1,6 +1,5 @@
 """Release history, version allocation, and candidate preparation."""
 
-import hashlib
 import json
 import subprocess
 import tempfile
@@ -9,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from miri_host_policy import validate
+from miri_host_policy import boundary, validate
 from release_plan import (
     Change, PublishedRelease, allocate_version, baseline, inventory, notes,
     prepare, prepare_source, update_manifests,
@@ -171,7 +170,7 @@ class ReleasePlanTests(unittest.TestCase):
                 for name in MANIFEST_PACKAGES:
                     file = manifest if name == "pancake" else source / "crates" / name / "Cargo.toml"
                     file.parent.mkdir(parents=True, exist_ok=True)
-                    content = '[package]\nversion = "0.1.0"\n'
+                    content = f'[package]\nname = "{name}"\nversion = "0.1.0"\n'
                     if name != "pancake":
                         content += f'{dependency_table(name)}\npancake = {{ path = "../..", version = "=0.1.0" }}\n'
                     file.write_text(content)
@@ -200,10 +199,9 @@ class ReleasePlanTests(unittest.TestCase):
                 ledger.write_text(json.dumps(original_reviews))
                 receipt = source / "assurance-platforms.json"
                 old_receipt = {
-                    "schema_version": 1, "canonical_miri_host": "Darwin", "required_ci_job": "nightly",
+                    "schema_version": 2, "canonical_miri_host": "Darwin", "required_ci_job": "nightly",
                     "nightly": "nightly-fixture",
-                    "reviewed_files": {path.relative_to(source).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-                                       for path in [*source.rglob("Cargo.toml"), lock]},
+                    **boundary(source),
                 }
                 receipt.write_text(json.dumps(old_receipt))
 
@@ -217,7 +215,8 @@ class ReleasePlanTests(unittest.TestCase):
                         self.assertIn('version = "0.1.0"\n', manifest.read_text())
                     else:
                         candidate_files = prepare_source(source, "0.2.0-rc.1")
-                        self.assertEqual(set(candidate_files), {*source.rglob("Cargo.toml"), lock, ledger, receipt})
+                        self.assertEqual(set(candidate_files), {*source.rglob("Cargo.toml"), lock, ledger})
+                        self.assertEqual(json.loads(receipt.read_text()), old_receipt)
                         validate(source)
                         self.assertIn('name = "external"\nversion = "0.1.0"\n', lock.read_text())
                         self.assertIn('name = "pancake-workspace"\nversion = "0.1.0"\n', lock.read_text())

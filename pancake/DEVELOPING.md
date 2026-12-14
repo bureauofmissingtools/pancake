@@ -196,6 +196,7 @@ versions in [tool-versions.sh](scripts/tool-versions.sh).
 | Command | Scope |
 |---|---|
 | `bash scripts/check.sh` or `bash scripts/check.sh test` | Everyday loop. Debug Nextest for the core and headless CLI, including real CPU kernels, registration, fusion, codecs, cancellation, resource limits, and CLI integration. No display or physical accelerator is needed. |
+| `bash scripts/check.sh release-ready` | Read-only platform policy, version rewrite and lockfile preflight. |
 | `bash scripts/check.sh lint` | Repository policy and script regressions, formatting, and Clippy for the core and CLI. |
 | `bash scripts/check.sh test-gui` | GUI package tests, including the Slint workspace and software-renderer contracts. Use a supported desktop environment for tests of native window integration. |
 | `bash scripts/check.sh gpu` | Physical-GPU integration tests in debug and release. Validation fails if the runtime falls back to software. |
@@ -227,8 +228,23 @@ Run physical GPU and native desktop checks on a suitable machine, especially
 for changes to device routing, kernels, rendering, or desktop workflows. Local
 commands also expose `coverage`, `branches`, `deps`, `guardrails`, and
 `sanitizer address` or `sanitizer thread` on Linux x86-64. Coverage thresholds,
-the [Miri host contract](docs/archive/p0-miri-host-boundary.md), and
+the [Miri host contract](assurance-platforms.json), and
 [dependency policy](docs/dependency-policy.md) apply when their gates run.
+
+The main ruleset requires headless checks, Chromium and the three desktop jobs.
+Desktop CI omits cross-crate LTO for test linking. Packages retain release LTO.
+On Chromium failure, download `pancake-browser-failures` for the screenshot,
+accessibility tree and recent workspace events. Local runs use
+`target/browser-failures/`.
+
+For changes to platform selection or the dependency graph, run
+`python3 scripts/miri_host_policy.py . describe` and compare its output with
+`assurance-platforms.json`. Review affected configuration branches, native
+imports and the locked graph before updating the changed entries. The scanner
+tracks common Rust platform selectors, not arbitrary behavior inside a branch.
+Review host-specific changes in macros and build scripts directly. Run the
+nightly assurance workflow for the revision being qualified. Its summary
+identifies the exact commit that passed Miri.
 
 Miri checks host-side library code on macOS using the x86-64 Darwin target.
 Nextest runs two interpreter processes at a time.
