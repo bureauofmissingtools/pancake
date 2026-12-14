@@ -263,5 +263,5 @@ full roster. The routine lane keeps the substantive CPU cases, and the
 specialized lanes retain the hardware and instrumentation checks. The runtime
 savings come from avoiding repeated builds and test passes on every change.
 
-The [engineering archive](docs/archive/) retains the implementation plan,
-qualification reports, and test evidence.
+The [engineering archive](docs/archive/) links to historical plans and test
+results and lists the records still used by the workspace.
