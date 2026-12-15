@@ -63,8 +63,8 @@ the configured target graph requires them. Other
 advisories, including any new security issue for these crates, remain enforced.
 Cargo-deny ignores advisory IDs globally, so the helper additionally binds each ID
 to exact active package versions and their reviewed immediate parent paths.
-These exceptions expire on **2026-12-17**; duplicate reviews expire on
-**2027-02-15**. Every exception has a removal condition or concrete dependency
+The five maintenance reviews expire on **2027-01-14**. Duplicate reviews
+expire on **2027-02-15** or **2027-03-10**. Every exception has a removal condition or concrete dependency
 reason in the ledger.
 
 | Advisory and package | Actual exposure and reason for temporary exception |
@@ -79,6 +79,27 @@ The [upstream patch review](archive/p0-upstream-patch-review.md) documents expos
 removal alternatives. No exception exists for `paste` or `pin-utils`; reviewed
 source patches remove those dependencies. No titlebar/accessibility feature is
 disabled to remove a notice.
+
+## Dependency review, 2026-12-15
+
+The five RustSec notices above still describe unmaintained packages with no
+patched versions. The review covers the same IDs and resolved versions for
+another 30 days. The only changed immediate parent is `i-slint-core` 1.19.1.
+Its `date_time.rs` matches the recorded hash, as do the eight reviewed Rawler
+and Turso files. Slint and Rawler use Chrono in the desktop graph. Turso's
+date paths remain in the full metadata.
+
+On Linux, winit still uses sctk-adwaita 0.10.1 and ab_glyph for titlebar
+fonts. Slint's settings backend and AccessKit's AT-SPI integration still
+require zbus 5. Moving to zbus 6 requires migrating their wire and name types
+together. The removal conditions in the ledger still apply.
+
+Keep a single `moxcms` 0.8.2 shared with `image` 0.25.10, `x11rb` 0.13.2
+shared with winit, arboard and softbuffer, and `dirs` 6 shared with the LLVM
+bundler. Recheck those constraints when their consumers upgrade. The
+`getrandom` 0.4.4 update changes its UEFI binding to `r-efi` 7.2.0. The
+browser still enables `wasm_js`. The MSVC SDK lookup remains confined to
+the Windows build script. No first-party host selectors changed.
 
 ## Chrono maintenance review, 2026-11-17
 
@@ -103,7 +124,7 @@ compile-only or image/RAW parsing claim is made. Static source review does not
 claim that the current application exercised these APIs.
 
 The ledger records the advisory hash and seven reviewed source-file hashes.
-The review expires on 2026-12-17 and remains bound to exact package versions,
+The original review ran through 2026-12-17 and was bound to exact package versions,
 parent versions and declared requirements. No date/time dependency or upstream
 source was replaced here. A maintained replacement still needs compatible
 parsing/formatting, invalid-input, calendar and local-time behavior checks.

@@ -524,6 +524,25 @@ fn exercise_stable_filmstrip_target(
     Ok(())
 }
 
+/// The worker can publish a terminal status before the GUI receives the result.
+/// Wait for the result handler to settle the controls before inspecting its effects.
+/// # Errors
+/// Returns a missing binding, timeout, or unexpected stack outcome.
+fn wait_for_stack_result(
+    workspace: &ComponentInstance,
+    events: &Receiver<Event>,
+    expected: &str,
+) -> Result<(), Box<dyn Error>> {
+    until(events, || {
+        Ok(workspace.get_property("running")? == Value::Bool(false))
+    })?;
+    let actual = workspace.get_property("stack-status")?;
+    if actual != Value::String(expected.into()) {
+        return Err(format!("Expected {expected}, received {actual:?}.").into());
+    }
+    Ok(())
+}
+
 /// Fail an explicitly requested, unlinked runtime, then reuse the imported originals.
 /// # Errors
 /// Returns an input, runtime, or recovery contract error.
@@ -542,9 +561,7 @@ fn exercise_cpu_retry(
     )?;
     workspace.set_property("device-index", 2_i32.into())?;
     drop(workspace.invoke("stack", &[])?);
-    until(receive, || {
-        Ok(workspace.get_property("stack-status")? == Value::String("Stack failed".into()))
-    })?;
+    wait_for_stack_result(&workspace, receive, "Stack failed")?;
     if workspace.get_property("retry-cpu-available")? != Value::Bool(true)
         || workspace.get_property("error-details")? == Value::String("".into())
     {
@@ -555,9 +572,7 @@ fn exercise_cpu_retry(
         &[Value::String("toggle".into()), 1_i32.into()],
     )?);
     drop(workspace.invoke("retry-cpu", &[])?);
-    until(receive, || {
-        Ok(workspace.get_property("stack-status")? == Value::String("Stack complete".into()))
-    })?;
+    wait_for_stack_result(&workspace, receive, "Stack complete")?;
     if workspace.get_property("device-index")? != 2_i32.into()
         || workspace.get_property("retry-cpu-available")? != Value::Bool(false)
     {
@@ -1037,9 +1052,7 @@ fn exercise_delivery(
     workspace.set_property("alignment-enabled", false.into())?;
     for _iteration in 0_u8..2_u8 {
         drop(workspace.invoke("stack", &[])?);
-        until(receive, || {
-            Ok(workspace.get_property("stack-status")? == Value::String("Stack complete".into()))
-        })?;
+        wait_for_stack_result(&workspace, receive, "Stack complete")?;
     }
     check_viewer_export_defaults(&workspace)?;
     exercise_retouch_export_routes(&workspace, receive, profile.path())?;
@@ -1558,9 +1571,7 @@ fn stack_for_retouch(
     events: &Receiver<Event>,
 ) -> Result<(), Box<dyn Error>> {
     drop(workspace.invoke("stack", &[])?);
-    until(events, || {
-        Ok(workspace.get_property("stack-status")? == Value::String("Stack complete".into()))
-    })
+    wait_for_stack_result(workspace, events, "Stack complete")
 }
 
 /// Choose a particular original through the shared Retouch command.

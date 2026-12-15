@@ -80,7 +80,7 @@
         },
         {
           "name": "ureq-proto",
-          "version": "0.7.1",
+          "version": "0.7.2",
           "requirement": "^0.23.1"
         },
         {
@@ -89,7 +89,7 @@
           "requirement": "^0.23"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -244,7 +244,7 @@
         },
         {
           "name": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^2.4.2"
         },
         {
@@ -538,7 +538,7 @@
           "requirement": "^2.3.1"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -641,7 +641,7 @@
         },
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.6.2"
         },
         {
@@ -685,7 +685,7 @@
           "requirement": "^0.6.2"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -728,7 +728,7 @@
         },
         {
           "name": "i-slint-backend-linuxkms",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.14.1"
         },
         {
@@ -737,7 +737,7 @@
           "requirement": "^0.14.0"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -1008,7 +1008,7 @@
         },
         {
           "name": "i-slint-backend-linuxkms",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.14.0"
         },
         {
@@ -1017,7 +1017,7 @@
           "requirement": "^0.14.1"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -1228,7 +1228,7 @@
     },
     {
       "name": "getrandom",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "reason": "Platform and utility parents require incompatible random-byte API generations. Pancake's Wasm-only dependency enables browser entropy on the same pinned version used by the compute runtime.",
       "parents": [
         {
@@ -1239,7 +1239,7 @@
         {
           "name": "pancake",
           "version": "0.1.0",
-          "requirement": "=0.4.3"
+          "requirement": "=0.4.4"
         },
         {
           "name": "rand",
@@ -1262,7 +1262,7 @@
           "requirement": "^0.4"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -1295,16 +1295,16 @@
         },
         {
           "name": "i-slint-renderer-femtovg",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.18"
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.18"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -1363,11 +1363,11 @@
         },
         {
           "name": "slint-interpreter",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.16"
         }
       ],
-      "reviewed_on": "2026-11-18",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": true
@@ -1592,12 +1592,12 @@
         },
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.15"
         },
         {
           "name": "i-slint-compiler",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.15"
         },
         {
@@ -1611,7 +1611,7 @@
           "requirement": ">=0.10.1, <=0.15"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2042,22 +2042,22 @@
         },
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.6.3"
         },
         {
           "name": "i-slint-common",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.6.3"
         },
         {
           "name": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.6.3"
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.6.0"
         },
         {
@@ -2146,7 +2146,7 @@
           "requirement": "^0.6.3"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2194,17 +2194,17 @@
         },
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
           "name": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
@@ -2223,7 +2223,7 @@
           "requirement": "^0.3"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2346,17 +2346,17 @@
         },
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
           "name": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
@@ -2420,7 +2420,7 @@
           "requirement": "^0.3.2"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2463,7 +2463,7 @@
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
@@ -2477,7 +2477,7 @@
           "requirement": "^0.3.2"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2510,12 +2510,12 @@
       "parents": [
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         },
         {
@@ -2544,7 +2544,7 @@
           "requirement": "^0.3.2"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2577,11 +2577,11 @@
       "parents": [
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.2"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2678,16 +2678,16 @@
     },
     {
       "name": "r-efi",
-      "version": "6.0.0",
+      "version": "7.2.0",
       "reason": "Getrandom generations require matching EFI bindings on that target; this optional platform entropy implementation does not exchange desktop GPU resources.",
       "parents": [
         {
           "name": "getrandom",
-          "version": "0.4.3",
-          "requirement": "^6"
+          "version": "0.4.4",
+          "requirement": "^7"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -2794,7 +2794,7 @@
         },
         {
           "name": "getrandom",
-          "version": "0.4.3",
+          "version": "0.4.4",
           "requirement": "^0.10.0"
         },
         {
@@ -2803,7 +2803,7 @@
           "requirement": "^0.10.0"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -3276,16 +3276,16 @@
       "parents": [
         {
           "name": "i-slint-compiler",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.1"
         },
         {
           "name": "slint-interpreter",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.3.1"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -3318,21 +3318,21 @@
       "parents": [
         {
           "name": "i-slint-backend-winit",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.28"
         },
         {
           "name": "i-slint-compiler",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.28"
         },
         {
           "name": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.28"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -3577,7 +3577,7 @@
         },
         {
           "name": "clap_derive",
-          "version": "4.6.8",
+          "version": "4.6.9",
           "requirement": "^3.0.10"
         },
         {
@@ -3632,12 +3632,12 @@
         },
         {
           "name": "i-slint-compiler",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^3.0"
         },
         {
           "name": "i-slint-core-macros",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^3.0"
         },
         {
@@ -3716,7 +3716,7 @@
           "requirement": "^3.0"
         }
       ],
-      "reviewed_on": "2026-11-18",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -4200,7 +4200,7 @@
         },
         {
           "name": "i-slint-renderer-skia",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.62.0"
         },
         {
@@ -4234,7 +4234,7 @@
           "requirement": "^0.62.2"
         }
       ],
-      "reviewed_on": "2026-11-17",
+      "reviewed_on": "2026-12-15",
       "expires_on": "2027-02-15",
       "clippy_allow": true,
       "cargo_deny_skip": false
@@ -4727,7 +4727,7 @@
       "parents": [
         {
           "name": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "requirement": "^0.4"
         },
         {
@@ -4746,8 +4746,8 @@
           "requirement": "^0.4.42"
         }
       ],
-      "reviewed_on": "2026-11-17",
-      "expires_on": "2026-12-17",
+      "reviewed_on": "2026-12-15",
+      "expires_on": "2027-01-14",
       "id": "RUSTSEC-2026-0543",
       "exposure_review": "Active i-slint-core date_time.rs parses UI date/format strings, computes calendar month/weekday values, formats dates and reads Local::now plus system clock/timezone. Full metadata also includes dormant Turso_core/ext paths: SQL timestamp/date/RFC3339 parsing and arithmetic, timezone conversion, clock/pragma date values and VFS current-time formatting. Rawler 0.8 provides EXIF modification-time parsing and local offset fallback in RawMetadata::last_modified and writes a local timestamp during RAW-to-DNG conversion. Pancake calls camera sensor unpacking and development, which use neither metadata time conversion nor RAW-to-DNG export. The exception covers this exact resolved Rawler parent; no security advisory is downgraded.",
       "removal_condition": "Adopt maintained date/time implementations through compatible upstream releases or a separately reviewed migration; validate parsing/formatting, invalid inputs, calendar/local-time boundaries and any activated SQL timestamp paths before removing this review.",
@@ -4762,7 +4762,7 @@
       "source_review": [
         {
           "package": "i-slint-core",
-          "version": "1.19.0",
+          "version": "1.19.1",
           "file": "date_time.rs",
           "sha256": "8f19a965b75f2e27ff217d4493195547a220a060a57ac9f5bca499d03e6e2f55"
         },
@@ -4827,8 +4827,8 @@
           "requirement": "^0.25.1"
         }
       ],
-      "reviewed_on": "2026-11-17",
-      "expires_on": "2026-12-17",
+      "reviewed_on": "2026-12-15",
+      "expires_on": "2027-01-14",
       "id": "RUSTSEC-2026-0192",
       "exposure_review": "Runtime system-font bytes selected by fc-match are memory-mapped and parsed by sctk-adwaita AbGlyphTitleText; embedded Cantarell is fallback. This is not compile-only. No photo-import parser exposure is claimed; malicious or corrupt installed font data remains an exposure.",
       "removal_condition": "Replace or upgrade the Wayland titlebar parser stack without dropping titlebars; validate Linux system-font selection and fallback."
@@ -4859,8 +4859,8 @@
           "requirement": "^4.3.4"
         }
       ],
-      "reviewed_on": "2026-11-17",
-      "expires_on": "2026-12-17",
+      "reviewed_on": "2026-12-15",
+      "expires_on": "2027-01-14",
       "id": "RUSTSEC-2026-0371",
       "exposure_review": "Runtime D-Bus names from accessibility/settings session-bus traffic are parsed/validated; local peers can supply input. Disabling accessibility to hide this dependency is not accepted.",
       "removal_condition": "Migrate the coordinated zbus/AT-SPI name-type APIs and validate desktop settings and accessibility."
@@ -4911,8 +4911,8 @@
           "requirement": "^5.13.1"
         }
       ],
-      "reviewed_on": "2026-11-17",
-      "expires_on": "2026-12-17",
+      "reviewed_on": "2026-12-15",
+      "expires_on": "2027-01-14",
       "id": "RUSTSEC-2026-0370",
       "exposure_review": "Runtime D-Bus message and variant decoding for desktop accessibility/settings; local session-bus peers can supply data. Preserve existing accessibility and settings behavior; no compile-only claim.",
       "removal_condition": "Migrate Slint, accesskit_unix, atspi, atspi-common and atspi-proxies together to zbus 6; validate native accessibility/settings."
@@ -4928,8 +4928,8 @@
           "requirement": "^5.15.0"
         }
       ],
-      "reviewed_on": "2026-11-17",
-      "expires_on": "2026-12-17",
+      "reviewed_on": "2026-12-15",
+      "expires_on": "2027-01-14",
       "id": "RUSTSEC-2026-0372",
       "exposure_review": "Host proc macro generates variant serialization/deserialization implementations used by runtime D-Bus accessibility/settings. The macro itself handles Rust syntax, while generated code handles session-bus input.",
       "removal_condition": "Migrate with zvariant and zbus 6; validate generated wire contracts and native accessibility/settings."
