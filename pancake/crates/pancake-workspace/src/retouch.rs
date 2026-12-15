@@ -2,7 +2,7 @@
 
 use pancake::retouch::{Brush, Input, Settings};
 use serde::Deserialize;
-use slint::{Image, ModelRc, SharedString, VecModel};
+use slint::{Image, Model as _, ModelRc, SharedString, VecModel};
 use slint_interpreter::{ComponentInstance, Struct, Value};
 
 use crate::presentation::{UiResult, names, text};
@@ -194,6 +194,27 @@ pub fn input(args: &[Value]) -> UiResult<Input> {
     })
 }
 
+/// Keep Slint's focused thumbnail alive when brush or frame loading updates
+/// the image without changing the source list.
+/// # Errors
+/// Returns a missing or mistyped filmstrip property.
+fn source_names(window: &ComponentInstance, property: &str, labels: Vec<String>) -> UiResult {
+    if let Value::Model(current) = window.get_property(property)?
+        && current.row_count() == labels.len()
+        && current
+            .iter()
+            .zip(&labels)
+            .all(|(row, label)| matches!(row, Value::String(name) if name.as_str() == label))
+    {
+        return Ok(());
+    }
+    names(
+        window,
+        property,
+        labels.into_iter().map(SharedString::from).collect(),
+    )
+}
+
 /// Project one coherent state into the existing workspace.
 ///
 /// # Errors
@@ -210,16 +231,8 @@ pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
         "retouch-active-capture",
         state.active_capture.unwrap_or(-1_i32).into(),
     )?;
-    names(
-        window,
-        "retouch-donors",
-        state.donors.into_iter().map(Into::into).collect(),
-    )?;
-    names(
-        window,
-        "retouch-captures",
-        state.captures.into_iter().map(SharedString::from).collect(),
-    )?;
+    source_names(window, "retouch-donors", state.donors)?;
+    source_names(window, "retouch-captures", state.captures)?;
     text(
         window,
         "retouch-suggested-donor",

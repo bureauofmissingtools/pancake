@@ -1480,6 +1480,7 @@ fn choose_retouch_original(
     until(events, || {
         Ok(workspace.get_property("retouch-ready")? == true.into())
     })?;
+    let rail = workspace.get_property("retouch-captures")?;
     drop(workspace.invoke(
         "retouch-input",
         &[
@@ -1493,7 +1494,11 @@ fn choose_retouch_original(
     )?);
     until(events, || {
         Ok(workspace.get_property("retouch-pinned-donor")? == Value::String("1.png".into()))
-    })
+    })?;
+    if workspace.get_property("retouch-captures")? != rail {
+        return Err("Publishing a source tore down the focused frame rail.".into());
+    }
+    Ok(())
 }
 
 /// A native source picker must update the actual bitmap without any zoom or resize gesture.
