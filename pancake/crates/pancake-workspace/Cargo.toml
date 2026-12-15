@@ -13,26 +13,26 @@ build = "src/build.rs"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-i-slint-compiler = { version = "=1.19.0", default-features = false, features = ["serde"] }
-i-slint-core = { version = "=1.19.0", default-features = false }
+i-slint-compiler = { version = "=1.19.1", default-features = false, features = ["serde"] }
+i-slint-core = { version = "=1.19.1", default-features = false }
 keyboard-types = "=0.8.3"
 pancake = { path = "../..", version = "=0.1.0" }
 pancake-ui = { path = "../pancake-ui", version = "=0.1.0" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-slint = { version = "=1.19.0", default-features = false, features = ["compat-1-18", "std", "unstable-fontique-012"] }
-slint-interpreter = { version = "=1.19.0", default-features = false, features = ["compat-1-18", "internal", "internal-mcu-interpreter", "std"] }
+slint = { version = "=1.19.1", default-features = false, features = ["compat-1-18", "std", "unstable-fontique-012"] }
+slint-interpreter = { version = "=1.19.1", default-features = false, features = ["compat-1-18", "internal", "internal-mcu-interpreter", "std"] }
 
 [build-dependencies]
-i-slint-compiler = { version = "=1.19.0", default-features = false, features = ["serde", "std"] }
+i-slint-compiler = { version = "=1.19.1", default-features = false, features = ["serde", "std"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 spin_on = "=0.1.1"
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-i-slint-backend-winit = { version = "=1.19.0", default-features = false }
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 js-sys = "=0.3.107"
-slint = { version = "=1.19.0", default-features = false, features = ["backend-winit", "renderer-femtovg"] }
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-femtovg"] }
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "=0.4.80"
 web-time = "=1.1.0"
