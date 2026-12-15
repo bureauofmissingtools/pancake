@@ -427,6 +427,15 @@ fn helper() -> Result<(PathBuf, PathBuf)> {
     Ok((tool, root.to_owned()))
 }
 
+/// Ask `PackageKit` to install just the authenticated local package.
+fn packagekit(path: &Path) -> Command {
+    let mut command = Command::new("/usr/bin/pkcon");
+    let _install = command
+        .args(["--allow-untrusted", "install-local"])
+        .arg(path);
+    command
+}
+
 /// Shared lock for every running native CLI and desktop process.
 /// The installer must hold it exclusively after normal workspace shutdown.
 #[derive(Debug)]
@@ -480,10 +489,7 @@ impl Session {
             // The APT backend classifies every local file as untrusted. Only the
             // package bound above to our public key, version and SHA-256 enters
             // this transaction. PackageKit still requires system authorization.
-            let status = Command::new("/usr/bin/pkcon")
-                .args(["--noninteractive", "--allow-untrusted", "install-local"])
-                .arg(path)
-                .status()?;
+            let status = packagekit(&path).status()?;
             let installed = Command::new("/usr/bin/dpkg-query")
                 .args(["-W", "-f=${db:Status-Status} ${Version}", "pancake"])
                 .output()?;
