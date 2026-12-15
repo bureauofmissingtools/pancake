@@ -1735,3 +1735,74 @@ fn result_name(window: &ComponentInstance, index: usize) -> Result<SharedString,
         .row_data(index)
         .ok_or_else(|| "Missing retained result.".into())
 }
+
+/// Thumbnail selection must react before the loader returns, even at Retina scale.
+/// # Errors
+/// Returns a missed pointer event, stale selection, or mismatched decoded source.
+#[test]
+fn retouch_native_pointer_selection_tracks_the_latest_click() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let events = preview_events(Offscreen(Rc::downgrade(&adapter), None))?;
+        let profile = tempfile::tempdir()?;
+        let window = open(&adapter, profile.path())?;
+        window.set_property("device-index", 1_i32.into())?;
+        window.set_property("alignment-enabled", false.into())?;
+        stack_for_retouch(&window, &events)?;
+        let _scale = window
+            .window()
+            .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 })?;
+        adapter.set_size(PhysicalSize::new(2340, 1460));
+        drop(window.invoke("retouch-toggle", &[])?);
+        until(&events, || {
+            slint::platform::update_timers_and_animations();
+            Ok(window.get_property("retouch-pinned-donor")? == Value::String("0.png".into()))
+        })?;
+        let mut buffer = vec![Rgb8Pixel::default(); 2340 * 1460];
+        let _painted = adapter.draw_if_needed(|renderer| {
+            let _damage = renderer.render(&mut buffer, 2340);
+        });
+        drop(window.invoke(
+            "retouch-input",
+            &[
+                Value::String("workspace-tool".into()),
+                Value::String("clone".into()),
+                0_i32.into(),
+                0_i32.into(),
+                0_i32.into(),
+                1_i32.into(),
+            ],
+        )?);
+        until(&events, || {
+            Ok(window.get_property("retouch-sampling")? == true.into())
+        })?;
+        let result = window.get_property("retouch-picture")?;
+        let original = window.get_property("retouch-before-picture")?;
+        for (x, index) in [(150.0, 1_i32), (250.0, 2_i32), (350.0, 3_i32)] {
+            click_at(&window, LogicalPosition::new(x, 672.0), &[])?;
+            if window.get_property("retouch-requested-capture")? != index.into() {
+                return Err("A source click waited for full resolution decoding.".into());
+            }
+        }
+        until(&events, || {
+            slint::platform::update_timers_and_animations();
+            Ok(window.get_property("retouch-requested-capture")? == (-1_i32).into())
+        })?;
+        if window.get_property("retouch-active-capture")? != 3_i32.into()
+            || window.get_property("retouch-tool")? != Value::String("brush".into())
+        {
+            return Err("The last click must arm the requested source.".into());
+        }
+        if window.get_property("retouch-picture")? != result
+            || window.get_property("retouch-before-picture")? != original
+        {
+            return Err("Browsing rebuilt the unchanged result or Before image.".into());
+        }
+        click_at(&window, LogicalPosition::new(660.0, 369.0), &[])?;
+        until(&events, || {
+            Ok(window.get_property("retouch-revision")? == 1_i32.into())
+        })?;
+        window.hide()?;
+        Ok(())
+    })
+}

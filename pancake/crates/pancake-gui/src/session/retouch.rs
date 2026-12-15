@@ -136,8 +136,8 @@ struct Request {
 /// Displayed pixels and their first-frame placement.
 #[derive(Debug)]
 struct Display {
-    /// Visible edit or diagnostic.
-    raster: Raster,
+    /// Visible edit or diagnostic, unchanged during source browsing.
+    raster: Option<Raster>,
     /// Named comparison on the same crop and sampling grid.
     comparison: Option<Comparison>,
     /// Fixed Before raster with the same viewing transform.
@@ -168,6 +168,8 @@ enum ComparisonUpdate {
     Viewport,
     /// Refresh every visible resolution for a new source or registration.
     Source,
+    /// Only the source changed. Keep the existing result and automatic stack.
+    Capture,
 }
 
 /// A state transition and optional image ready for the visible window.
@@ -254,6 +256,8 @@ pub(super) struct Revision {
 /// Association between a worker result and the opening gesture that requested it.
 #[derive(Debug)]
 struct Reply {
+    /// User-selected source awaiting a success or failure notification.
+    capture: Option<i32>,
     /// Editing target.
     document: usize,
     /// Successful outcomes swap in a newly opened workfile.
@@ -1174,8 +1178,15 @@ fn run(
         }
         let document = request.document;
         let opening = matches!(request.work, Work::Open { .. } | Work::Recover);
+        let capture = match &request.work {
+            Work::Input(input) if input.action == "capture" && input.text != "initial" => {
+                i32::try_from(Value::from(input.numbers[0])).ok()
+            }
+            _ => None,
+        };
         let outcome = apply(&mut projects, request, directory);
         if send(Reply {
+            capture,
             document,
             opening,
             outcome,
@@ -1199,6 +1210,7 @@ fn apply(
     let mut compare = match &request.work {
         Work::Start(..) | Work::Open { .. } | Work::Recover => ComparisonUpdate::Source,
         Work::View => ComparisonUpdate::Viewport,
+        Work::Input(input) if input.action == "capture" => ComparisonUpdate::Capture,
         _ => ComparisonUpdate::Keep,
     };
     let mut render = true;
@@ -1252,7 +1264,9 @@ fn apply(
             let before = project.editor.document().save_point();
             let previous_source = project.editor.comparison_state();
             render = project.command(command)?;
-            if project.editor.comparison_state() != previous_source {
+            if !matches!(compare, ComparisonUpdate::Capture)
+                && project.editor.comparison_state() != previous_source
+            {
                 compare = ComparisonUpdate::Source;
             }
             let after = project.editor.document().save_point();
@@ -1343,19 +1357,29 @@ fn render_display(
     compare: ComparisonUpdate,
 ) -> Result<Display, String> {
     let detail = detail.and_then(|[x, y, w, h]| Bounds::new(x, y, w, h).ok());
-    let (bounds, raster) = editor.preview(viewport, detail)?;
-    let original = (!matches!(compare, ComparisonUpdate::Keep))
-        .then(|| {
-            editor
-                .original_preview(viewport, detail)
-                .map(|(_, raster)| raster)
-        })
+    let bounds = detail.unwrap_or_else(|| editor.document().crop());
+    let raster = (!matches!(compare, ComparisonUpdate::Capture))
+        .then(|| editor.preview(viewport, detail).map(|(_, raster)| raster))
         .transpose()?;
+    let original = matches!(
+        compare,
+        ComparisonUpdate::Source | ComparisonUpdate::Viewport
+    )
+    .then(|| {
+        editor
+            .original_preview(viewport, detail)
+            .map(|(_, raster)| raster)
+    })
+    .transpose()?;
     let comparison = if matches!(compare, ComparisonUpdate::Keep) {
         None
     } else {
         let (_, raster) = editor.comparison_preview(viewport, detail)?;
-        let overview = if detail.is_some() && matches!(compare, ComparisonUpdate::Source) {
+        let overview = if detail.is_some()
+            && matches!(
+                compare,
+                ComparisonUpdate::Source | ComparisonUpdate::Capture
+            ) {
             Some(editor.comparison_preview(viewport, None)?.1)
         } else {
             None
@@ -1390,12 +1414,45 @@ fn journal(project: &mut Project, directory: &Path) -> Result<(), String> {
         .write(project.editor.document())
 }
 
+/// Update only the views for which the worker supplied new pixels.
+/// # Errors
+/// Returns invalid raster dimensions or a missing display binding.
+fn present_display(window: &ComponentInstance, display: Display) -> UiResult {
+    use super::super::preview::effect_image;
+    if let Some(raster) = display.raster {
+        let image = effect_image(raster.size, &raster.pixels)?;
+        view::picture(window, image, display.bounds, display.detail)?;
+    }
+    if let Some(original) = display.original {
+        view::original(
+            window,
+            effect_image(original.size, &original.pixels)?,
+            display.detail,
+        )?;
+    }
+    if let Some(Comparison {
+        label,
+        raster,
+        overview,
+    }) = display.comparison
+    {
+        if let Some(overview) = overview {
+            let image = effect_image(overview.size, &overview.pixels)?;
+            view::comparison(window, image, false, &label)?;
+        }
+        let image = effect_image(raster.size, &raster.pixels)?;
+        view::comparison(window, image, display.detail, &label)?;
+    }
+    Ok(())
+}
+
 /// Present notifications that arrived from the current document.
 ///
 /// # Errors
 /// Returns a window update or preview transfer error.
 pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
     while let Ok(Reply {
+        capture,
         document: key,
         opening,
         outcome,
@@ -1404,6 +1461,7 @@ pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Va
         if key != PROJECT && !session.results.iter().any(|result| result.editor == key) {
             continue;
         }
+        let success = outcome.is_ok();
         match outcome {
             Ok(patch) => {
                 if opening {
@@ -1451,29 +1509,7 @@ pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Va
                         )?;
                     }
                     if let Some(display) = patch.picture {
-                        use super::super::preview::effect_image;
-                        let image = effect_image(display.raster.size, &display.raster.pixels)?;
-                        view::picture(window, image, display.bounds, display.detail)?;
-                        if let Some(original) = display.original {
-                            view::original(
-                                window,
-                                effect_image(original.size, &original.pixels)?,
-                                display.detail,
-                            )?;
-                        }
-                        if let Some(Comparison {
-                            label,
-                            raster,
-                            overview,
-                        }) = display.comparison
-                        {
-                            if let Some(overview) = overview {
-                                let image = effect_image(overview.size, &overview.pixels)?;
-                                view::comparison(window, image, false, &label)?;
-                            }
-                            let image = effect_image(raster.size, &raster.pixels)?;
-                            view::comparison(window, image, display.detail, &label)?;
-                        }
+                        present_display(window, display)?;
                     }
                 }
                 present_target(session, window)?;
@@ -1488,6 +1524,11 @@ pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Va
                 text(window, "error-message", &error)?;
             }
             Err(_) => {}
+        }
+        if let Some(index) = capture
+            && session.retouch.active == Some(key)
+        {
+            view::capture_finished(window, index, success)?;
         }
     }
     Ok(())

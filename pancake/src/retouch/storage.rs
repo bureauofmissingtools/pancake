@@ -8,6 +8,9 @@ use crate::image_io::RgbImage;
 pub const DONOR_RESIDENT_LIMIT: usize = 16 * 1024 * 1024;
 /// Read this many adjacent RGB pixels per storage request.
 pub const PAGE_PIXELS: usize = 4096;
+/// Keep the rows of the scale-adaptive cubic filter together, including
+/// neighborhoods straddling page boundaries on wide registered captures.
+const CACHE_PAGES: usize = 16;
 
 /// Immutable, random-access donor provider. Coordinates are post-orientation.
 pub trait RasterBacking: std::fmt::Debug + Send + Sync {
@@ -36,7 +39,7 @@ pub(super) struct Paged {
     profile: Option<Vec<u8>>,
     /// Platform file reader.
     backing: Box<dyn RasterBacking>,
-    /// Cache restricted to four most recently used RGB pages.
+    /// Cache restricted to the most recently used RGB pages.
     cache: std::sync::Mutex<std::collections::VecDeque<Page>>,
 }
 
@@ -96,7 +99,7 @@ impl RasterData {
         match self {
             Self::Resident(image) => size_of_val(image.samples()),
             Self::Paged(_) => PAGE_PIXELS
-                .saturating_mul(4)
+                .saturating_mul(CACHE_PAGES)
                 .saturating_mul(size_of::<[f32; 3]>()),
         }
     }
@@ -165,6 +168,14 @@ impl Paged {
             .cache
             .lock()
             .map_err(|_| "The retouch storage cache is unavailable.")?;
+        // Adjacent taps in a row normally hit the same page.
+        if let Some(page) = cache.front().filter(|page| page.first == first) {
+            return page
+                .pixels
+                .get(index.saturating_sub(first))
+                .copied()
+                .ok_or_else(|| "Incomplete donor page.".into());
+        }
         let cached = cache.iter().position(|page| page.first == first);
         let page = if let Some(cached) = cached {
             cache.remove(cached).ok_or("Invalid cached donor page.")?
@@ -182,7 +193,7 @@ impl Paged {
             .copied()
             .ok_or("Incomplete donor page.")?;
         cache.push_front(page);
-        cache.truncate(4);
+        cache.truncate(CACHE_PAGES);
         drop(cache);
         Ok(result)
     }

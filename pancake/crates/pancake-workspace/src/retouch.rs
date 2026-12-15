@@ -405,3 +405,12 @@ pub fn detail(window: &ComponentInstance) -> UiResult<Option<[usize; 4]>> {
     }
     Ok(Some([axis("x")?, axis("y")?, width, height]))
 }
+
+/// Release the source picker only after the requested pixels or an error arrived.
+/// A newer pending click is dispatched by Slint after this handler returns.
+/// # Errors
+/// Returns a missing workspace callback.
+pub fn capture_finished(window: &ComponentInstance, index: i32, success: bool) -> UiResult {
+    drop(window.invoke("retouch-capture-finished", &[index.into(), success.into()])?);
+    Ok(())
+}

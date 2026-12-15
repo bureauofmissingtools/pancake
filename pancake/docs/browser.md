@@ -134,6 +134,12 @@ whole image again. In portrait, tap **Hide panel** for a larger view.
 In landscape Retouch, tap **Show controls** to adjust a tool or save an edit.
 Tap **Hide controls** to make room for painting. **Back** returns to Stack.
 
+## Choose a Retouch source
+
+Choose a numbered photo under **Originals**. The outline follows your latest
+choice while the full image loads. Once the source is ready, paint on the
+result. Use **Edit result** to leave a read-only comparison.
+
 ## Save and export Retouch edits
 
 [Retouch a finished stack](desktop.md#retouch-a-finished-stack) with the same

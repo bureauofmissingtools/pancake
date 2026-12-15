@@ -427,6 +427,9 @@ impl Editor {
     /// Rejects an unavailable donor.
     pub fn pin_original(&mut self, donor: Donor, index: usize) -> Result<(), String> {
         self.pin(donor)?;
+        if !self.stack_paint() {
+            let _tool = self.select_workspace_tool("brush")?;
+        }
         self.active_capture = Some(index);
         Ok(())
     }
@@ -902,6 +905,14 @@ impl Editor {
     /// # Errors
     /// Rejects an unknown workspace tool.
     fn select_workspace_tool(&mut self, name: &str) -> Result<Update, String> {
+        // Ordinary tool switches change controls only. Dropping a draft or a
+        // comparison has to republish the pixels it was covering.
+        let refresh = self.gesture.is_some()
+            || self.background.is_some()
+            || self.tone_preview
+            || self.suggestion.is_some()
+            || self.alignment_original.is_some()
+            || self.view != View::Result;
         let (tool, mode, status) = match name {
             "hand" => (GestureTool::Pan, self.mode, "Drag to pan."),
             "brush" => (
@@ -973,7 +984,11 @@ impl Editor {
         } else {
             status.into()
         };
-        Ok(Update::Image)
+        Ok(if refresh {
+            Update::Image
+        } else {
+            Update::State
+        })
     }
 
     /// Apply one UI interaction on the document's owner thread.

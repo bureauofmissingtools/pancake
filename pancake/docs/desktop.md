@@ -281,7 +281,10 @@ brackets can have intentional differences in brightness.
    automatically on a fresh stack.
 2. Put the pointer over a defect in the result. Hold **Shift** and scroll
    through the original frames until the left side shows clean detail.
-   You can also click a numbered frame below the photos.
+   You can also click a numbered frame under **Originals**. The outline
+   moves immediately. While the photo loads, you can pick another frame.
+   Pancake skips intermediate choices and shows the latest one. When it
+   arrives, the result is ready to paint with **Brush**.
 3. Scroll to size the brush. Paint **on the result** to copy those pixels.
    Hold **S** to check the source in place or hold **backslash** to check
    the automatic stack. Undo with Ctrl+Z or Cmd+Z.
@@ -290,7 +293,9 @@ brackets can have intentional differences in brightness.
 
 The two views share zoom and position. Hold Space and drag to pan, or hold
 Space and scroll to zoom at the pointer. **Split** toggles the second view.
-**After** returns to the editable result from **Before** or **Source**.
+**Before** and **Source** are read-only. Choose **Edit result** or **After**
+to return without making a stroke. Choosing a numbered original also returns
+to the result and switches from tools such as Clone to the stack brush.
 On the filmstrip, **Before** is the unedited result. You can copy from that
 image or another result, including a [stack of selected frames](#browse-sources-and-adjust-the-workspace).
 
