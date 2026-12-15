@@ -60,9 +60,9 @@ def main():
             chart.hide_render = not mode.startswith("chart")
         scene.cycles.samples = job["samples"]
         scene.cycles.use_denoising = mode != "raw"
-        if mode == "depth":
+        if mode in ("depth", "scout"):
             depth = render_depth(scene, path)
-            np.save(scratch / "depth.npy", depth[2::4, 2::4])
+            np.save(scratch / "depth.npy", depth if mode == "scout" else depth[2::4, 2::4])
         else:
             scene.render.filepath = str(path)
             bpy.ops.render.render(write_still=True)

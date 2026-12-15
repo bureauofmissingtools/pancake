@@ -1,6 +1,7 @@
-"""Stackroom's saved splat library and serial generation queue."""
+"""Stackroom's saved splat library and bounded generation queue."""
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import datetime, timezone
 import os
@@ -10,14 +11,15 @@ import shutil
 import signal
 import subprocess
 import sys
-from threading import Event, RLock, Thread
+from threading import Condition, Event, RLock, Thread
 
 from filelock import FileLock, Timeout
 
 from .splat_library import SplatLibrary, file_revision, read_object
 from .splat_models.endpoint import DEFAULT_BASE_URL, api_endpoint
 from .splat_models.prompt import EXAMPLE_PROMPTS, export_asset, prompt_request
-from .splat_models.runtime import atomic_json, retry, sha256
+from .splat_models.pipeline import BlenderPipeline, Control
+from .splat_models.runtime import ModelRuntime, atomic_json, retry, sha256
 from .splat_render import SplatViews
 from .splat_spark import SparkCache
 
@@ -58,6 +60,11 @@ class Splats:
         self.views = SplatViews(getattr(args, "splat_media_python", None),
                                 getattr(args, "splat_stun_server", None), getattr(args, "splat_turn_server", None))
         self.lock = RLock()
+        self.changed = Condition(self.lock)
+        self.active = {}
+        self.pipeline = None
+        self.runtime_args = (getattr(args, "splat_model_archive", None),
+                             getattr(args, "splat_model_python", None))
         self.jobs = {}
         self.queue = deque()
         # Different review workspaces can share a splat store. Only one may
@@ -237,6 +244,7 @@ class Splats:
             raise
         self.jobs[job["id"]] = job
         self.queue.append(job["id"])
+        self.changed.notify_all()
         self._publish()
         self._start_worker()
         return self._public(job)
@@ -258,25 +266,68 @@ class Splats:
                     self.worker = None
                     self.queue_lock.release()
                     return
-                job = self.jobs[self.queue.popleft()]
+                job = self.jobs[self.queue[0]]
                 if job["status"] != "queued":
+                    self.queue.popleft()
                     continue
-                self.current = job["id"]
-                self.stop.clear()
-                job["status"] = "running"
+                blender = job.get("asset_type") == "blender"
+                if not blender:
+                    self.current = self.queue.popleft()
+                    self.stop.clear()
+                    job["status"] = "running"
+            if blender:
+                try:
+                    self._run_blender()
+                except Exception as exc:
+                    with self.lock:
+                        if job["status"] == "queued":
+                            self._state(job, status="failed", stage="Cannot start Blender generation", error=str(exc))
+            else:
+                self._run_one(job)
+
+    def _run_blender(self):
+        # One workspace lease covers the whole group. A splat job is a barrier.
+        self.device_lock.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(self.device_lock, timeout=0):
+            self.pipeline = BlenderPipeline(ModelRuntime(self.store, *self.runtime_args))
             try:
-                self._retry(job, "generation", lambda: self._batch(job), attempts=2)
-            except Exception as exc:
-                with self.lock:
-                    if job["status"] == "running":
-                        with suppress(OSError):
-                            self._state(job, status="failed", stage="Generation stopped after retries", error=str(exc))
+                with ThreadPoolExecutor(self.pipeline.capacity) as pool, self.changed:
+                    while True:
+                        while self.queue and self.jobs[self.queue[0]]["status"] != "queued":
+                            self.queue.popleft()
+                        if not self.closed and self.queue and len(self.active) < self.pipeline.capacity:
+                            job = self.jobs[self.queue[0]]
+                            if job.get("asset_type") == "blender" and job["id"] not in self.active:
+                                self.queue.popleft()
+                                self.active[job["id"]] = Control()
+                                job["status"] = "running"
+                                pool.submit(self._run_one, job)
+                                continue
+                        if not self.active:
+                            return
+                        self.changed.wait()
             finally:
-                with self.lock:
-                    if job["status"] == "stopping":
-                        with suppress(OSError):
-                            self._state(job, status="cancelled", stage="Generation stopped")
-                        shutil.rmtree(self._output(job), ignore_errors=True)
+                self.pipeline.close()
+                self.pipeline = None
+
+    def _run_one(self, job):
+        try:
+            self._retry(job, "generation", lambda: self._batch(job), attempts=2)
+        except Exception as exc:
+            with self.lock:
+                if job["status"] == "running":
+                    with suppress(OSError):
+                        self._state(job, status="failed", stage="Generation stopped after retries", error=str(exc))
+        finally:
+            with self.lock:
+                if job["status"] == "stopping":
+                    with suppress(OSError):
+                        self._state(job, status="cancelled", stage="Generation stopped")
+                    shutil.rmtree(self._output(job), ignore_errors=True)
+                if job["id"] in self.active:
+                    del self.active[job["id"]]
+                    self.changed.notify_all()
+                else:
                     self.current = None
                     self.process = None
 
@@ -288,7 +339,9 @@ class Splats:
                     with (self.store / "jobs" / f"{job['id']}.log").open("a", encoding="utf-8") as log:
                         log.write(message + "\n")
 
-        return retry(label, operation, attempts=attempts, report=report, wait=self.stop.wait)
+        control = self.active.get(job["id"])
+        return retry(label, operation, attempts=attempts, report=report,
+                     wait=control.stop.wait if control else self.stop.wait)
 
     def _output(self, job):
         return self.store / "generated" / job["id"] / ".building"
@@ -298,6 +351,10 @@ class Splats:
         output.parent.mkdir(parents=True, exist_ok=True)
         self.device_lock.parent.mkdir(parents=True, exist_ok=True)
         log = self.store / "jobs" / f"{job['id']}.log"
+        if job["id"] in self.active:
+            with log.open("a", encoding="utf-8", buffering=1) as stream:
+                self._generate(job, output, stream)
+            return
         try:
             with FileLock(self.device_lock, timeout=0), log.open("a", encoding="utf-8", buffering=1) as stream:
                 self._generate(job, output, stream)
@@ -366,6 +423,20 @@ class Splats:
             if job["status"] != "running":
                 return False
             self._state(job, stage=stage)
+            control = self.active.get(job["id"])
+        if control:
+            def emit(line):
+                log.write(line)
+                if line.startswith("STACKROOM_STAGE "):
+                    with self.lock:
+                        if job["status"] == "running":
+                            self._state(job, stage=line.removeprefix("STACKROOM_STAGE ").strip())
+
+            self.pipeline.generate(command, cwd / "request.json", control, emit)
+            return not control.stop.is_set()
+        with self.lock:
+            if job["status"] != "running":
+                return False
             process = subprocess.Popen(
                 command, cwd=cwd, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
@@ -405,7 +476,10 @@ class Splats:
                 shutil.rmtree(self._output(job), ignore_errors=True)
             elif job["status"] == "running":
                 self._state(job, status="stopping", stage="Stopping generation")
-                self._terminate()
+                if job_id in self.active:
+                    self.active[job_id].cancel()
+                else:
+                    self._terminate()
             return self._public(job)
 
     def _terminate(self):
@@ -437,6 +511,13 @@ class Splats:
                 if job["status"] == "queued":
                     with suppress(OSError):
                         self._state(job, status="interrupted", stage="Stackroom closed before generation started")
+            for job_id, control in self.active.items():
+                job = self.jobs[job_id]
+                if job["status"] == "running":
+                    with suppress(OSError):
+                        self._state(job, status="interrupted", stage="Stackroom closed during generation")
+                    control.cancel()
+            self.changed.notify_all()
             if self.current is not None:
                 job = self.jobs[self.current]
                 if job["status"] == "running":

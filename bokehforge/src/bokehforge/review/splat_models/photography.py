@@ -76,6 +76,7 @@ def save(response, path):
 def studio(client, folder, job):
     stage("Generating the studio photograph")
     job["image_prompt"] = studio_prompt(job["prompt"], blender=job.get("asset_type") == "blender")
+    usage = job.get("image_api", {}).get("usage")
     output = folder / "studio.png"
     if output.is_file():
         # The image can be committed just before a shutdown interrupts the receipt.
@@ -91,6 +92,8 @@ def studio(client, folder, job):
             n=1,
         )
         actual = save(response, output)
+        data = getattr(response, "usage", None)
+        usage = data.model_dump(mode="json", exclude_none=True) if data is not None else None
     job["image_api"] = {
         "model": MODEL,
         "requested_size": SIZE,
@@ -98,6 +101,8 @@ def studio(client, folder, job):
         "quality": "high",
         "n": 1,
     }
+    if usage is not None:
+        job["image_api"]["usage"] = usage
 
 
 def view_prompt(prompt):

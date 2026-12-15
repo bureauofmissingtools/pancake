@@ -319,7 +319,8 @@ def test_photo_stages_use_the_same_subject_and_each_generated_pose(tmp_path):
     buffer = io.BytesIO()
     Image.new("RGB", (8, 6)).save(buffer, format="PNG")
     response = SimpleNamespace(
-        data=[SimpleNamespace(b64_json=base64.b64encode(buffer.getvalue()))]
+        data=[SimpleNamespace(b64_json=base64.b64encode(buffer.getvalue()))],
+        usage=SimpleNamespace(model_dump=lambda **_: {"input_tokens": 80, "output_tokens": 1234}),
     )
     calls = []
 
@@ -348,6 +349,7 @@ def test_photo_stages_use_the_same_subject_and_each_generated_pose(tmp_path):
     run(client, request, "studio", payload)
     payload = json.loads(request.read_text())
     assert payload["job"]["image_api"]["actual_size"] == [8, 6]
+    assert payload["job"]["image_api"]["usage"]["output_tokens"] == 1234
     assert payload["job"]["seed"] == 123
     for i in range(8):
         (tmp_path / f"guide-{i}.png").write_bytes(buffer.getvalue())

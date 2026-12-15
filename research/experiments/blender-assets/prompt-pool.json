@@ -1,0 +1,122 @@
+{
+  "insects": [
+    "a dragonfly",
+    "honeybee",
+    "a stag beetle",
+    "a green lacewing at rest with its wings folded like a tent",
+    "dragonfly perched on a twig with a little leaf on the end of it",
+    "A black ant carrying a torn piece of green leaf in its jaws.",
+    "a paper wasp in flight, legs dangling",
+    "A 45 mm pale green praying mantis nymph. Have it turn its triangular head to the left with both spiny forelegs folded against its chest.",
+    "A red seven-spotted ladybird, about 7 mm long, just taking off. Both black-spotted wing covers are raised and the translucent flight wings are spread underneath.",
+    "A swallowtail butterfly with a 9 cm wingspan, wings open flat. Yellow with black bands, blue crescents near the two hindwing tails and a small nick in the right forewing."
+  ],
+  "plants": [
+    "a dandelion puff",
+    "rosemary sprig",
+    "a pine cone",
+    "a fiddlehead fern just starting to uncurl",
+    "a dried leaf with just the network of veins left",
+    "A tiny brown snail clinging to the underside of a curled green leaf.",
+    "a Venus flytrap with its trap half closed",
+    "An open passionflower about 4 cm across, with white petals and a striped purple and white fringe. Five yellow anthers sit below three dark-tipped stigmas.",
+    "A 36 mm succulent rosette with overlapping blue-green leaves. The outer leaves have dry brown tips and a fingerprint has rubbed the powdery bloom off one leaf.",
+    "A single ripe ear of wheat, 7 cm long without the stalk, bending slightly under its own weight. Staggered golden kernels, papery husks and long fine awns."
+  ],
+  "fungi": [
+    "a mushroom",
+    "morel",
+    "lion's mane fungus",
+    "a turkey tail fungus with bands of brown and blue-gray",
+    "a red toadstool with white spots, still mostly closed",
+    "an orange cup fungus with a split in the rim",
+    "A bolete cut in half lengthwise so you can see the yellow tubes under the cap.",
+    "A 5 cm earthstar with a round tan spore sac, a small pore at the top and six thick rays curling back under it. The tips are dark and cracked.",
+    "Three overlapping oyster mushrooms growing from the broken edge of a palm-sized piece of bark. The largest cap is 45 mm wide, with pale gills running down the short stem. The two smaller caps tuck underneath it.",
+    "A bird's nest fungus about 17 mm wide. Its brown cup is fluted inside and shaggy outside, with four flattened gray egg-like bodies nestled at the bottom."
+  ],
+  "transmission_and_refraction": [
+    "a glass marble",
+    "an ice cube",
+    "a magnifying lens",
+    "a clear green keycap with a hollow underside",
+    "a drop of water hanging from a loop of copper wire",
+    "a pale blue faceted gemstone with a hole drilled near the narrow end",
+    "A hollow glass Christmas ornament with the metal cap missing.",
+    "A clear miniature perfume bottle, 52 mm tall, with a thick square base and a narrow open neck. A little amber perfume remains, just deep enough to cover the bottom.",
+    "A 55 mm length of clear glass tubing bent into a U. Both open ends point upward, the walls are evenly thick and one rim has a small chip.",
+    "A honey-colored amber cabochon, 20 mm long, flat underneath and polished to a high dome. A tiny fern fragment sits just below the surface with two air bubbles deeper inside."
+  ],
+  "subsurface_scattering": [
+    "a gummy bear",
+    "a garlic clove",
+    "a slice of watermelon",
+    "a peeled red grape with a strip of skin left on",
+    "a pink rose carved out of translucent soap",
+    "a single mandarin segment with a little of the membrane torn away",
+    "A thin diagonal slice of scallion, pale green fading to white.",
+    "A 32 mm ivory beeswax candle stub with a blackened wick bent to one side. The wax has melted into a deep hollow, leaving a thin translucent rim and a solid drip down the front.",
+    "A milky jade ring with an inside diameter of 18 mm and a smoothly rounded band. Moss-green veins run through the stone and show faintly on the inner surface.",
+    "A small wedge of aged cheese, 35 mm along its longest edge. Pale yellow paste, a darker wax rind on the curved side and a few irregular cavities cut open on one face."
+  ],
+  "reflection_and_specular": [
+    "a silver spoon",
+    "a ball of aluminum foil",
+    "a brass trumpet mouthpiece",
+    "a blue morpho butterfly wing showing iridescent blue above and brown eyespots below",
+    "a shiny black hair clip with a gold hinge",
+    "an open ball bearing with polished steel balls",
+    "a mother-of-pearl button with four holes",
+    "A 25 mm copper plumbing elbow with a dull oxidized exterior and bright machined rims around both openings. There are short parallel tool marks near the bend.",
+    "A miniature car hood, 4 cm wide, with a raised central crease. Deep burgundy paint with fine metallic flakes under a glossy clear coat and a tiny chip exposing metal on the leading edge.",
+    "A 20 mm tapered titanium spacer standing on its wider end. The heat tint runs from violet at the base to gold at the narrow rim, with fine concentric lathe marks across the end faces."
+  ],
+  "volumetric_media": [
+    "a snow globe",
+    "a block of aerogel",
+    "smoky quartz",
+    "a little puff of milk spreading through water in a glass vial",
+    "a clear resin cube with a branching plume of blue ink inside",
+    "an opalescent glass orb with wisps of white haze trapped inside",
+    "a sealed glass capsule of green liquid with gold flakes suspended in it",
+    "A 42 mm sealed test tube tilted slightly to the right. Rust-colored sediment has collected in the rounded bottom with a diffuse cloud of fine particles just above it, thinning into clear water.",
+    "A 25 mm cube of pale translucent gel with a dense band of tiny bubbles near the base. The bubbles become larger and much farther apart toward the clear top face.",
+    "A sealed clear glass ampoule, 5 cm long, holding a twisting ribbon of dark smoke. The smoke forms a tight curl at one end and spreads into a soft gray haze at the other."
+  ],
+  "hard_surfaces": [
+    "a gear",
+    "a clothespin",
+    "a hex nut",
+    "an ivory ceramic terminal block with four recessed screws",
+    "a red C-clamp with its screw halfway in",
+    "a short piece of ribbed gray plastic conduit cut cleanly at both ends",
+    "A white porcelain insulator with a hole running all the way through it.",
+    "A 25 mm black binder clip gripping the folded edge of a scrap of yellow paper. Leave one silver wire handle raised and the other folded flat against the paper, with a faint crease under it.",
+    "A green plastic building brick 32 mm long with two rows of four round studs and three hollow tubes underneath. Slightly rounded corners and a thin mold line along the bottom edge.",
+    "A miniature pulley 48 mm tall, with a grooved wheel between two red-painted steel side plates. A transverse axle passes through both plates, with chipped paint around the riveted ends."
+  ],
+  "fibers_and_textiles": [
+    "a feather",
+    "a wool pompom",
+    "a strip of lace",
+    "a blue shoelace tied in a loose knot",
+    "a sewing needle threaded with red cotton",
+    "a torn piece of denim with white threads hanging off one edge",
+    "a round paintbrush head with the damp bristles separating into little clumps",
+    "A 45 mm miniature red knitted sock lying on its side. Give it a ribbed cuff with a hollow opening, a shaped heel and a pale repair stitched across the toe.",
+    "A 55 mm length of three-strand hemp rope bent into a shallow arc. The left end is tightly bound with fine twine and the right end has unraveled into three frayed strands.",
+    "A hand-felted gray wool star about an inch across, with five slightly rounded points. One point is bent forward and a few long pale fibers stick out beyond the dense felt."
+  ],
+  "complex_natural_structures": [
+    "a seashell",
+    "a piece of honeycomb",
+    "half a walnut shell",
+    "a small hermit crab peeking out of a striped spiral shell",
+    "a dried lotus seed pod with a few seeds still in the holes",
+    "a broken piece of coral covered in tiny star-shaped cups",
+    "a milkweed pod splitting open with silky tufts spilling out",
+    "A 30 mm dried sea urchin shell, pale green with no spines. Five petal-like rows of paired pores run down the dome and there's a round opening in the flattened underside.",
+    "A dried star anise pod about 36 mm across. Eight woody chambers fan out from the center, three split wide enough to see glossy brown seeds inside.",
+    "A 4 cm wedge of pomegranate with a curved strip of dark red peel, a layer of spongy white pith and tight clusters of translucent ruby arils. A few arils along the cut face are split."
+  ]
+}

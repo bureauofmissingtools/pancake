@@ -477,7 +477,7 @@ def read_assignment(key):
     return assignment
 
 
-def prepare_lineup(candidate, packet, cache_root):
+def prepare_lineup(candidate, packet, cache_root, *, render_view=None):
     """Draw once per asset, independently of the prompt, filename and other metadata."""
     pool = ensure_pool()
     private = trial_dir(candidate)
@@ -517,7 +517,10 @@ def prepare_lineup(candidate, packet, cache_root):
             if not synthetic.exists():
                 with TemporaryDirectory(dir=cache) as temp:
                     path = Path(temp) / "candidate.png"
-                    normalize_lineup_image(packet / "views" / f"{view:03d}.png").save(path)
+                    source = packet / "views" / f"{view:03d}.png"
+                    if render_view:
+                        source = render_view(packet, f"{view:03d}", Path(temp))
+                    normalize_lineup_image(source).save(path)
                     path.replace(synthetic)
     # Only anonymous, independent image copies go in the selector directory.
     destination = Path(mkdtemp(prefix="images-", dir="/tmp"))
