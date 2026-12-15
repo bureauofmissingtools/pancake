@@ -72,6 +72,21 @@ function tube(m,P,r,n=12,closed=false) {
         return add(P[i],mul(add(mul(a,Math.cos(TAU*u)),mul(b,Math.sin(TAU*u))),Array.isArray(r)?r[i]:r));
     },true,closed,!closed);
 }
+function medium(name,color,lo,hi,extinction,field,n=80) {
+    if(!Number.isInteger(n)||n<8||n>128) throw Error("medium grid outside 8..128");
+    const samples=new Uint8Array(n*n*n);
+    const xyz=(i,a)=>lo[a]+(hi[a]-lo[a])*i/(n-1);
+    for(let k=0,t=0;k<n;k++) for(let j=0;j<n;j++) for(let i=0;i<n;i++,t++){
+        let v=field(xyz(i,0),xyz(j,1),xyz(k,2));
+        samples[t]=Math.round(255*Math.sqrt(Math.min(1,Math.max(0,v))));
+    }
+    let packed="";
+    for(let i=0;i<samples.length;i+=8192)
+        packed+=String.fromCharCode(...samples.subarray(i,i+8192));
+    const m=mat(name,color,1,{density:btoa(packed),extinction,n});
+    const corners=Array.from({length:8},(_,i)=>lo.map((v,j)=>(i&(1<<j))?hi[j]:v));
+    mesh(m,corners,[[0,2,3,1],[4,5,7,6],[0,1,5,4],[3,2,6,7],[2,0,4,6],[1,3,7,5]],false);
+}
 (function(){
 PROGRAM
 })();

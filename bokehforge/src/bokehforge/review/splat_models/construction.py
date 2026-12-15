@@ -30,6 +30,15 @@ metal,coat,sheen,transmission,anisotropy (each 0..1), ior, film (nm), sss (scatt
 thin (boolean, for thin transmission only), absorb ('#rrggbb' transmittance per mm for solids),
 scatter (volume scattering per mm), grain ([x,y,z] spatial wavelengths mm for anisotropic fine structure),
 tint ('#rrggbb' second pigment mixed by grain), bump (mm grain relief), polish (roughness variation 0..1).
+For actual self-luminous material only, set emission ('#rrggbb' light color) and strength
+(positive radiance, ~2-8 for visible luminescence, 15-300 for bright sources). Light from a source
+must actually illuminate its surroundings. Omit all emission for passive materials, reflections and glints.
+For heterogeneous participating media, use medium(name,'#rrggbb',lo,hi,extinction,(x,y,z)=>density,n=80).
+Creates a pure volume in the xyz bounding box lo to hi, color is scattering albedo, extinction is
+peak optical depth per millimetre. density returns 0..1, sampled at actual mm coordinates on n^3
+grid (8..128), so keep function fast. No surface. Fade density to zero near boundaries and keep
+inside the actual inner cavity if enclosed. Model physically varying opacity, gradients, curl and
+wisps volumetrically, never as solid shells or opaque strips. For solid dielectrics use mat instead.
 Use grain only where justified. Choose material per physical part. These procedures emit geometry:
 surface(m,nu,nv,(u,v)=>[x,y,z],wrapU=true,wrapV=false,caps=false) sampled parametric quad grid,
 u,v in 0..1; true wrap means cyclic, endpoint excluded. caps closes both end rings if U wrapped.

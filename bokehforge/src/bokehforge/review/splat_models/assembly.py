@@ -1,5 +1,6 @@
 """Job-local checkpoints and isolated runtime for procedural Blender geometry."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -69,7 +70,12 @@ def validate(data):
     for spec in materials:
         if not isinstance(spec, dict) or not isinstance(spec["name"], str):
             raise ValueError("Invalid material description")
-        for key in ("color", "tint", "absorb"):
+        if "density" in spec:
+            n = spec["n"]
+            if (type(n) != int or not 8 <= n <= 128 or not 0 < spec["extinction"] < 1000
+                    or len(base64.b64decode(spec["density"], validate=True)) != n**3):
+                raise ValueError("Invalid density field")
+        for key in ("color", "tint", "absorb", "emission"):
             if key not in spec and key != "color":
                 continue
             value = spec[key]
@@ -83,7 +89,7 @@ def validate(data):
             if not np.isfinite(np.broadcast_to(spec["grain"], (3,))).all():
                 raise ValueError("Invalid grain wavelengths")
         for key in ("roughness", "metal", "transmission", "coat", "ior", "sheen", "anisotropy",
-                    "film", "sss", "scatter", "bump", "polish"):
+                    "film", "sss", "scatter", "bump", "polish", "strength"):
             if key in spec or key == "roughness":
                 if not isinstance(spec[key], (float, int)) or not np.isfinite(spec[key]):
                     raise ValueError(f"Invalid {key} value")
@@ -118,7 +124,7 @@ def pack(folder, payload, executable):
         raise ValueError("Construction changed after compilation")
     job = payload["job"]
     receipt = dict(prompt=job["prompt"], label=" ".join(job["prompt"].split())[:140],
-                   seed=job["seed"], model="Text-to-Blender", method="parametric-v2", checked=payload.get("checked"), revised=payload.get("revised"),
+                   seed=job["seed"], model="Text-to-Blender", method="parametric-v3-medium", checked=payload.get("checked"), revised=payload.get("revised"),
                    planner=json.loads(plan.read_text())["model"], plan_sha256=sha256(plan),
                    up="z", extent_m=job["extent_m"], runtime=PACKAGE)
     if (folder / "studio.png").exists():

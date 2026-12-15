@@ -37,6 +37,15 @@ def shader(spec):
                         ("film", "Thin Film Thickness"), ("thin", "Thin Wall")):
         if key in spec and socket in bsdf.inputs:
             bsdf.inputs[socket].default_value = bool(spec[key]) if key == "thin" else spec[key]
+    if "density" in spec:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from medium import density_shader
+
+        density_shader(mat, spec, base)
+        return mat
+    if spec.get("emission"):
+        bsdf.inputs["Emission Color"].default_value = (*rgb(spec["emission"]), 1)
+        bsdf.inputs["Emission Strength"].default_value = min(10000, max(0, spec.get("strength", 1)))
     if spec.get("sss"):
         bsdf.inputs["Subsurface Weight"].default_value = .65
         bsdf.inputs["Subsurface Scale"].default_value = .001 * spec["sss"]

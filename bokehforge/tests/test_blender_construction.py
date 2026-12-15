@@ -110,6 +110,9 @@ def test_live_parametric_collection(tmp_path):
     const f=mat("Relief","#bc9060",.4,{film:320,grain:[.01,.03,.1],bump:.002,polish:.1,tint:"#edcbba"});
     strand(f,[[4,0,2],[4,0,3],[4,rand(),4]], [.03,.02,.001]);
     oval(f,[0,0,1],[.6,.6,.6]);
+    medium("Field","#555555",[-2,-2,0],[2,2,4],.7,
+           (x,y,z)=>Math.exp(-x*x-y*y-(z-2)**2),32);
+    oval(mat("Glow","#668877",.3,{emission:"#22aaaa",strength:3}),[2,0,3],[.2,.2,.2]);
     tube(f,[[0,0,1],[4,0,1]],.1);
     """
     atomic_json(tmp_path / "plan.json", dict(**job, code=code, model="test"))
@@ -124,7 +127,7 @@ def test_live_parametric_collection(tmp_path):
     assembly.pack(tmp_path, payload, executable)
     source = tmp_path / "source.blend"
     receipt = json.loads((tmp_path / "generation.json").read_text())
-    assert receipt["strands"] == 1 and receipt["materials"] == 2
+    assert receipt["strands"] == 1 and receipt["materials"] == 4
     assert receipt["dimensions_m"] == pytest.approx([.01, .01, .004])
     assert sha256(source) == receipt["blend_sha256"]
     worker = CyclesWorker(source, file_revision(source.stat()), tmp_path)
@@ -146,4 +149,6 @@ collection, = dest.collections
 bpy.context.scene.collection.children.link(collection)
 assert {o.type for o in collection.objects} == {"MESH", "CURVES"}
 assert all(o.library is None and not o.hide_render for o in collection.objects)
+assert any(img.packed_files for img in bpy.data.images)
+assert bpy.data.materials["Glow"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value == 3
 """ % str(source)], check=True)

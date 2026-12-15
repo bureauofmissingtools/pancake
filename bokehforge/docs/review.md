@@ -230,7 +230,9 @@ QuickJS runtime automatically. New Blender jobs need no local CUDA models.
 Use **Open latest** to inspect the result under studio lighting. Choose
 **Save .blend**, then use Blender’s **File → Append → Collection** to bring
 the whole subject into another scene. The collection contains editable
-meshes and, where needed, native strands. Materials respond to your scene’s
+meshes and, where needed, native strands. A varying density field can use
+a packed texture for absorption and scattering. Emissive surfaces can
+illuminate nearby objects. Materials respond to your scene’s
 lights and camera. The saved file needs no scripts or external textures.
 Check dimensions, contacts, thin edges and interior surfaces before use.
 The generated views can disagree and the constructed parts can intersect

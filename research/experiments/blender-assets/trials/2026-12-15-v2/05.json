@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 5,
+  "verdict": "best",
+  "base_git_sha": "27725d91fa436b6d081256c4607d16dd3f4cc557",
+  "generator_sha256": "418c1285fe254d9df31f6d71ad1b364e4d84874a0d1110ad3ef0663c75849088",
+  "hypothesis": "Model heterogeneous optical depth with packed slice textures, scattering and absorption, and support true emission on luminous parts.",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "1101b36b2ea2a6b1074549f1380b661c",
+  "scores": {
+    "minimum": 58,
+    "weighted": 65.28,
+    "mean": 68.4
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "reflection_and_specular",
+      "prompt": "A brushed steel watch with luminous blue hour markers and two glowing hands under a slightly domed crystal. The seconds hand is plain red.",
+      "seed": 2065272415,
+      "grade": 89,
+      "evidence": "001 and 005 show all twelve blue markers and two glowing hands below the shallow crystal, plus the plain red seconds hand. 035 and D ±20° resolve tight but connected links and individual pins."
+    },
+    {
+      "position": 2,
+      "archetype": "hard_surfaces",
+      "prompt": "a red seven-segment display showing 4",
+      "seed": 168670791,
+      "grade": 71,
+      "evidence": "019 and 035 show a red 4 with dark inactive segments visible in the relit filter. 055 is weakest near the terminals. B at −20° reveals facets around the curved filter edge."
+    },
+    {
+      "position": 3,
+      "archetype": "plants",
+      "prompt": "a fiddlehead fern just starting to uncurl",
+      "seed": 1492117953,
+      "grade": 58,
+      "evidence": "019 and 035 show a young curled fern with its first leaves emerging. 055 is weakest for the flat cut face with seven isolated dots."
+    },
+    {
+      "position": 4,
+      "archetype": "subsurface_scattering",
+      "prompt": "a glowing ivory wax tealight with an LED inside",
+      "seed": 523453741,
+      "grade": 73,
+      "evidence": "005 and B show an amber LED glow inside a flame-shaped diffuser above the ivory wax. 064 is weakest with a diagonal facet across the battery cover, also visible in A at 0°."
+    },
+    {
+      "position": 5,
+      "archetype": "volumetric_media",
+      "prompt": "A 42 mm sealed test tube tilted slightly to the right. Rust-colored sediment has collected in the rounded bottom with a diffuse cloud of fine particles just above it, thinning into clear water.",
+      "seed": 1603972054,
+      "grade": 78,
+      "evidence": "035 shows a sealed tilted tube and a cloud of rust particles thinning into clear water. 051 is weakest with an unusually smooth dome of sediment against the rounded glass."
+    },
+    {
+      "position": 6,
+      "archetype": "transmission_and_refraction",
+      "prompt": "an ice cube",
+      "seed": 325585637,
+      "grade": 75,
+      "evidence": "001 and 035 show one clear ice cube with unusually regular but plausible radial trails. 026 is weakest with muted depth cues, though inclusions still lie within thick ice."
+    },
+    {
+      "position": 7,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 55 mm length of three-strand hemp rope bent into a shallow arc. The left end is tightly bound with fine twine and the right end has unraveled into three frayed strands.",
+      "seed": 350322335,
+      "grade": 60,
+      "evidence": "019 and 035 show the shallow arc and three frayed tails opposite the fine binding. 055 is weakest. The wrap encloses all three strands but looks slightly slack across their valleys."
+    },
+    {
+      "position": 8,
+      "archetype": "insects",
+      "prompt": "honeybee",
+      "seed": 280216469,
+      "grade": 60,
+      "evidence": "005, 019 and 035 show paired wings, six legs, a hairy thorax and banded honeybee abdomen. 051 is weakest. D at 0° shows a ruler-straight cut from bands to flat ventral color."
+    },
+    {
+      "position": 9,
+      "archetype": "fungi",
+      "prompt": "A bolete cut in half lengthwise so you can see the yellow tubes under the cap.",
+      "seed": 1897557851,
+      "grade": 60,
+      "evidence": "019 and 035 show a lengthwise slice with open yellow tubes under the cap. 064 is weakest. B at 0° has a perfectly repeating hexagonal grid behind faceted clods and stiff filaments."
+    },
+    {
+      "position": 10,
+      "archetype": "complex_natural_structures",
+      "prompt": "half a walnut shell",
+      "seed": 732913284,
+      "grade": 60,
+      "evidence": "035 and 055 show a wrinkled half shell with a raised exterior seam. 001 is weakest. The interior forms a regular bowl divided by shallow, almost straight cross ribs."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-05/draw.json",
+    "review": "artifacts/blender-generalization/batch-_i5csh4o/review.json",
+    "results": "artifacts/blender-generalization/batch-_i5csh4o/results.json",
+    "log": "artifacts/blender-v2-05.log"
+  }
+}
