@@ -634,6 +634,18 @@ let wasm_bindgen = (function(exports) {
             return v1;
         }
         /**
+         * Load a durable Pancake project from a user-selected handle.
+         *
+         * # Errors
+         * Rejects an oversized, invalid, inaccessible or unsupported workfile.
+         * @param {File} file
+         * @returns {Promise<BrowserRetouch>}
+         */
+        static open(file) {
+            const ret = wasm.browserretouch_open(file);
+            return ret;
+        }
+        /**
          * Open a project in bounded reads and page large donors from its immutable File.
          * # Errors
          * Returns invalid project bytes or an unavailable file reader.
@@ -647,18 +659,6 @@ let wasm_bindgen = (function(exports) {
                 throw takeFromExternrefTable0(ret[1]);
             }
             return BrowserRetouch.__wrap(ret[0]);
-        }
-        /**
-         * Load a durable Pancake project from a user-selected handle.
-         *
-         * # Errors
-         * Rejects an oversized, invalid, inaccessible or unsupported workfile.
-         * @param {File} file
-         * @returns {Promise<BrowserRetouch>}
-         */
-        static open(file) {
-            const ret = wasm.browserretouch_open(file);
-            return ret;
         }
         /**
          * Rebuild a linked project from user-granted original files and saved registration.
@@ -681,6 +681,19 @@ let wasm_bindgen = (function(exports) {
             return ret;
         }
         /**
+         * Pin an original already admitted by the browser's source loader.
+         *
+         * # Errors
+         * Returns an unavailable donor.
+         * @param {number} donor
+         */
+        pin(donor) {
+            const ret = wasm.browserretouch_pin(this.__wbg_ptr, donor);
+            if (ret[1]) {
+                throw takeFromExternrefTable0(ret[0]);
+            }
+        }
+        /**
          * Use a second result after the owner verifies the same file identities.
          *
          * # Errors
@@ -692,19 +705,6 @@ let wasm_bindgen = (function(exports) {
             _assertClass(base, BrowserImage);
             _assertClass(other, BrowserImage);
             const ret = wasm.browserretouch_pin_alternate(this.__wbg_ptr, base.__wbg_ptr, other.__wbg_ptr);
-            if (ret[1]) {
-                throw takeFromExternrefTable0(ret[0]);
-            }
-        }
-        /**
-         * Pin an original already admitted by the browser's source loader.
-         *
-         * # Errors
-         * Returns an unavailable donor.
-         * @param {number} donor
-         */
-        pin(donor) {
-            const ret = wasm.browserretouch_pin(this.__wbg_ptr, donor);
             if (ret[1]) {
                 throw takeFromExternrefTable0(ret[0]);
             }
@@ -2222,32 +2222,32 @@ let wasm_bindgen = (function(exports) {
                 arg0.writeBuffer(arg1, arg2, getArrayU8FromWasm0(arg3, arg4), arg5, arg6);
             }, arguments); },
             __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 18732, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 18733, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___JsValue__core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 23872, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 23878, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 23873, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 23879, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 23873, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 23879, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__79);
                 return ret;
             },
             __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 23872, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 23878, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__80);
                 return ret;
             },
             __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 23872, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 23878, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81);
                 return ret;
             },
@@ -3018,7 +3018,17 @@ self.addEventListener("message", ({ data }) => {
         case "retouch-export":
         case "retouch-saved":
         case "retouch-alternate":
-            retouchTail = retouchTail.then(() => edit(data)).catch(error => {
+            retouchTail = retouchTail.then(async () => {
+                if (data.input?.action !== "capture" || data.input.text === "initial") return edit(data);
+                let success = false;
+                try {
+                    await edit(data);
+                    success = true;
+                } finally {
+                    postMessage({ type: "retouch-capture-finished", document: data.document,
+                        index: data.input.numbers[0], success });
+                }
+            }).catch(error => {
                 if (data.type === "retouch-export") {
                     postMessage({ type: "operation-error", id: data.id, message: diagnostic(error) });
                 } else if (data.type === "retouch-export-preview") {
@@ -3662,14 +3672,16 @@ async function edit(command) {
     const event = retouchState(editor, command);
     if (image) {
         const detail = Uint32Array.from(command.detail || []);
-        sendRaster(event, editor.preview(...size, detail, "after"));
-        const sourceChanged = event.opening || type === "retouch-start" ||
+        const selecting = command.input?.action === "capture";
+        if (selecting) postMessage(event);
+        else sendRaster(event, editor.preview(...size, detail, "after"));
+        const sourceChanged = selecting || event.opening || type === "retouch-start" ||
             previousComparison !== editor.comparison_state();
         if (event.opening || type === "retouch-start" || type === "retouch-view") {
             sendRaster({ type: "retouch-comparison", document, detailed: event.detailed, original: true },
                 editor.preview(...size, detail, "before"));
         }
-        const sourceVisible = Boolean(event.state.pinned_donor) || previousComparison !== editor.comparison_state();
+        const sourceVisible = Boolean(event.state.pinned_donor || event.state.suggested_donor) || previousComparison !== editor.comparison_state();
         if (event.detailed && sourceChanged && sourceVisible) {
             sendRaster({ type: "retouch-comparison", document, detailed: false,
                 label: event.state.comparison_label },
