@@ -129,7 +129,7 @@ function applyLibrary(data) {
     $("download-splat").hidden = true;
     $("splat-camera").disabled = true;
     setViewport(entries.size ? "Select a saved asset to inspect it in 3D."
-      : "Add PLY or Blender files to the library or generate a splat.");
+      : "Add PLY or Blender files to the library or generate an asset.");
   }
 }
 
@@ -302,6 +302,7 @@ $("camera-mode").addEventListener("change", (event) => {
 const example = $("splat-example");
 const assetType = $("asset-type");
 assetType.addEventListener("change", () => {
+  formMessage("");
   $("splat-endpoint-note").textContent = assetType.value === "blender"
     ? "The Stackroom host sends your prompt to this endpoint for one studio image. Blender runs on the host."
     : "The Stackroom host sends your prompt and generated views to this endpoint.";
@@ -334,7 +335,7 @@ $("splat-form").addEventListener("submit", async (event) => {
     const seed = $("splat-seed");
     if (seed.value !== "") input.seed = seed.valueAsNumber;
     await request("/api/splats/batches", input);
-    formMessage("Generation queued.");
+    formMessage("Added to generation jobs.");
   } catch (error) {
     formMessage(error.message, true);
   } finally {
