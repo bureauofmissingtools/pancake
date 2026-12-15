@@ -47,7 +47,7 @@ def construct(request, payload, runtime, python, api_env):
             if result.returncode:
                 raise ValueError(result.stdout[:500] or "Reduce geometry memory use")
             validate(json.loads(parts.read_text()))
-            payload.update(completed_steps=2, construction=sha256(plan), parts_sha256=sha256(parts))
+            payload.update(draft=sha256(plan))
             atomic_json(request, payload)
             return
         except (ValueError, TypeError, KeyError, IndexError) as error:
@@ -118,7 +118,7 @@ def pack(folder, payload, executable):
         raise ValueError("Construction changed after compilation")
     job = payload["job"]
     receipt = dict(prompt=job["prompt"], label=" ".join(job["prompt"].split())[:140],
-                   seed=job["seed"], model="Text-to-Blender", method="parametric-v1",
+                   seed=job["seed"], model="Text-to-Blender", method="parametric-v2", checked=payload.get("checked"), revised=payload.get("revised"),
                    planner=json.loads(plan.read_text())["model"], plan_sha256=sha256(plan),
                    up="z", extent_m=job["extent_m"], runtime=PACKAGE)
     if (folder / "studio.png").exists():
@@ -132,3 +132,64 @@ def pack(folder, payload, executable):
     receipt["blend_sha256"] = sha256(folder / "source.blend")
     atomic_json(folder / "generation.json", receipt)
     (folder / "parts.json").unlink(missing_ok=True)
+
+
+def edited_code(code, response):
+    """Apply only unambiguous edits in order, retaining the original if none match."""
+    text = response.strip()
+    if text.startswith("```"):
+        text = text.partition("\n")[2].removesuffix("```")
+    try:
+        pairs = json.loads(text)
+    except ValueError:
+        return code
+    if not isinstance(pairs, list) or len(pairs) > 10:
+        return code
+    for pair in pairs:
+        if (isinstance(pair, list) and len(pair) == 2 and all(isinstance(s, str) for s in pair)
+                and pair[0] and code.count(pair[0]) == 1):
+            code = code.replace(*pair)
+    return code
+
+
+def inspect_geometry(request, payload, runtime, python, api_env, executable):
+    """Refine the numerical draft before packing. An invalid edit leaves the checkpoint intact."""
+    from tempfile import TemporaryDirectory
+
+    folder = request.parent
+    plan = folder / "plan.json"
+    edits = folder / "edits.json"
+    if not edits.exists():
+        stage("Checking attachments and silhouettes from four Cycles views")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}
+        subprocess.run([executable, "--background", "--factory-startup", "--disable-autoexec",
+                        "--python-exit-code", "1", "--python", str(Path(__file__).with_name("pack.py")),
+                        "--", str(folder), "--proof"], check=True, env=env)
+        stage("Checking the construction against the requested assembly")
+        command = [runtime.client_python, Path(__file__).with_name("construction.py"), request, "--inspect"]
+        retry("checking attachments", lambda: subprocess.run(command, env=api_env, check=True))
+    saved = json.loads(plan.read_text())
+    code = edited_code(saved["code"], json.loads(edits.read_text())["response"])
+    revised = False
+    if code != saved["code"]:
+        stage("Validating geometric corrections")
+        with TemporaryDirectory(dir=folder) as temp:
+            draft = Path(temp)
+            atomic_json(draft / "plan.json", dict(saved, code=code))
+            result = subprocess.run([python, "-I", Path(__file__).with_name("design_runtime.py")],
+                                    cwd=draft, env={}, timeout=100, capture_output=True)
+            if not result.returncode:
+                try:
+                    validate(json.loads((draft / "parts.json").read_text()))
+                except (ValueError, TypeError, KeyError, IndexError):
+                    stage("Rejected malformed geometry edits")
+                else:
+                    atomic_json(folder / "initial.json", saved)
+                    (draft / "plan.json").replace(plan)
+                    (draft / "parts.json").replace(folder / "parts.json")
+                    revised = True
+            else:
+                stage("Rejected noncompiling geometry edits")
+    payload.update(checked=True, revised=revised, completed_steps=2, construction=sha256(plan),
+                   parts_sha256=sha256(folder / "parts.json"))
+    atomic_json(request, payload)

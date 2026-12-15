@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -59,6 +60,8 @@ def test_compiler_recovers_without_sending_credentials_or_job_paths(tmp_path, mo
     runtime = SimpleNamespace(client_python="client")
     assembly.construct(request, payload, runtime, "isolated", api_env)
     assert calls == ["client", "isolated", "client", "isolated"]
+    atomic_json(tmp_path / "edits.json", {"response": "[]"})
+    assembly.inspect_geometry(request, payload, runtime, "isolated", api_env, "unexpected")
     assert json.loads(request.read_text())["completed_steps"] == 2
     assert "Invalid index" in (tmp_path / "correction.txt").read_text()
     assert payload["construction"] == sha256(plan)
@@ -111,6 +114,13 @@ def test_live_parametric_collection(tmp_path):
     """
     atomic_json(tmp_path / "plan.json", dict(**job, code=code, model="test"))
     assembly.construct(request, payload, runtime, python, {})
+    subprocess.run([executable, "--background", "--factory-startup", "--disable-autoexec",
+                    "--python-exit-code", "1", "--python", str(Path(assembly.__file__).with_name("pack.py")),
+                    "--", str(tmp_path), "--proof"], check=True)
+    assert all((tmp_path / f"proof-{i}.png").exists() for i in range(4))
+    atomic_json(tmp_path / "edits.json", {"response": '[[".4,{film", ".5,{film"]]'})
+    assembly.inspect_geometry(request, payload, runtime, python, {}, executable)
+    assert payload["checked"] and payload["revised"]
     assembly.pack(tmp_path, payload, executable)
     source = tmp_path / "source.blend"
     receipt = json.loads((tmp_path / "generation.json").read_text())

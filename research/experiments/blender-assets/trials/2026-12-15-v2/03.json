@@ -1,0 +1,105 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 3,
+  "verdict": "best",
+  "base_git_sha": "5cde8fd5aae09edcdcbe7a297c031174ea621ee9",
+  "generator_sha256": "3b591f239c318f08c3d716dbf7b9f7085a9bacee39bb30a6142011264ca21290",
+  "hypothesis": "Inspect in-memory Cycles proofs to correct placement, contacts and silhouette conflicts before export.",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "c6fc0f69019b909159d08a7eb3b733dc",
+  "scores": {
+    "minimum": 57,
+    "weighted": 62.18,
+    "mean": 64.4
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "reflection_and_specular",
+      "prompt": "a mother-of-pearl button with four holes",
+      "seed": 1345225754,
+      "grade": 62,
+      "evidence": "005 and 055 show all four drilled openings and a rounded shell edge. 035 is weakest with unnaturally regular parallel shell layers."
+    },
+    {
+      "position": 2,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a torn piece of denim with white threads hanging off one edge",
+      "seed": 1409897405,
+      "grade": 62,
+      "evidence": "005 and 055 show a torn twill with blue and white faces and loose white weft. 064 is weakest. A at 0° shows a rigid, open grid of equal-width yarns with conspicuous gaps."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "a firefly with a glowing abdomen",
+      "seed": 1489201645,
+      "grade": 57,
+      "evidence": "005 and 055 show the elongated beetle and six attached legs. 047 is weakest with a wide gap below the elytra. B at 0° shows a conspicuous cone with a flat exposed base over the pronotum."
+    },
+    {
+      "position": 4,
+      "archetype": "volumetric_media",
+      "prompt": "a glowing green glow stick",
+      "seed": 437094425,
+      "grade": 75,
+      "evidence": "005 and 055 show the elongated green body with a molded hook and seated end caps. 014 is weakest with only a subtle green glow, clearer through the cap in A at 0°."
+    },
+    {
+      "position": 5,
+      "archetype": "plants",
+      "prompt": "a dried leaf with just the network of veins left",
+      "seed": 1056199975,
+      "grade": 60,
+      "evidence": "001 is weakest. The dry leaf outline, tapering midrib and open cells persist through 064. A and B at 0° show a thin polygon mesh crossing over the thick veins with many abrupt joins."
+    },
+    {
+      "position": 6,
+      "archetype": "fungi",
+      "prompt": "a turkey tail fungus with bands of brown and blue-gray",
+      "seed": 1282649367,
+      "grade": 60,
+      "evidence": "064 weakest. Rosette has brown and blue-gray bands, wave edges and pale pore surface. 005 and A at 0° reveal circular cutouts and square ends where two shelves should merge with the wood."
+    },
+    {
+      "position": 7,
+      "archetype": "complex_natural_structures",
+      "prompt": "a broken piece of coral covered in tiny star-shaped cups",
+      "seed": 1788283334,
+      "grade": 66,
+      "evidence": "008 weakest. Broken outline, radial cups across upper face and porous base remain coherent through 064. B and C at 0° show abrupt overlap of several cups with the solid matrix and neighboring cups."
+    },
+    {
+      "position": 8,
+      "archetype": "hard_surfaces",
+      "prompt": "A white porcelain insulator with a hole running all the way through it.",
+      "seed": 1945306737,
+      "grade": 71,
+      "evidence": "005 weakest. White porcelain body has rolled lips and a flared flange. 001 and 064 show a clear bore. A and B at 0° show crazing in very even polygonal cells with kinked parallel-sided cracks."
+    },
+    {
+      "position": 9,
+      "archetype": "subsurface_scattering",
+      "prompt": "a slice of watermelon",
+      "seed": 755040325,
+      "grade": 61,
+      "evidence": "028 weakest. Wedge with striped green rind, even pale layer and red flesh on both cuts. 005 and A show seeds distributed in an unusually tidy arc. A seeds have near-identical teardrop profiles."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a drop of water hanging from a loop of copper wire",
+      "seed": 162150587,
+      "grade": 70,
+      "evidence": "019 weakest, one drop meets the bottom arc continuously but the two seamless Y joints look more cast than bent. C at 0° reveals small straight facets on the round cut end."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-03/draw.json",
+    "review": "artifacts/blender-generalization/batch-5cv9vzm2/review.json",
+    "results": "artifacts/blender-generalization/batch-5cv9vzm2/results.json",
+    "log": "artifacts/blender-v2-03.log"
+  },
+  "protocol_note": "Concurrent sampler and pool edits were present at draw time. This batch uses the changed pool digest. Two interruptions resumed the same draw."
+}

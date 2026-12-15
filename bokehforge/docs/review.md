@@ -217,7 +217,10 @@ The default local service can run without a key.
 **Blender object** requires [Blender](#blender-cycles) on the Linux host
 and an endpoint that provides both Images and Responses. Stackroom requests
 four views together in one image. It sends that image, your prompt and the
-seed to `gpt-6.3-astra` to design a single assembly. If a construction
+seed to `gpt-6.3-astra` to design a single assembly. Before export, the host renders four
+sharp views of that geometry in memory using Cycles. The planner receives
+the views and draft to check placement and suggest local corrections.
+Stackroom validates the edits before applying them. If a construction
 plan fails validation, the service may receive the draft and a diagnostic
 for correction. The planner has no tools. A local QuickJS process evaluates
 the geometry math without host callbacks. Only geometry and material data

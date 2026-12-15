@@ -432,6 +432,7 @@ def generate(runtime, request, *, studio_only=False):
                 python = retry("construction setup", lambda: assembly.prepare(runtime, install_client, package_installer))
             api_env.update(PYTHONUNBUFFERED="1", PYTHONPATH="", PYTHONDONTWRITEBYTECODE="1")
             assembly.construct(request, payload, runtime, python, api_env)
+            assembly.inspect_geometry(request, payload, runtime, python, api_env, executable)
         if not studio_only:
             assembly.pack(request.parent, payload, executable)
         return 0

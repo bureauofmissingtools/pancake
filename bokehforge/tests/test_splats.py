@@ -767,7 +767,8 @@ def test_blender_job_installs_once_uses_queued_endpoint_and_reuses_plan(tmp_path
     monkeypatch.setattr(assembly, "prepare", prepare)
     monkeypatch.setattr(assembly, "construct", construct)
     monkeypatch.setattr(assembly, "pack", pack)
+    monkeypatch.setattr(assembly, "inspect_geometry", lambda *args: calls.append("check"))
     assert splat_setup.generate(runtime, request, studio_only=True) == 0
-    assert calls == ["setup", "compile"]
+    assert calls == ["setup", "compile", "check"]
     assert splat_setup.generate(runtime, request) == 0
-    assert calls == ["setup", "compile", "export"]
+    assert calls == ["setup", "compile", "check", "export"]
