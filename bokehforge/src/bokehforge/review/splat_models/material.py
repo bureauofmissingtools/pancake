@@ -185,4 +185,4 @@ def relight(p, sh, a, s, q, prompt, settings):
         p, a, n, out[:, :16], 3, rays=settings["studio_cones"],
         strength=0.28 if clear else 0.85,
     )
-    return out
+    return out, vis.mean(1), n

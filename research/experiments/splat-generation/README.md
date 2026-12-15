@@ -43,7 +43,12 @@ per prompt. It receives the prompt and images, and may incur usage fees.
 TripoSplat infers a Gaussian scaffold from the studio image. The worker
 renders eight pose guides, registers the edits to those guides and fits
 geometry and pigment with Marigold surface normals. It models directional
-radiance over 96 directions and exports a standalone degree-four PLY in metres with Z up.
+radiance over 96 directions. The trial 22 finish uses each Gaussian's visibility
+and the registered edits to separate fixed color from moving reflections.
+Glass uses a transmission and absorption pass. Glossy, metallic and clear
+materials retain degree-four harmonics. Other materials get up to 235,000
+additional surface samples per view with degree-three harmonics. The worker
+writes a standalone metric PLY with Z up, retaining the full fitted field.
 The reconstruction uses the seed. The image service can return different
 images on repeated requests. The receipt records the generated image
 hashes, model revisions, effective settings and PLY digest.

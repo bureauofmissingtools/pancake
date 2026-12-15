@@ -10,6 +10,7 @@ import torch
 from harmonics import estimate_radiance, unit
 from PIL import Image
 from ply_writer import write_gaussians
+from publication import publish
 from runtime import (
     TRIPO_MODULES,
     TRIPO_SOURCE_REVISION,
@@ -42,7 +43,7 @@ SETTINGS = {
 # current appearance pass without changing their recorded shape parameters.
 OPTICS_SETTINGS = {
     "visibility_views": 96,
-    "export_degree": 4,
+    "detail_per_view": 235000,
     "extinction_views": 24,
     "clear_extinction": 0.48,
     "studio_cones": 96,
@@ -171,9 +172,55 @@ def shape(folder, job):
     )
 
 
+def write_metric(path, scene, extent):
+    """The fitted field is already Z-up. Preserve every sample and SH band."""
+    xyz, sh, alpha, logs, rot = scene
+    if not 512 <= len(xyz) <= 10_000_000 or not all(
+        np.isfinite(v).all() for v in scene
+    ):
+        raise ValueError("Invalid Gaussian count or nonfinite field")
+    if sh.shape[1] not in (16, 25) or not np.any(sh[:, 4:9]):
+        raise ValueError("Expected fitted third- or fourth-order directional color")
+    span = np.ptp(xyz, axis=0)
+    if span.max() <= 1e-8:
+        raise ValueError("The fitted subject has no measurable extent")
+    scale = extent / span.max()
+    origin = (xyz.max(0) + xyz.min(0)) / 2
+    origin[2] = xyz[:, 2].min()
+    alpha = alpha.clip(1e-6, 1 - 1e-6)
+    write_gaussians(
+        path,
+        (xyz - origin) * scale,
+        sh[:, 0],
+        sh[:, 1:],
+        np.log(alpha / (1 - alpha)),
+        logs + np.log(scale),
+        rot,
+        comment="Z-up metric 3D Gaussian splat",
+    )
+    return span * scale, {
+        "source_gaussians": len(xyz),
+        "kept_gaussians": len(xyz),
+        "sh_degree": 4 if sh.shape[1] == 25 else 3,
+        "source_to_metres": float(scale),
+        "bound_extent_m": float((span * scale).max()),
+    }
+
+
+def finish(folder, job, settings, scene, area, n):
+    from filaments import grow
+    from surface_fusion import fuse
+
+    field = fuse(
+        folder, scene, area, n, job["prompt"], job["seed"], settings["detail_per_view"]
+    )
+    field = grow(*field, job, budget=settings["fiber_budget"])
+    stage("Writing the metric Gaussian PLY")
+    return write_metric(folder / "source.ply", field, job["extent_m"])
+
+
 def fit(folder, job):
     from extinction import solve
-    from filaments import grow
     from lens import fit as fit_surface
     from material import relight
     from studio import optics
@@ -206,28 +253,22 @@ def fit(folder, job):
     stage("Estimating cavity structure and optical depth")
     xyz, sh, alpha, logs, rot = hollow((xyz, sh, alpha, logs, rot), job["prompt"])
     alpha, settings["transmission"] = solve(
-        xyz, rot, logs, alpha, sh[:, 0], job["prompt"], views=settings["extinction_views"]
+        xyz,
+        rot,
+        logs,
+        alpha,
+        sh[:, 0],
+        job["prompt"],
+        views=settings["extinction_views"],
     )
     if optics(job["prompt"])[1]:
         alpha = 1 - np.power(1 - alpha.clip(0, 0.99999), settings["clear_extinction"])
     stage("Estimating surface visibility and pigment")
-    sh = relight(xyz, sh, alpha, logs, rot, job["prompt"], settings)
-    xyz, sh, alpha, logs, rot = grow(
-        xyz, sh, alpha, logs, rot, job, budget=settings["fiber_budget"]
+    sh, area, n = relight(xyz, sh, alpha, logs, rot, job["prompt"], settings)
+    span, calibration = finish(
+        folder, job, settings, (xyz, sh, alpha, logs, rot), area, n
     )
-    alpha = alpha.clip(1e-6, 1 - 1e-6)
-    stage("Writing the Gaussian PLY")
-    path = folder / "native.ply"
-    write_gaussians(
-        path,
-        xyz,
-        sh[:, 0],
-        sh[:, 1:],
-        np.log(alpha / (1 - alpha)),
-        logs,
-        rot,
-        comment="Z-up model units",
-    )
+    settings["export_degree"] = calibration["sh_degree"]
     api = job["image_api"]
     settings.update(
         image_model=api["model"], image_size=api["actual_size"], image_api=api
@@ -236,21 +277,22 @@ def fit(folder, job):
         "prompt": job["prompt"],
         "image_prompt": job["image_prompt"],
         "seed": job["seed"],
-        "method": "multiview-optics",
+        "method": "multiview-optics-22",
         "up": "z",
-        "source_ply_sha256": sha256(path),
         "source_photo_sha256": sha256(folder / "studio.png"),
         "anchor_used": bool(settings["bundle"]),
-        "orbit_center": [0, 0, 0],
-        "gaussians": len(xyz),
-        "sh_degree": settings["export_degree"],
         "settings": settings,
         "weights": WEIGHTS,
         "source_revision": TRIPO_SOURCE_REVISION,
         "reconstruction_seconds": elapsed + monotonic() - start,
     }
-    (folder / "generation.json").write_text(
-        json.dumps(receipt, allow_nan=False), encoding="utf-8"
+    publish(
+        folder,
+        job,
+        receipt,
+        span,
+        calibration,
+        {"foreground": "all", "max_gaussians": 10_000_000, "max_sh_degree": 4},
     )
 
 

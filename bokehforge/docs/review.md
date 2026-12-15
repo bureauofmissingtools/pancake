@@ -228,8 +228,10 @@ can be inaccurate. Highlights from the generated image can remain in the color
 data. Check all sides and any important openings before use.
 
 **Gaussian splat** reconstructs the subject on the host GPU, fits geometry and color
-across the generated views and saves a standalone PLY with degree-four
-spherical harmonics. It estimates how highlights, iridescence and transmission
+across the generated views and saves a standalone PLY in metres. It uses
+degree-four spherical harmonics for glossy, metallic and clear surfaces.
+For other materials it adds fine surface samples from the registered views
+and uses degree-three harmonics. Highlights, iridescence and transmission
 change as you orbit under fixed studio lighting. A clear object cannot refract
 a new background through this PLY. Use **Server** to see the full angular
 detail. **Spark (client)** previews the first three degrees and leaves the
