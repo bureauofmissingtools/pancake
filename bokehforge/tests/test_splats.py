@@ -708,20 +708,18 @@ def test_spark_preview_keeps_first_fifteen_terms_of_each_channel(tmp_path):
                                   coeff[:, :, :15].reshape(2, 45))
 
 
-def test_blender_job_skips_pose_edits_and_reuses_studio_and_shape(tmp_path, monkeypatch, splat_setup):
+def test_legacy_blender_checkpoint_reuses_studio_and_shape(tmp_path, monkeypatch, splat_setup):
     from bokehforge.review.splat_models import blend
 
     request = tmp_path / "request.json"
-    request.write_text(json.dumps({"job": {"prompt": "An object", "asset_type": "blender"}}))
+    request.write_text(json.dumps({"completed_steps": 1, "job": {
+        "prompt": "An object", "asset_type": "blender", "image_prompt": "Original studio prompt",
+    }}))
     runtime = SimpleNamespace(job_settings=lambda: {}, environment=lambda: {}, client_python="client", python="gpu")
     calls = []
 
     def run(command, *, env, check):
         calls.append(command[-1])
-        if command[-1] == "studio":
-            payload = json.loads(request.read_text())
-            payload["job"]["image_prompt"] = "Original studio prompt"
-            request.write_text(json.dumps(payload))
 
     def export(folder, job, executable):
         assert job["image_prompt"] == "Original studio prompt"
@@ -732,6 +730,44 @@ def test_blender_job_skips_pose_edits_and_reuses_studio_and_shape(tmp_path, monk
     monkeypatch.setattr(splat_setup.subprocess, "run", run)
     monkeypatch.setattr(blend, "generate", export)
     assert splat_setup.generate(runtime, request) == 0
-    assert calls == ["studio", "shape", "blender"]
+    assert calls == ["shape", "blender"]
     assert splat_setup.generate(runtime, request) == 0
-    assert calls[3:] == ["blender"]
+    assert calls[2:] == ["blender"]
+
+
+def test_blender_job_installs_once_uses_queued_endpoint_and_reuses_plan(tmp_path, monkeypatch, splat_setup):
+    from bokehforge.review.splat_models import assembly
+
+    request = tmp_path / "request.json"
+    job = dict(prompt="An object", asset_type="blender", seed=5, extent_m=.025)
+    request.write_text(json.dumps(dict(job=job, openai_base_url="http://localhost:8317")))
+    runtime = SimpleNamespace(archive=tmp_path / "store")
+    calls = []
+
+    def prepare(rt, install, package):
+        assert rt.archive.exists()
+        calls.append("setup")
+        return "geometry"
+
+    def construct(path, payload, rt, python, env):
+        assert python == "geometry" and payload["job"] == job
+        assert env["OPENAI_BASE_URL"] == "http://localhost:8317/v1"
+        assert env["OPENAI_API_KEY"] == "local"
+        calls.append("compile")
+        payload.update(completed_steps=2, construction="checksum")
+        path.write_text(json.dumps(payload))
+
+    def pack(folder, payload, executable):
+        assert folder == tmp_path and payload["construction"] == "checksum"
+        calls.append("export")
+
+    monkeypatch.setenv("BLENDER", sys.executable)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.org")
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    monkeypatch.setattr(assembly, "prepare", prepare)
+    monkeypatch.setattr(assembly, "construct", construct)
+    monkeypatch.setattr(assembly, "pack", pack)
+    assert splat_setup.generate(runtime, request, studio_only=True) == 0
+    assert calls == ["setup", "compile"]
+    assert splat_setup.generate(runtime, request) == 0
+    assert calls == ["setup", "compile", "export"]

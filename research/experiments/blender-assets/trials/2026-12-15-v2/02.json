@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 2,
+  "verdict": "best",
+  "base_git_sha": "7581e71946109bbb31e2f67fdf51bcd5ec8f83bb",
+  "generator_sha256": "fa33fa7b9e7743c3cfe932bad5763c0ef177caf1d55e7f22e38f325fa416d3b8",
+  "hypothesis": "Use cross-view geometry planning, native fibers and separate optical interfaces to preserve fine topology.",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c09df2508573c457ca4b2e89e1b85f0ff20d2c748faeead0db7c80fa234fbf11",
+  "draw_seed": "85ea2c6b4778b2feedbd9be93a31fe51",
+  "scores": {
+    "minimum": 35,
+    "weighted": 50.54,
+    "mean": 57.2
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "hard_surfaces",
+      "prompt": "a hex nut",
+      "seed": 505380381,
+      "grade": 62,
+      "evidence": "005 and 055 show a chamfered six-sided body with open threaded bore."
+    },
+    {
+      "position": 2,
+      "archetype": "reflection_and_specular",
+      "prompt": "a ball of aluminum foil",
+      "seed": 1619342840,
+      "grade": 50,
+      "evidence": "030 shows thick fins fused by a central bridge across a deep slit, with slab edges at B."
+    },
+    {
+      "position": 3,
+      "archetype": "subsurface_scattering",
+      "prompt": "A thin diagonal slice of scallion, pale green fading to white.",
+      "seed": 1981547487,
+      "grade": 50,
+      "evidence": "005 and 055 show a thin oblique scallion slice, nested layers fading green to white, with an open center."
+    },
+    {
+      "position": 4,
+      "archetype": "fungi",
+      "prompt": "Three overlapping oyster mushrooms growing from the broken edge of a palm-sized piece of bark. The largest cap is 45 mm wide, with pale gills running down the short stem. The two smaller caps tuck underneath it.",
+      "seed": 992625806,
+      "grade": 35,
+      "evidence": "019 clearly shows all three stems sprouting in the middle of the broad bark face, away from both broken ends."
+    },
+    {
+      "position": 5,
+      "archetype": "complex_natural_structures",
+      "prompt": "A dried star anise pod about 36 mm across. Eight woody chambers fan out from the center, three split wide enough to see glossy brown seeds inside.",
+      "seed": 370066476,
+      "grade": 61,
+      "evidence": "005 shows eight woody chambers with three exposed glossy brown seeds at the requested approximate scale."
+    },
+    {
+      "position": 6,
+      "archetype": "insects",
+      "prompt": "A black ant carrying a torn piece of green leaf in its jaws.",
+      "seed": 1180192675,
+      "grade": 50,
+      "evidence": "005 and B show green leaf material between the mandibles of a black six-legged ant."
+    },
+    {
+      "position": 7,
+      "archetype": "plants",
+      "prompt": "An open passionflower about 4 cm across, with white petals and a striped purple and white fringe. Five yellow anthers sit below three dark-tipped stigmas.",
+      "seed": 1107209995,
+      "grade": 59,
+      "evidence": "005 and D 19–20 show the striped corona, three dark-tipped stigmas over five yellow anthers and white petals."
+    },
+    {
+      "position": 8,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a feather",
+      "seed": 473407672,
+      "grade": 67,
+      "evidence": "005 and 055 show a barred feather with tapering shaft and down. D has a very blunt, even quill end."
+    },
+    {
+      "position": 9,
+      "archetype": "volumetric_media",
+      "prompt": "a sealed glass capsule of green liquid with gold flakes suspended in it",
+      "seed": 624129792,
+      "grade": 76,
+      "evidence": "029 and C show continuous closed glass with a rounded tip and an unusually even collar."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a magnifying lens",
+      "seed": 553709411,
+      "grade": 62,
+      "evidence": "005 and 055 show a convex lens seated in a brass rim. The handle joint and side fastener are visible in 035."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-02/draw.json",
+    "review": "artifacts/blender-generalization/batch-olkv63ex/review.json",
+    "results": "artifacts/blender-generalization/batch-olkv63ex/results.json",
+    "log": "artifacts/blender-v2-02.log"
+  }
+}

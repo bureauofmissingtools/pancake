@@ -104,13 +104,12 @@ def run_child(command, folder, env, control, emit):
 
 
 class BlenderPipeline:
-    """One photograph, one reconstruction and one export can run concurrently."""
+    """Plan independently, serialize local exports and legacy CUDA checkpoints."""
 
     capacity = 3
 
     def __init__(self, runtime):
         self.runtime = runtime
-        self.photo = Slot()
         self.gpu = Slot()
         self.export = Slot()
         self.worker = None
@@ -159,8 +158,7 @@ class BlenderPipeline:
 
     def generate(self, command, request, control, emit, env=None):
         """One request path per job. Only weights survive across requests."""
-        with self.photo.acquire(control):
-            run_child([*command, "--studio-only"], request.parent, env, control, emit)
+        run_child([*command, "--studio-only"], request.parent, env, control, emit)
         payload = json.loads(request.read_text(encoding="utf-8"))
         if payload.get("completed_steps", 0) < 1:
             raise ValueError("Missing studio checkpoint")
