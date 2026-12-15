@@ -9,7 +9,7 @@ use slint::ComponentHandle as _;
 use slint_interpreter::{ComponentInstance, Value};
 
 /// One worker at a time. No Slint object crosses the thread boundary.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Updates {
     /// A verified candidate held until the selected channel changes.
     release: Arc<Mutex<Option<Release>>>,

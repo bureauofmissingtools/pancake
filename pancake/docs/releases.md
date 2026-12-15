@@ -6,7 +6,7 @@ In GitHub Actions, open **Pancake Stacker packages** and choose **Run workflow**
 | --- | --- | --- |
 | macOS on Apple Silicon | `pancake-<version>-macos-arm64.dmg` with `Pancake Stacker.app` and an **Applications** shortcut | Open the DMG and drag the app to **Applications**. The app is ad-hoc signed and has no Apple notarization. |
 | Ubuntu 24.04 x86-64 | `pancake_<version>_amd64.deb` | Install with `sudo apt install ./pancake_<version>_amd64.deb`. Launch Pancake Stacker from the application menu or run `pancake-cli` in a terminal. |
-| Windows x64 | `pancake-gui-<version>-windows-x64.exe` and `pancake-cli-<version>-windows-x64.exe` | Run either executable directly. Both are unsigned and use the x64 Microsoft Visual C++ runtime. The release includes a separate Windows notices archive. |
+| Windows x64 | `pancake-setup-<version>-windows-x64.exe`, `pancake-gui-<version>-windows-x64.exe` and `pancake-cli-<version>-windows-x64.exe` | Use Setup for in-app updates. The standalone executables are unsigned and use the x64 Microsoft Visual C++ runtime. The release includes a separate Windows notices archive. |
 
 Each builder uses the committed Rust toolchain and Cargo lockfile. Before uploading, each builder runs a two-frame CPU stack with the packaged CLI. The macOS release build links a pinned static copy of Zstandard, checks the disk image layout, and tests a copy of the app bundle from the mounted image. The CLI and release notices are packaged inside that bundle. The Linux and macOS jobs retain package receipts on the Actions run. Desktop and accelerator verification is covered separately in the [developer guide](../DEVELOPING.md).
 
@@ -42,6 +42,16 @@ gh workflow run pancake-release.yml --ref main -f mode=build-only
 gh workflow run pancake-release.yml --ref main -f mode=prerelease
 gh workflow run pancake-release.yml --ref main -f mode=stable
 ```
+
+## Native updates
+
+Only the native package job sets `PANCAKE_NATIVE_DISTRIBUTION`. The browser and ordinary Cargo builds do not contact the release service. Keep the Velopack version, NuGet checksum, license and helper command tests together. [Velopack helper sources](https://github.com/velopack/velopack/tree/92d6a1c91716729d449034df5c50307dcce39493) correspond to the packaged binaries. On macOS the build signs the helper before sealing the app and archives that same bundle. Windows Setup includes the GUI, CLI and notices.
+
+The restricted `pancake-release` environment supplies `PANCAKE_UPDATE_KEY` (Ed25519 private PEM) and `PANCAKE_APT_KEY` (armored OpenPGP signing key). Back them up securely outside Git. The signer verifies both outputs against the public keys in `crates/pancake-updater/public.hex` and `scripts/pancake.asc`. Replacing a public key without first shipping support for it breaks the upgrade path. If a key is compromised, suspend publication, revoke affected credentials and provide a fresh trusted installer.
+
+The `pancake-infrastructure` environment uploads the verified packages and by-hash APT files to the [native R2 bucket](../infra/updates.tf), followed by signed InRelease files and update manifests. Stable advances both `updates/stable.json` and `updates/preview.json`. Release candidates only advance preview. Each feed names immutable files under `https://apt.pancake.penukonda.me/pool/`. Keep old packages and by-hash indexes available. If delivery fails after publication, rerun the failed job using the same artifacts. Correct a bad release with a higher version.
+
+A delta requires an authenticated earlier archive in the local cache. The publisher reconstructs the new archive and compares its file contents with the full package before offering a smaller patch. A first install without a cached base receives a full update. Run the build-only workflow to exercise package replacement in disposable installations before publishing.
 
 ## Corresponding source
 

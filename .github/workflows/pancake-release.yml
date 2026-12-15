@@ -142,7 +142,9 @@ jobs:
           python-version: "3.12"
       - name: Install Ubuntu packaging and native build dependencies
         if: runner.os == 'Linux'
-        run: bash scripts/ci-linux-native-deps.sh dpkg-dev binutils
+        run: |
+          bash scripts/ci-linux-native-deps.sh dpkg-dev binutils apt-utils gnupg
+          python -B -m unittest discover -s scripts -p test_update_archive.py
 
       - name: Verify pinned native updater tools
         if: runner.os != 'Linux'
@@ -406,6 +408,12 @@ jobs:
           pattern: 'pancake-{linux-amd64,macos-arm64,windows-x64}'
           merge-multiple: true
           path: ${{ runner.temp }}/pancake-dist
+      - name: Prepare archive tools
+        run: |
+          if ! command -v apt-ftparchive || ! command -v dpkg-scanpackages; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends apt-utils dpkg-dev
+          fi
       - name: Sign and verify the native feed and APT archive
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -446,6 +454,7 @@ jobs:
 
   updates:
     name: Deliver signed native updates
+    if: always() && !cancelled() && needs.publish.result == 'success'
     needs: [prepare, publish]
     environment: pancake-infrastructure
     runs-on: ubuntu-24.04
