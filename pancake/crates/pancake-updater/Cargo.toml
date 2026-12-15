@@ -12,7 +12,7 @@ categories = ["multimedia::images"]
 publish = false
 
 [dependencies]
-dirs = "=6.0.0"
+dirs = "=7.0.0"
 hex = "=0.4.3"
 ring = "=0.17.14"
 semver = "=1.0.28"
