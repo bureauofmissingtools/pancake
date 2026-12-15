@@ -34,8 +34,8 @@ pub struct ParfaitAccumulator {
     state: Result<Option<FocusState>, String>,
     /// Reusable device staging for successive packed frames.
     compact: Option<compact::Staging>,
-    /// Next original ordinal when per-pixel source information is requested.
-    source_index: Option<u32>,
+    /// Number of frames already submitted, also the next source ordinal.
+    source_index: u32,
     /// Which source data the owner will consume from this pass.
     tracking: FocusTracking,
     /// Use one kernel variant for full and partial coverage during alignment.
@@ -194,7 +194,7 @@ impl ParfaitAccumulator {
             kernel_size,
             state: Ok(None),
             compact: None,
-            source_index: tracking.tracks_sources().then_some(0),
+            source_index: 0,
             tracking,
             bind_full_coverage: false,
         })
@@ -317,7 +317,7 @@ impl ParfaitAccumulator {
         });
         let submission = Submission {
             first,
-            source: self.source_index.unwrap_or_default(),
+            source: self.source_index,
             capture_weights,
         };
         if let Err(error) = state
@@ -334,7 +334,7 @@ impl ParfaitAccumulator {
             self.compact = None;
             return Err(error);
         }
-        self.source_index = self.source_index.map(|index| index.saturating_add(1));
+        self.source_index = self.source_index.saturating_add(1);
         Ok(())
     }
 

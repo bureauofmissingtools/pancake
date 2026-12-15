@@ -783,3 +783,271 @@ pub fn parfait_partial_focus_contract(device: &cubecl::Device) -> Result<(), Str
     }
     Ok(())
 }
+
+/// Fuse a profile and its competing observation in both scan directions.
+/// # Errors
+/// Returns a bad shape, readback failure or missing center row.
+fn competing_profiles(
+    device: &cubecl::Device,
+    first: impl Fn(u16) -> f32,
+    second: impl Fn(u16) -> f32,
+    repetitions: usize,
+    reverse: bool,
+) -> Result<Vec<f32>, String> {
+    let profile = |sample: &dyn Fn(u16) -> f32| {
+        (0_u16..384)
+            .map(|x| [sample(x); 3])
+            .collect::<Vec<_>>()
+            .repeat(9)
+    };
+    let a = profile(&first);
+    let b = profile(&second);
+    let mut focus = ParfaitAccumulator::new(device, 384, 9, 3, 524_288)?;
+    if !reverse {
+        focus.add_frame(a.as_flattened())?;
+    }
+    for _ in 0..repetitions {
+        focus.add_frame(b.as_flattened())?;
+    }
+    if reverse {
+        focus.add_frame(a.as_flattened())?;
+    }
+    let result = focus.finish()?;
+    let row = result
+        .as_chunks::<3>()
+        .0
+        .as_chunks::<384>()
+        .0
+        .get(4)
+        .ok_or("Missing profile.")?;
+    Ok(row.iter().map(|rgb| rgb[0]).collect())
+}
+
+/// A stack of diffuse observations must not tint the clear side of a modest edge.
+/// # Errors
+/// Returns an excessive mixture of the defocused foreground.
+pub fn skirt_mass(device: &cubecl::Device) -> Result<(), String> {
+    for reverse in [true, false] {
+        let v = competing_profiles(
+            device,
+            |x| if x < 156 { 0.42 } else { 0.30 },
+            |x| {
+                0.06_f32.mul_add(
+                    libm::erff((156.0 - f32::from(x)) / (80.0 * std::f32::consts::SQRT_2)),
+                    0.36,
+                )
+            },
+            24,
+            reverse,
+        )?;
+        let spill = v
+            .get(186..221)
+            .ok_or("Missing backdrop.")?
+            .iter()
+            .map(|s| (s - 0.30).abs())
+            .fold(0.0_f32, f32::max);
+        if spill > 2.0 / 255.0 {
+            return Err(format!(
+                "Diffuse votes shifted a clear background by {spill}."
+            ));
+        }
+    }
+    // The fallback must still protect a smooth, quantized ramp if both
+    // observations are defocused and no clear background edge exists.
+    let quantized = |x, sigma| (255.0 * partial_step(x, sigma, 0.05, 0.90)).round() / 255.0;
+    let profile = competing_profiles(
+        device,
+        |x| quantized(x, 6.0),
+        |x| quantized(x, 32.0),
+        1,
+        false,
+    )?;
+    for pair in profile.windows(2) {
+        if let [a, b] = pair
+            && a - b > 2.0 / 255.0
+        {
+            return Err(format!("Weak-only transition reversed from {a} to {b}."));
+        }
+    }
+    // A sharp step just inside a wide probe is not a shared slope.
+    let subtle = competing_profiles(
+        device,
+        |x| partial_step(x, 1.0, 0.46, 0.08),
+        |x| partial_step(x, 32.0, 0.46, 0.08),
+        1,
+        false,
+    )?;
+    for pair in subtle.windows(2) {
+        if let [a, b] = pair
+            && a - b > 2.0 / 255.0
+        {
+            return Err(format!(
+                "A shallow ramp picked up a false step from {a} to {b}."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Protect both a clean gap and the first oscillations of a separate surface.
+/// # Errors
+/// Returns a lost texture or contaminated gap.
+pub fn nearby_texture(device: &cubecl::Device) -> Result<(), String> {
+    let v = competing_profiles(
+        device,
+        |x| if x < 150 { 0.15 } else { 0.68 },
+        |x| {
+            let stripe = if x < 170 {
+                0.0
+            } else if !(x / 2).is_multiple_of(2) {
+                -0.085
+            } else {
+                0.085
+            };
+            let alpha = 0.5_f32.mul_add(
+                libm::erff((f32::from(x) - 149.5) / (10.0 * std::f32::consts::SQRT_2)),
+                0.5,
+            );
+            alpha.mul_add(0.53 + stripe, 0.15)
+        },
+        1,
+        false,
+    )?;
+    let mut error = 0.0;
+    for (x, s) in v
+        .get(170..186)
+        .ok_or("Missing stripes.")?
+        .iter()
+        .enumerate()
+    {
+        let target = if (x / 2).is_multiple_of(2) {
+            0.595
+        } else {
+            0.765
+        };
+        error += (target - s).abs();
+    }
+    if error / 16.0 > 0.05
+        || v.get(155..166)
+            .ok_or("Missing gap.")?
+            .iter()
+            .any(|s| (s - 0.68).abs() > 0.025)
+    {
+        return Err(format!(
+            "Occluded texture error {} or foreground spill.",
+            error / 16.0
+        ));
+    }
+    Ok(())
+}
+
+/// Independent focused silhouettes on the same backdrop with a small exposure offset.
+/// # Errors
+/// Returns a brightness seam across the open background.
+pub fn backdrop_offset(device: &cubecl::Device) -> Result<(), String> {
+    for reverse in [false, true] {
+        let v = competing_profiles(
+            device,
+            |x| if x < 120 { 0.9 } else { 0.30 },
+            |x| if x >= 250 { 0.88 } else { 0.33 },
+            1,
+            reverse,
+        )?;
+        let gap = v.get(137..234).ok_or("Missing gap.")?;
+        let range = gap.iter().copied().fold(0.0_f32, f32::max)
+            - gap.iter().copied().fold(1.0_f32, f32::min);
+        if range > 0.015 {
+            return Err(format!("Backdrop exposure seam spans {range}."));
+        }
+    }
+    // A shared, steep slope between two resolved edges must not pick
+    // up a second step where a wide exposure probe clears the edge.
+    let ramp = |x: u16| {
+        (f32::from(x) - 192.0)
+            .clamp(-40.0, 40.0)
+            .mul_add(0.005, 0.32)
+    };
+    let profile = competing_profiles(
+        device,
+        |x| if x < 160 { ramp(x) - 0.32 } else { ramp(x) },
+        |x| ramp(x) + 0.03 + if x > 244 { 0.30 } else { 0.0 },
+        1,
+        false,
+    )?;
+    for pair in profile
+        .get(167..228)
+        .ok_or("Missing exposure slope.")?
+        .windows(2)
+    {
+        if let [a, b] = pair
+            && ((b - a) - 0.005).abs() > 1.0 / 255.0
+        {
+            return Err(format!(
+                "Exposure compensation interrupted a smooth slope at {a} to {b}."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Two displaced copies of the same edge should make just one sharp transition.
+/// # Errors
+/// Returns a double edge or a diffuse instead of resolved contour.
+pub fn competing_contours(device: &cubecl::Device) -> Result<(), String> {
+    for reverse in [false, true] {
+        let v = competing_profiles(
+            device,
+            |x| partial_step(x, 0.85, 0.15, 0.55),
+            |x| partial_step(x.saturating_sub(4), 0.85, 0.15, 0.55),
+            1,
+            reverse,
+        )?;
+        // The two copies are equally sharp. Compare the entire result
+        // to the first sampled profile, including the flat plateaus.
+        // Rounding a mixture on a plateau can change one 16-bit code.
+        for x in 0_u16..384 {
+            let site = if reverse { x.saturating_sub(4) } else { x };
+            let expected = partial_step(site, 0.85, 0.15, 0.55);
+            let actual = *v.get(usize::from(x)).ok_or("Missing contour.")?;
+            if (actual - expected).abs() > 1.0 / 65_535.0 {
+                return Err(format!(
+                    "Displaced edge at {x} produced {actual}, expected {expected}."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A steep segment of a broad asymmetric defocus ramp is not a displaced
+/// copy of the edge. Keep later observations eligible to sharpen its shoulder.
+/// # Errors
+/// Returns a launch failure or an overconfident intermediate observation.
+pub fn asymmetric_ramp(device: &cubecl::Device) -> Result<(), String> {
+    let mut focus = ParfaitAccumulator::new(device, 384, 9, 3, 524_288)?;
+    for ramp in [
+        &[128_u8, 173, 197, 211, 220, 226, 231, 233, 237, 238, 240][..],
+        &[105, 105, 105, 115, 189, 221, 233, 239],
+        &[105, 105, 105, 105, 109, 189, 238],
+    ] {
+        let row = (0_usize..384)
+            .map(|x| {
+                let value = if x < 187 {
+                    105
+                } else {
+                    ramp.get(x.saturating_sub(187)).copied().unwrap_or(241)
+                };
+                [f32::from(value) / 255.0; 3]
+            })
+            .collect::<Vec<_>>();
+        focus.add_frame(row.repeat(9).as_flattened())?;
+    }
+    let rgb = focus.finish()?;
+    let sample = rgb.as_chunks::<3>().0.get(191).ok_or("Missing shoulder.")?[0];
+    if sample > 165.0 / 255.0 {
+        return Err(format!(
+            "An intermediate ramp captured the later edge at {sample}."
+        ));
+    }
+    Ok(())
+}

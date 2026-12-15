@@ -116,7 +116,7 @@ The CLI writes each completed diagnostic path to standard error so progress outp
 
 ## Choose settings
 
-- Parfait is the default for focus stacks. Nearby detail stabilizes the blend, and resolved outlines help suppress defocused copies in the surrounding background. Parfait checks color ramps at two distances to distinguish diffuse edges from fine detail. If a sweep ends before an edge comes fully into focus, Parfait gives the narrower transition extra weight. This helps keep a soft edge from splitting into two outlines. It uses nearby texture to preserve tone in small, smooth areas such as pores. It smooths source weights through gradual ramps to reduce striping near defocused edges. Use `--kernel-size` to adjust its focus neighborhood.
+- Parfait is the default for focus stacks. It gives narrower soft edges more weight when the sweep misses perfect focus. Nearby sharp outlines help keep defocused color out of smooth backgrounds, while repeating fine texture can still contribute close to an outline. Parfait also balances small brightness differences on matching smooth surfaces. When two sharp copies of an isolated edge disagree by a few pixels, it favors the sharper contour and keeps the earlier one on a close tie. Input order can therefore affect the result. These decisions change the blend without moving registered frames. Use `--kernel-size` to adjust the focus neighborhood.
 - Use `--method exposure_fusion` for an exposure bracket shot at the same focus distance. Use `--pyramid-levels` to set the number of pyramid levels.
 - Alignment defaults to `auto`. Pancake selects a geometric model based on
   shared detail and always refines it at high precision. Aligned stacks crop

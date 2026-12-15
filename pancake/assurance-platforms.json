@@ -23,9 +23,6 @@
     "src/config.rs": {
       "cfg(not(target_family=\"wasm\"))": 2
     },
-    "src/fusion/focus/parfait.rs": {
-      "cfg!(target_family=\"wasm\")": 1
-    },
     "src/image_io/export.rs": {
       "cfg(not(target_family=\"wasm\"))": 1
     },

@@ -39,6 +39,11 @@ fn physical_gpu_fusion_and_resize() -> Result<(), String> {
     cases::parfait_shallow_skirt_contract(&device)?;
     cases::parfait_smooth_gap_contract(&device)?;
     cases::parfait_textured_occlusion_contract(&device)?;
+    cases::skirt_mass(&device)?;
+    cases::nearby_texture(&device)?;
+    cases::backdrop_offset(&device)?;
+    cases::competing_contours(&device)?;
+    cases::asymmetric_ramp(&device)?;
     cases::resize_contract(&device)?;
     std::fs::create_dir_all("target").map_err(|error| error.to_string())?;
     std::fs::write("target/p3-fusion-gpu-adapter.txt", identity).map_err(|error| error.to_string())

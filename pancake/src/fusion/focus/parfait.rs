@@ -8,8 +8,10 @@ use kernel::{composite, measure_weights, resolve_weights, smooth_corrections, sm
 
 use super::{FocusState, ImageShape, Submission, elementwise, reflect, upload};
 
+mod compatibility;
 mod filter;
 mod partial;
+mod texture;
 
 /// Radius of the edge-guided blend-weight filter in each axis.
 pub(super) const WEIGHT_RADIUS: usize = 20;
@@ -316,54 +318,53 @@ impl Context {
             .inspection
             .as_ref()
             .map(|inspect| inspect.records.clone().binding().into_buffer_arg());
-        // The fused kernel with both optional planes needs eight storage bindings,
-        // including CubeCL's metadata. Leave a slot for the WebGPU backend on
-        // minimum-limit devices by resolving the weights into existing scratch.
-        let (weights, corrections) = if coverage.is_some()
-            && sources.is_some()
-            && (cfg!(target_family = "wasm") || client.properties().hardware.max_bindings < 8)
-        {
-            resolve_weights::launch(
+        // Finish reading the previous composite before updating it in place.
+        // Reuse the energy plane so the neighborhood pass needs no new allocation.
+        resolve_weights::launch(
+            client,
+            groups.clone(),
+            dim,
+            frame.clone().into_arg(),
+            state.weights.clone().into_arg(),
+            state.luma.clone().into_arg(),
+            state.energy.clone().into_arg(),
+            coverage_arg().into(),
+            shape.width,
+            shape.height,
+            shape.height > WEIGHT_RADIUS,
+        );
+        if !submission.first {
+            compatibility::reconcile::launch(
                 client,
                 groups.clone(),
                 dim,
                 frame.clone().into_arg(),
-                state.weights.clone().into_arg(),
-                state.luma.clone().into_arg(),
+                state.image.clone().into_arg(),
+                state.scores.clone().into_arg(),
                 state.energy.clone().into_arg(),
                 coverage_arg().into(),
                 shape.width,
                 shape.height,
-                shape.height > WEIGHT_RADIUS,
+                submission.source,
             );
-            (&state.energy, None)
-        } else {
-            (
-                &state.weights,
-                Some(state.luma.clone().binding().into_buffer_arg()),
-            )
-        };
+        }
         composite::launch(
             client,
             groups,
             dim,
             frame.clone().into_arg(),
-            weights.clone().into_arg(),
-            corrections.into(),
+            state.energy.clone().into_arg(),
             state.scores.clone().into_arg(),
             state.image.clone().into_arg(),
             coverage_arg().into(),
             sources.into(),
             submission.source,
-            shape.width,
-            shape.height,
             u32::from(submission.first),
             state
                 .inspection
                 .as_ref()
                 .is_some_and(|inspect| inspect.records_sources),
             submission.capture_weights,
-            shape.height > WEIGHT_RADIUS,
         );
     }
 
@@ -917,7 +918,7 @@ mod kernel {
 
     use super::{
         WEIGHT_RADIUS, WEIGHT_TAPS, background_variation, between, channel_weight,
-        coarse_variation, contrast_gate, covered, filter, quiet_weight, reflect, signal,
+        coarse_variation, contrast_gate, covered, filter, quiet_weight, reflect, signal, texture,
     };
 
     /// Reflect a taper tap within an axis. Beyond the taper radius, one fold is sufficient.
@@ -970,8 +971,7 @@ mod kernel {
                 radius,
             );
             // The vertical taper left a dimensionless confidence in the log scratch.
-            // A flat observation has weight (5/255)^12. Even the most convincing
-            // partial edge gets at most one two-thousandth of that fallback.
+            // A partial transition remains below the fallback for a flat observation.
             let floor = 5.0_f32 / 255.0_f32;
             let square = floor * floor;
             let sixth = square * square * square;
@@ -1146,7 +1146,7 @@ mod kernel {
         f32::exp(f32::max(f32::ln(f32::MIN_POSITIVE), base + correction))
     }
 
-    /// Materialize the final vote when composition has a smaller binding budget.
+    /// Finish the vertical vote before comparing the registered observations.
     #[cube(launch, expand_only)]
     pub(super) fn resolve_weights(
         source: &Tensor<f32>,
@@ -1183,42 +1183,21 @@ mod kernel {
     pub(super) fn composite(
         source: &Tensor<f32>,
         votes: &Tensor<f32>,
-        corrections: ComptimeOption<Box<[f32]>>,
         totals: &mut Tensor<f32>,
         output: &mut Tensor<f32>,
         coverage: ComptimeOption<Box<[u32]>>,
         sources: ComptimeOption<Box<[u32]>>,
         source_index: u32,
-        width: usize,
-        height: usize,
         first: u32,
         #[comptime] record_source: bool,
         #[comptime] capture_weights: bool,
-        #[comptime] single_reflection: bool,
     ) {
         let pixel = ABSOLUTE_POS;
         if pixel >= votes.len() {
             terminate!();
         }
         let supported = covered(&coverage, pixel);
-        let weight = if supported {
-            #[comptime]
-            match corrections {
-                ComptimeOption::Some(corrections) => resolved_weight(
-                    source,
-                    votes,
-                    &corrections,
-                    &coverage,
-                    pixel,
-                    width,
-                    height,
-                    single_reflection,
-                ),
-                ComptimeOption::None => votes[pixel],
-            }
-        } else {
-            0.0_f32
-        };
+        let weight = votes[pixel];
         let offset = pixel * 3;
         #[comptime]
         if let ComptimeOption::Some(mut records) = sources {
@@ -1308,7 +1287,12 @@ mod kernel {
             false,
             false,
         );
-        let direct = fine * fine * fine;
+        let texture = if fine > 0.0004 {
+            texture::support(source, coverage, pixel, width, height)
+        } else {
+            0.0_f32
+        };
+        let direct = fine * fine * fine * (1.0 + 127.0 * texture);
         // Use a five-code contrast reference for weak evidence so low-contrast
         // repeated detail can still outweigh the fallback.
         let contrast = 5.0_f32 / 255.0_f32;
@@ -1444,7 +1428,16 @@ mod kernel {
                 32.0_f32 / 255.0_f32,
             );
             let relative = 1.0 + 20.0 * excess * sustained * colorful * (slack * slack);
-            (supported * supported + clean * quiet * shadow_confidence * floor * floor)
+            // A clear extension of a resolved surface can be outvoted by
+            // many diffuse observations. Give the contextual part up to
+            // eight times the strength here (sixty-four times the vote).
+            // Taper back to the original rule at the strong branch, in
+            // texture and on ramps. Leave flat and partial priors intact.
+            let smooth =
+                quiet_weight(ramp, 2.5_f32 / 255.0_f32) * quiet_weight(fine, 2.0_f32 / 255.0_f32);
+            let clear = smooth * quiet * slack;
+            let backed = supported + (supported - direct) * (7.0 * clear);
+            (backed * backed + clean * quiet * shadow_confidence * floor * floor)
                 / (relative * relative)
         };
         (base, correction)

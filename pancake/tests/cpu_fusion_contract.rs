@@ -153,3 +153,43 @@ fn partial_focus_budget_matches_preflight() -> Result<(), String> {
     }
     ParfaitAccumulator::new(&device, 256, 9, 3, bytes).map(|_| ())
 }
+
+/// Run the shared skirt mass fixture on CPU.
+/// # Errors
+/// Returns an unexpected profile or launch error.
+#[test]
+fn residual_skirt_mass() -> Result<(), String> {
+    cases::skirt_mass(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
+/// Run the shared nearby texture fixture on CPU.
+/// # Errors
+/// Returns an unexpected profile or launch error.
+#[test]
+fn residual_nearby_texture() -> Result<(), String> {
+    cases::nearby_texture(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
+/// Run the shared backdrop offset fixture on CPU.
+/// # Errors
+/// Returns an unexpected profile or launch error.
+#[test]
+fn residual_backdrop_offset() -> Result<(), String> {
+    cases::backdrop_offset(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
+/// Run the shared competing contours fixture on CPU.
+/// # Errors
+/// Returns an unexpected profile or launch error.
+#[test]
+fn residual_competing_contours() -> Result<(), String> {
+    cases::competing_contours(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
+/// Verify late focus recovery on an asymmetric defocus ramp.
+/// # Errors
+/// Returns an unexpected shoulder or runtime error.
+#[test]
+fn residual_asymmetric_ramp() -> Result<(), String> {
+    cases::asymmetric_ramp(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
