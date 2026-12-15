@@ -1,0 +1,103 @@
+{
+  "run_id": "2026-12-15",
+  "trial": 1,
+  "verdict": "baseline",
+  "base_git_sha": "ce11a76e377738917b7d77e2b8193d09c52a2fb9",
+  "generator_sha256": "96f21eb0e1cc245f87c91377106e041885e926584903b30c35c7deb955646090",
+  "hypothesis": "Measure the unmodified Stackroom Blender generator.",
+  "rubric": "synth-blender-asset-realism-v1",
+  "pool_sha256": "c09df2508573c457ca4b2e89e1b85f0ff20d2c748faeead0db7c80fa234fbf11",
+  "draw_seed": "1cabd70b217e0ed9b10f97bc6cf5d986",
+  "scores": {
+    "minimum": 23,
+    "weighted": 34.76,
+    "mean": 39.8
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "complex_natural_structures",
+      "prompt": "a dried lotus seed pod with a few seeds still in the holes",
+      "seed": 1701023551,
+      "grade": 50,
+      "evidence": "035 is weakest with inflated rounded flutes and a blunt molded stalk."
+    },
+    {
+      "position": 2,
+      "archetype": "subsurface_scattering",
+      "prompt": "a garlic clove",
+      "seed": 1134296857,
+      "grade": 50,
+      "evidence": "035 is weakest with an inflated tubular border around the root scar."
+    },
+    {
+      "position": 3,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A clear miniature perfume bottle, 52 mm tall, with a thick square base and a narrow open neck. A little amber perfume remains, just deep enough to cover the bottom.",
+      "seed": 696584339,
+      "grade": 23,
+      "evidence": "035 has perforated walls and no visible chart transmission through the chalky body."
+    },
+    {
+      "position": 4,
+      "archetype": "hard_surfaces",
+      "prompt": "a short piece of ribbed gray plastic conduit cut cleanly at both ends",
+      "seed": 1280453356,
+      "grade": 50,
+      "evidence": "055 is weakest with branching and abruptly ending ribs across the flank."
+    },
+    {
+      "position": 5,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a feather",
+      "seed": 491193983,
+      "grade": 35,
+      "evidence": "048 is weakest with an open double wall at the root and a quill projecting sharply out of plane."
+    },
+    {
+      "position": 6,
+      "archetype": "volumetric_media",
+      "prompt": "a block of aerogel",
+      "seed": 1942358230,
+      "grade": 43,
+      "evidence": "035 shows regularly scalloped bumps along the left edge."
+    },
+    {
+      "position": 7,
+      "archetype": "plants",
+      "prompt": "A 36 mm succulent rosette with overlapping blue-green leaves. The outer leaves have dry brown tips and a fingerprint has rubbed the powdery bloom off one leaf.",
+      "seed": 808839120,
+      "grade": 42,
+      "evidence": "021, 025 and 049 show mottling on multiple leaves with no distinct fingerprint clearing."
+    },
+    {
+      "position": 8,
+      "archetype": "fungi",
+      "prompt": "a turkey tail fungus with bands of brown and blue-gray",
+      "seed": 823547000,
+      "grade": 50,
+      "evidence": "035 is weakest with inflated rolled lips and rounded lumps at the attachment."
+    },
+    {
+      "position": 9,
+      "archetype": "insects",
+      "prompt": "A black ant carrying a torn piece of green leaf in its jaws.",
+      "seed": 1090635590,
+      "grade": 25,
+      "evidence": "055 is weakest. Five legs emerge beneath the thorax, leaving a middle leg missing."
+    },
+    {
+      "position": 10,
+      "archetype": "reflection_and_specular",
+      "prompt": "an open ball bearing with polished steel balls",
+      "seed": 1760028573,
+      "grade": 30,
+      "evidence": "057 is weakest. Continuous metal bridges both rings with no seam for relative rotation, also visible in D at 0°."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-01/draw.json",
+    "results": "artifacts/blender-generalization/batch-97ixl89g/results.json",
+    "log": "artifacts/blender-review-baseline.log"
+  }
+}
