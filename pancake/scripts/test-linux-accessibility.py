@@ -314,16 +314,23 @@ def verify_retouch_keyboard(desktop):
         raise RuntimeError("Retouch must accept focus")
     desktop.wait(lambda: desktop.focused("mode.retouch"), "focus on Retouch")
     desktop.key("Return")
-    source = desktop.entry("retouch.source.original.0", role.TOGGLE_BUTTON)
+    def pinned(filename):
+        caption = desktop.control("retouch.source-status")
+        return caption is not None and filename in (caption.get_name() or "")
+
+    desktop.wait(lambda: pinned("focus-far.png"), "automatically load the first repair source")
+    source = desktop.entry("retouch.source.original.1", role.TOGGLE_BUTTON, "focus-near.png")
     desktop.entry("retouch.save-now", role.PUSH_BUTTON, "Save project")
     desktop.entry("retouch.tool.brush", role.TOGGLE_BUTTON, "Stack brush")
     desktop.entry("retouch.reference", role.PANEL)
     desktop.entry("retouch.diameter", role.ENTRY, "Brush diameter in image pixels")
     if not source.grab_focus():
         raise RuntimeError("The original thumbnail must accept focus")
-    desktop.wait(lambda: desktop.focused("retouch.source.original.0"), "focus on repair source")
+    desktop.wait(lambda: desktop.focused("retouch.source.original.1"), "focus on repair source")
     desktop.key("Return")
-    desktop.wait(lambda: desktop.control("retouch.source-status"), "show the pinned source")
+    desktop.wait(lambda: pinned("focus-near.png"), "show the newly pinned source")
+    if not desktop.focused("retouch.source.original.1"):
+        raise RuntimeError("Updating the preview must keep focus on the chosen source")
     viewer = desktop.entry("viewer", role.PANEL)
     if not viewer.grab_focus():
         raise RuntimeError("The Retouch canvas must accept keyboard focus")
