@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 16,
+  "verdict": "regression",
+  "base_git_sha": "681cd230a0a2448dc8b194447ed8ee343d399174",
+  "generator_sha256": "a78f58a86e20e6d978456e6e76abb930bbe4e1e088faa031eeb7a229d2c3ff12",
+  "hypothesis": "Correct missing mechanical and anatomical interfaces with a whole-plan revision",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "0fb5da15400f276c3b016caca2379bca",
+  "scores": {
+    "minimum": 50,
+    "weighted": 57.35,
+    "mean": 60.5
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "volumetric_media",
+      "prompt": "A miniature plasma globe with branching violet filaments running from a central electrode to pink contact patches on the inside of the glass.",
+      "seed": 1226533999,
+      "grade": 50,
+      "evidence": "005 shows a miniature glass sphere with forked violet paths and pink endpoints on the inner wall. C at 0° shows heavy constant-width branches with abrupt bends and flat flanges at contact."
+    },
+    {
+      "position": 2,
+      "archetype": "complex_natural_structures",
+      "prompt": "a translucent comb jelly emitting blue light",
+      "seed": 304566259,
+      "grade": 59,
+      "evidence": "035 shows a transparent lobed jelly with blue luminous combs but very mechanical strip-like ribs. A and D at 0° repeat the same aligned broad white teeth and identical paired glowing dots down the combs."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "A miniature pulley 48 mm tall, with a grooved wheel between two red-painted steel side plates. A transverse axle passes through both plates, with chipped paint around the riveted ends.",
+      "seed": 841076193,
+      "grade": 67,
+      "evidence": "035 shows the 48 mm pulley with a centered groove, red plates and aligned axle ends. 032 resolves the slightly flattened end into a smooth rounded transition on both plates."
+    },
+    {
+      "position": 4,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A transparent acrylic light pipe bent through a right angle, fed by a blue LED at one end. Its other end is frosted and shines blue.",
+      "seed": 1081605277,
+      "grade": 53,
+      "evidence": "035 shows clear acrylic bending 90° with a blue LED in its collar. 050 and relit 035 show a gray-white frosted exit dominated by surface reflections, barely tinted despite intense blue in the bend."
+    },
+    {
+      "position": 5,
+      "archetype": "reflection_and_specular",
+      "prompt": "a ball of aluminum foil",
+      "seed": 2044993663,
+      "grade": 60,
+      "evidence": "035 shows the rounded crumpled aluminum form but the folds look like grooves in a solid mass with little overlapping sheet structure. C at 0° shows straight angular facets at the silhouette, while A has a sharp wedge ending abruptly in a smooth swelling."
+    },
+    {
+      "position": 6,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 55 mm length of three-strand hemp rope bent into a shallow arc. The left end is tightly bound with fine twine and the right end has unraveled into three frayed strands.",
+      "seed": 1479916710,
+      "grade": 61,
+      "evidence": "005 shows a shallow arc with three unraveling ends opposite a snug twine wrap. The loose fuzz extends past the core. 029 and B at +20° show a small gap under the twine beside bundles with faceted, solid end caps sprouting short spikes."
+    },
+    {
+      "position": 7,
+      "archetype": "fungi",
+      "prompt": "A bird's nest fungus about 17 mm wide. Its brown cup is fluted inside and shaggy outside, with four flattened gray egg-like bodies nestled at the bottom.",
+      "seed": 69752347,
+      "grade": 61,
+      "evidence": "005 shows four flattened gray bodies in a conspicuously even square, with slight gaps around the seats and a sharp scalloped band where all the flutes end. A at 0° resolves repeating groups of nearly tetrahedral white and tan chips on the matte gray bodies."
+    },
+    {
+      "position": 8,
+      "archetype": "subsurface_scattering",
+      "prompt": "A 32 mm ivory beeswax candle stub with a blackened wick bent to one side. The wax has melted into a deep hollow, leaving a thin translucent rim and a solid drip down the front.",
+      "seed": 1370801444,
+      "grade": 75,
+      "evidence": "019 shows a deep wax bowl and bent charred wick. The doubled front drip forms two unusually straight parallel rails ending in separate flares. D at 0° including raw shows angular flecks radiating in rows from the wick, whose fused fibers end in blunt furrows."
+    },
+    {
+      "position": 9,
+      "archetype": "plants",
+      "prompt": "a dried leaf with just the network of veins left",
+      "seed": 87572011,
+      "grade": 60,
+      "evidence": "005 shows a bare vein skeleton with conspicuously even, straight secondaries on either side of the midrib. B at 0° and raw show tubular branches butted into the midrib and cross-veins traversing entire cells without dividing the net beneath."
+    },
+    {
+      "position": 10,
+      "archetype": "insects",
+      "prompt": "a firefly with a glowing abdomen",
+      "seed": 888574287,
+      "grade": 59,
+      "evidence": "035 and 064 show a luminous yellow-green abdominal tip below two distinct dark wing covers, with six legs and paired antennae. 064 and 055 show a cylindrical thorax divided by straight cuts with no articulated underside plates around the legs. The mounts and knees are matching balls."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-16/draw.json",
+    "review": "artifacts/blender-generalization/batch-ufetr675/review.json",
+    "results": "artifacts/blender-generalization/batch-ufetr675/results.json",
+    "log": "artifacts/blender-v2-16.log"
+  }
+}
