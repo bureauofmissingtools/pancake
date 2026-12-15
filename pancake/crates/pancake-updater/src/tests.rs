@@ -168,3 +168,22 @@ fn cleanup_respects_pending_downloads() -> Result<()> {
     }
     Ok(())
 }
+
+/// Noninteractive `PackageKit` requests suppress the system authentication prompt.
+/// # Errors
+/// Returns an error if the command prevents authorization or changes the package path.
+#[test]
+fn packagekit_allows_system_authorization() -> Result<()> {
+    let package = Path::new("/home/a user/pancake_1.0.0_amd64.deb");
+    let command = packagekit(package);
+    if command.get_program() != "/usr/bin/pkcon"
+        || command.get_args().ne([
+            std::ffi::OsStr::new("--allow-untrusted"),
+            std::ffi::OsStr::new("install-local"),
+            package.as_os_str(),
+        ])
+    {
+        return Err("Expected an interactive request for the verified package".into());
+    }
+    Ok(())
+}

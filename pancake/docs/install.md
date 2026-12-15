@@ -59,4 +59,6 @@ Install a release with update support once, then open **Settings → Software up
 
 Choose **Restart and install** when stacking, exporting and batch work have finished. Close other Pancake windows and CLI jobs first. Declining an update leaves your installed version in place. If an update fails, check the free space on your system drive, reopen Settings and check again. You can always use the full installer on the releases page.
 
+On Ubuntu, PackageKit may ask for permission to install “untrusted software” because the app hands it a local file. Pancake verifies the release signature and the downloaded package before requesting installation. If you prefer, cancel that prompt and update through the signed APT archive instead.
+
 **Stable only** is the default. **Include previews** also offers release candidates. Returning to stable keeps the current version until a newer stable build is available.
