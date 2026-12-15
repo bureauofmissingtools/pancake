@@ -184,7 +184,7 @@
       "cfg(target_os=\"macos\")": 1,
       "cfg(target_os=\"windows\")": 1
     },
-    "crates/pancake-gui/src/tests.rs": {
+    "crates/pancake-gui/src/tests/filmstrip.rs": {
       "cfg!(target_os=\"macos\")": 1
     },
     "crates/pancake-gui/src/windows_resources.rs": {
