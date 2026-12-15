@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 14,
+  "verdict": "regression",
+  "base_git_sha": "778e617a80ee7808fc4dced4e417270431d3045e",
+  "generator_sha256": "729317b4aedeeed167da07d4af1e601cceaec4de36f5e544b5f80ec36982c060",
+  "hypothesis": "Use direct physical planning from the prompt and seed with Cycles inspection",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "2b9a63e69dfd83e938321ae1f2e9a2fc",
+  "scores": {
+    "minimum": 50,
+    "weighted": 62.39,
+    "mean": 67.7
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "volumetric_media",
+      "prompt": "a clear resin cube with a branching plume of blue ink inside",
+      "seed": 1070533110,
+      "grade": 69,
+      "evidence": "035 shows a dark gray branching plume without discernible blue even against white checks. 001 end-on, the enclosed lobes have a slightly regular radial spread."
+    },
+    {
+      "position": 2,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a sewing needle threaded with red cotton",
+      "seed": 1339078963,
+      "grade": 71,
+      "evidence": "001 and 064 show a pointed needle with an open eye, and B ±20° confirms red thread passing through it. 038 B at 0° shows conspicuously straight, pointed cut fibers and stiff isolated flyaways."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "a red C-clamp with its screw halfway in",
+      "seed": 1770078519,
+      "grade": 71,
+      "evidence": "035 shows a red C-frame with aligned pad halfway across the jaw gap. 049 C at 0° shows repeated divisions on the screw crests, also visible in raw and relit images."
+    },
+    {
+      "position": 4,
+      "archetype": "fungi",
+      "prompt": "an orange cup fungus with a split in the rim",
+      "seed": 279041722,
+      "grade": 70,
+      "evidence": "035 weakest. Split is through the orange cup but has an unusually pointed projecting lip. B and C 0° show flat cut faces with an abrupt, even color boundary around both torn and intact edges."
+    },
+    {
+      "position": 5,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A honey-colored amber cabochon, 20 mm long, flat underneath and polished to a high dome. A tiny fern fragment sits just below the surface with two air bubbles deeper inside.",
+      "seed": 185352582,
+      "grade": 85,
+      "evidence": "055 weakest. The fern leaflets form very regular pairs with repeated scallops. 005 and 035 show the requested dome, flat base and amber color at 20 mm."
+    },
+    {
+      "position": 6,
+      "archetype": "reflection_and_specular",
+      "prompt": "a polished chrome penlight switched on",
+      "seed": 251812034,
+      "grade": 79,
+      "evidence": "036 weakest. Warm emission is visible in a deep circular reflector. A 0° shows a bright square emitter still lit under relighting."
+    },
+    {
+      "position": 7,
+      "archetype": "complex_natural_structures",
+      "prompt": "A glowing ember of split charcoal with deep orange fissures under curling flakes of pale gray ash.",
+      "seed": 1474014156,
+      "grade": 50,
+      "evidence": "029 weakest. Cracks repeat like spokes at the end. A 0° raw shows smooth paper-like ash with angular clipped edges and little grain."
+    },
+    {
+      "position": 8,
+      "archetype": "insects",
+      "prompt": "a paper wasp in flight, legs dangling",
+      "seed": 1766398446,
+      "grade": 50,
+      "evidence": "001 weakest. The wings each taper to sharp points. A 0° shows regular painted geometric shapes on a drum-like thorax and distinct isolated bristles."
+    },
+    {
+      "position": 9,
+      "archetype": "plants",
+      "prompt": "a pine cone",
+      "seed": 1222183300,
+      "grade": 61,
+      "evidence": "064 weakest. The cut stem ends in a sharply pinched star. A 0° shows repeating trumpet-shaped scales with sharply delineated color bands."
+    },
+    {
+      "position": 10,
+      "archetype": "subsurface_scattering",
+      "prompt": "a glowing ivory wax tealight with an LED inside",
+      "seed": 2118147618,
+      "grade": 71,
+      "evidence": "035 weakest. The raised wax trail pinches into a sharp horizontal lip. A 0° shows a smooth coin slot with a slight ripple above it under relighting."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-14/draw.json",
+    "review": "artifacts/blender-generalization/batch-_qohripk/review.json",
+    "results": "artifacts/blender-generalization/batch-_qohripk/results.json",
+    "log": "artifacts/blender-v2-14.log"
+  }
+}
