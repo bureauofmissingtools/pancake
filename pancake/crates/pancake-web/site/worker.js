@@ -825,7 +825,7 @@ async function edit(command) {
             sendRaster({ type: "retouch-comparison", document, detailed: event.detailed, original: true },
                 editor.preview(...size, detail, "before"));
         }
-        const sourceVisible = Boolean(event.state.pinned_donor) || previousComparison !== editor.comparison_state();
+        const sourceVisible = Boolean(event.state.pinned_donor || event.state.suggested_donor) || previousComparison !== editor.comparison_state();
         if (event.detailed && sourceChanged && sourceVisible) {
             sendRaster({ type: "retouch-comparison", document, detailed: false,
                 label: event.state.comparison_label },

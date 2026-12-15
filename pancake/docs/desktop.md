@@ -273,37 +273,59 @@ brackets can have intentional differences in brightness.
 
 ## Retouch a finished stack
 
-Select a result and click **Retouch**. **After** shows the current edit, **Before**
-shows the automatic stack, and **Source** shows the thumbnail you pinned. All
-three keep the same zoom and pan. Hold the backslash key while the canvas has
-focus to peek at Before. Use **Back to Stack** to return to stacking.
+1. Select a finished result and open **Retouch**. On a wide screen the source
+   is on the left and the result is on the right. The first original loads
+   automatically on a fresh stack.
+2. Put the pointer over a defect in the result. Hold **Shift** and scroll
+   through the original frames until the left side shows clean detail.
+   You can also click a numbered frame below the photos.
+3. Scroll to size the brush. Paint **on the result** to copy those pixels.
+   Hold **S** to check the source in place or hold **backslash** to check
+   the automatic stack. Undo with Ctrl+Z or Cmd+Z.
+4. **Save** keeps the editable project. **Export edited photo** creates the
+   finished image.
 
-The filmstrip has separate **Originals** and **Stack results** rails. Click a
-thumbnail to pin it for repairs. **Suggest source** uses the cursor position
-to recommend an original. **Use suggested source** pins that photo. You can
-also [stack a selection](#browse-sources-and-adjust-the-workspace) and pin
-the resulting image in Retouch as a donor.
+The two views share zoom and position. Hold Space and drag to pan, or hold
+Space and scroll to zoom at the pointer. **Split** toggles the second view.
+**After** returns to the editable result from **Before** or **Source**.
+On the filmstrip, **Before** is the unedited result. You can copy from that
+image or another result, including a [stack of selected frames](#browse-sources-and-adjust-the-workspace).
 
-Paint with a mouse, finger, pen, or keyboard. Hold Space and drag, switch to
-**Hand**, or use two fingers to pan and pinch. To paint or draw with the
-keyboard, focus the canvas, move the cursor with the arrow keys, press Enter
-to start, and press Enter again to finish. Escape cancels the current gesture.
-The brush size is in image pixels. Use the size slider or press `[` and `]`
-with the canvas focused. The outline grows on screen as you zoom in.
+**Find a better source.** Point at a defect and press G, or move from the
+defect to **Suggest source**. A square marks the area used for comparison.
+**Next** cycles through other covering candidates when available. **Use
+source** selects the previewed frame. Cancel or Escape keeps the previous
+frame. Press I to identify the last repair at the cursor, or R to reuse its
+donor. **Align** overlays the source on the result. Drag or nudge with the
+arrow keys, then press Enter to apply or Escape to revert.
 
-**Clone** and **Heal** sample the edited image. Use **Set sample point** or
-Alt/Option-click on the clean area, then paint. The source stays aligned across
-strokes until you resample. **Restore original** paints back the automatic
-stack. To adjust a pinned source, click **Align source** and drag its overlay,
-or use the arrow keys. Click **Apply alignment** or press Enter to commit it.
+**Control the brush.** Enter a diameter in image pixels and press Enter.
+Use the slider or the bracket keys for adjustments. **Options** changes
+hardness, flow, opacity and spacing. Enable **Pressure controls size** for
+devices and drivers that report pressure. **Clone** and **Heal** take their
+sample from the edited image. Click a clean point on the result, then paint
+over the defect. The crosshair follows the sampled location across strokes.
+Use **Resample** or Alt/Option-click for a new sample. **Restore** paints
+back the automatic stack.
 
-Use **Rectangle** or **Lasso** to limit repairs to an area. Drag a rectangle
-corner to resize it. **Select all**, **Clear**, and **Overlay** are available
-above the canvas. **Refine** previews feathering before you apply it. Tone
-controls preview over the selection or the whole image until you apply them.
-Undo and redo cover repairs, selection changes, alignment, and applied tone.
-Use Ctrl+Z and Ctrl+Shift+Z (Cmd+Z and Cmd+Shift+Z on macOS), or the labeled
-toolbar buttons. **Versions** lets you name a revision and reopen it later.
+**Limit a repair.** Draw with **Box** or **Lasso**. Replace, add to or
+subtract from the selection. In Replace mode, drag the corner of a solid
+rectangle to resize it. **Overlay** switches between tint and outline.
+**Refine** previews feathering at the displayed radius. Apply the feather,
+grow or shrink the area, or cancel. **Export mask…** uses the committed
+selection. **Clear** removes the selection.
+
+**Adjust tone.** Choose the whole image, the current selection, or **Brush**.
+For the image or selection, adjust the sliders and apply or cancel the
+preview before saving, naming a version or leaving. Brush applies the
+adjustment only where you paint.
+
+**Work from the keyboard.** Focus the result, move the cursor with the
+arrow keys and press Enter to start and finish a stroke. Escape cancels it.
+Shift+Up and Shift+Down browse frames. Alt/Option+Enter resamples Clone or
+Heal. Press **?** for the shortcuts. Undo and redo include selection changes,
+alignment, applied tone and strokes. **Versions** lists the revision history
+and lets you name and revisit revisions.
 
 **Save** or Ctrl+S (Cmd+S on macOS) keeps the complete edit history and named
 versions. Choose a destination on the first save. Later saves reuse that
@@ -316,7 +338,9 @@ Use **Relink originals…** if a project cannot open because its photos moved.
 While editing, **File → Relink multiple originals…** verifies the contents of
 a group of files. **File → Relink original** matches one capture by content.
 
-**Export edited photo** uses the edited revision after you return to Stack.
+**Back to Stack** shows the automatic stack and identifies the available
+edit. **Export edited photo** and the export button on the selected result
+use the edited revision.
 The export sheet identifies the revision and previews the flattened image or
 the current **Selection mask**. Use **File → Export original stack…** for an
 explicit unedited copy. The unsaved badge stays visible until you save the

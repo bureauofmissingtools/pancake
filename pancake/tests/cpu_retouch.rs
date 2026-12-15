@@ -1157,3 +1157,202 @@ fn partial_stack_retains_reference_canvas_and_becomes_a_donor()
     }
     Ok(())
 }
+
+/// Decode the same command response used by both hosts.
+/// # Errors
+/// Returns malformed editor state.
+fn repair_state(editor: &pancake::retouch::Editor) -> Result<serde_json::Value, String> {
+    serde_json::from_str(&editor.state()).map_err(|error| error.to_string())
+}
+
+/// Resizing must preserve the fixed corner, even within a sparse tile.
+/// # Errors
+/// Returns incorrect handles, coverage or selection history.
+#[test]
+fn precise_retouch_selection() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    editor.select_rectangle(Bounds::new(3, 4, 7, 6)?)?;
+    if repair_state(&editor)?.get("selection_bounds")
+        != Some(&serde_json::json!([3_i32, 4_i32, 7_i32, 6_i32]))
+    {
+        return Err("Box handles must match the pixels".into());
+    }
+    edit_command(&mut editor, "workspace-tool", "rectangle", [0.0; 3])?;
+    edit_command(&mut editor, "selection-mode", "subtract", [0.0; 3])?;
+    editor.replay_gesture(&[[5.0, 5.0], [7.0, 7.0]])?;
+    let area = editor
+        .document()
+        .selection()
+        .ok_or("Missing subtracted selection")?;
+    if area.at(6, 6) != 0
+        || area.at(4, 5) == 0
+        || repair_state(&editor)?.get("rectangular") != Some(&false.into())
+    {
+        return Err("Subtract must leave a hole without rectangle handles".into());
+    }
+    edit_command(&mut editor, "selection-mode", "add", [0.0; 3])?;
+    editor.replay_gesture(&[[5.0, 5.0], [7.0, 7.0]])?;
+    if editor
+        .document()
+        .selection()
+        .is_none_or(|mask| mask.at(6, 6) == 0)
+    {
+        return Err("Add did not restore coverage".into());
+    }
+    Ok(())
+}
+
+/// Size increments must make progress at the minimum and stop at the cap.
+/// # Errors
+/// Returns an unresponsive brush size.
+#[test]
+fn small_retouch_steps() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    edit_command(&mut editor, "brush", "size", [1.0, 0.0, 0.0])?;
+    for (step, expected) in [(1.0, 2_u16), (1.0, 3), (-1.0, 2), (-1.0, 1), (-1.0, 1)] {
+        edit_command(&mut editor, "brush", "size-step", [step, 0.0, 0.0])?;
+        if repair_state(&editor)?.pointer("/brush/diameter") != Some(&expected.into()) {
+            return Err("Brush stuck".into());
+        }
+    }
+    Ok(())
+}
+
+/// Escape leaves the area intact, and a new spatial tool needs its own sample.
+/// # Errors
+/// Returns an invalid gesture or leaked mode.
+#[test]
+fn exclusive_retouch_gestures() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    editor.pin(1)?;
+    editor.select_rectangle(Bounds::new(2, 2, 6, 6)?)?;
+    edit_command(&mut editor, "align-drag", "start-preview", [0.0; 3])?;
+    edit_command(&mut editor, "workspace-tool", "clone", [0.0; 3])?;
+    if repair_state(&editor)?.get("aligning") != Some(&false.into()) {
+        return Err("Alignment survived a tool change".into());
+    }
+    edit_command(&mut editor, "sample", "", [2.0, 3.0, 1.0])?;
+    editor.replay_gesture(&[[5.0, 5.0]])?;
+    if repair_state(&editor)?.get("clone_offset") != Some(&serde_json::json!([-3.0_f32, -2.0_f32]))
+    {
+        return Err("Missing moving clone origin".into());
+    }
+    edit_command(&mut editor, "tool", "anchor", [0.0; 3])?;
+    edit_command(&mut editor, "dismiss", "", [0.0; 3])?;
+    if editor.document().selection().is_none()
+        || repair_state(&editor)?.get("sampling") != Some(&false.into())
+    {
+        return Err("Escape must stop sampling before clearing the selection".into());
+    }
+    edit_command(&mut editor, "workspace-tool", "heal", [0.0; 3])?;
+    if repair_state(&editor)?.get("sampling") != Some(&true.into()) {
+        return Err("Heal reused a stale sample".into());
+    }
+    Ok(())
+}
+
+/// A named version cannot silently discard the visible adjustment.
+/// # Errors
+/// Returns a lost preview or an incorrect revision.
+#[test]
+fn pending_retouch_decision() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
+    edit_command(&mut editor, "tone", "exposure", [120.0, 0.0, 0.0])?;
+    for (action, name) in [
+        ("history", "keep:bright"),
+        ("workspace-tool", "hand"),
+        ("down", ""),
+    ] {
+        if edit_command(&mut editor, action, name, [2.0, 2.0, 1.0]).is_ok()
+            || repair_state(&editor)?.get("tone_preview") != Some(&true.into())
+        {
+            return Err("A pending preview requires an explicit decision".into());
+        }
+    }
+    edit_command(&mut editor, "mask", "tone", [0.0; 3])?;
+    edit_command(&mut editor, "history", "keep:bright", [0.0; 3])?;
+    if editor.document().versions().get("bright") != Some(&1) {
+        return Err("Incorrect named revision".into());
+    }
+    Ok(())
+}
+
+/// Recommendations preview the candidate without changing the active brush source.
+/// # Errors
+/// Returns stale comparison pixels or an unexpected pin.
+#[test]
+fn preview_retouch_candidate() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    editor.pin(0)?;
+    let base = editor.comparison_preview([24, 16], None)?.1.pixels;
+    editor.prepare_stack_brush([8.0, 8.0], &[1], false)?;
+    edit_command(&mut editor, "suggest-source", "", [8.0, 8.0, 0.0])?;
+    if editor.pinned_source() != Some(0)
+        || editor.comparison_preview([24, 16], None)?.1.pixels == base
+    {
+        return Err("Suggestion must preview without pinning".into());
+    }
+    edit_command(&mut editor, "dismiss", "", [0.0; 3])?;
+    if editor.comparison_preview([24, 16], None)?.1.pixels != base {
+        return Err("Dismiss did not restore comparison".into());
+    }
+    Ok(())
+}
+
+/// Tone painting has a dedicated mode and a single undoable operation.
+/// # Errors
+/// Returns unexpected whole-image coverage or preview state.
+#[test]
+fn paint_retouch_tone() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
+    edit_command(&mut editor, "tone", "exposure", [80.0, 0.0, 0.0])?;
+    edit_command(&mut editor, "tone-target", "paint", [0.0; 3])?;
+    edit_command(&mut editor, "brush", "size", [3.0, 0.0, 0.0])?;
+    editor.replay_gesture(&[[5.0, 5.0]])?;
+    edit_command(&mut editor, "inspect-repair", "", [5.0, 5.0, 0.0])?;
+    let state = repair_state(&editor)?;
+    if state.pointer("/evidence/repair") != Some(&"Tone stroke".into())
+        || state.pointer("/history/1") != Some(&"Tone stroke".into())
+        || editor.document().repair_at(0, 0).is_some()
+    {
+        return Err("Tone gesture or history mismatch".into());
+    }
+    Ok(())
+}
+
+/// Candidate browsing must be reversible and inspection must identify real pixels.
+/// # Errors
+/// Returns an incorrect source, revision or cursor location.
+#[test]
+fn browse_retouch_candidates() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    editor.pin(1)?;
+    editor.replay_gesture(&[[4.0, 7.0]])?;
+    editor.pin(0)?;
+    edit_command(&mut editor, "inspect-repair", "", [4.0, 7.0, 0.0])?;
+    let state = repair_state(&editor)?;
+    if state.pointer("/evidence/source") != Some(&"Far capture".into()) {
+        return Err("Inspection omitted the actual contributing source".into());
+    }
+    edit_command(&mut editor, "reuse-source", "", [4.0, 7.0, 0.0])?;
+    if editor.pinned_source() != Some(1) {
+        return Err("Expected the contributing source".into());
+    }
+    editor.prepare_stack_brush([4.0, 7.0], &[0, 1], false)?;
+    edit_command(&mut editor, "suggest-source", "", [4.0, 7.0, 0.0])?;
+    let first = editor.comparison_state().0;
+    edit_command(&mut editor, "next-suggestion", "", [0.0; 3])?;
+    if editor.comparison_state().0 == first
+        || editor.pinned_source() != Some(1)
+        || editor.document().revision() != 1
+    {
+        return Err("Browsing changed the brush or failed to change the preview".into());
+    }
+    edit_command(&mut editor, "dismiss", "", [0.0; 3])?;
+    if editor.comparison_state().0 != Some(1) {
+        return Err("Original pin was lost".into());
+    }
+    Ok(())
+}

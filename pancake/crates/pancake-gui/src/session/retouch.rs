@@ -1521,6 +1521,15 @@ pub(super) fn target(session: &Session) -> Option<usize> {
 /// Returns an unavailable window property.
 pub(super) fn present_target(session: &Session, window: &ComponentInstance) -> UiResult {
     let document = target(session);
+    window.set_property(
+        "retouch-target-revision",
+        i32::try_from(
+            document
+                .and_then(|id| session.retouch.revision(id))
+                .map_or(0, |revision| revision.index),
+        )?
+        .into(),
+    )?;
     window.set_property("retouch-target", document.is_some().into())?;
     window.set_property(
         "retouch-dirty",

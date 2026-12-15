@@ -316,6 +316,9 @@ def verify_retouch_keyboard(desktop):
     desktop.key("Return")
     source = desktop.entry("retouch.source.original.0", role.TOGGLE_BUTTON)
     desktop.entry("retouch.save-now", role.PUSH_BUTTON, "Save project")
+    desktop.entry("retouch.tool.brush", role.TOGGLE_BUTTON, "Stack brush")
+    desktop.entry("retouch.reference", role.PANEL)
+    desktop.entry("retouch.diameter", role.ENTRY, "Brush diameter in image pixels")
     if not source.grab_focus():
         raise RuntimeError("The original thumbnail must accept focus")
     desktop.wait(lambda: desktop.focused("retouch.source.original.0"), "focus on repair source")

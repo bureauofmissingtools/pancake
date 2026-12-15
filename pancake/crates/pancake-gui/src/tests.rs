@@ -1411,6 +1411,10 @@ fn observe_retouch_stroke(
     workspace.set_property("retouch-active", true.into())?;
     workspace.set_property("retouch-ready", true.into())?;
     workspace.set_property("retouch-picture", workspace.get_property("preview")?)?;
+    workspace.set_property(
+        "retouch-pinned-donor",
+        Value::from(slint::SharedString::from("Test frame")),
+    )?;
     workspace.set_property("retouch-width", 40_i32.into())?;
     workspace.set_property("retouch-height", 640_i32.into())?;
     let painted = render(adapter)?;
