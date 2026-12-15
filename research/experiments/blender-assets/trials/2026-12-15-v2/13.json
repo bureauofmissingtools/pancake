@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 13,
+  "verdict": "incomplete",
+  "base_git_sha": "56a2a6a9de19927dec22c431ee9e7e4d42fa280c",
+  "generator_sha256": "189f4f5b39d2a295d75cd29a61d79608f198c9d1a72c0e17e33dbe00883d7ea8",
+  "hypothesis": "Increase construction reasoning and sample broad faces without polar pinching",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "a729e37e4d6e47e7d1fb0afef64da570",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a lit red LED in a clear dome",
+      "seed": 1389116577,
+      "grade": 71,
+      "evidence": "035 shows a luminous red die, curved bond wire and two separate terminals through clear resin. C 0° has very evenly rolled edges and similar brass cut faces on both pins."
+    },
+    {
+      "position": 2,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 4 cm wedge of pomegranate with a curved strip of dark red peel, a layer of spongy white pith and tight clusters of translucent ruby arils. A few arils along the cut face are split.",
+      "seed": 1350164685,
+      "grade": 58,
+      "evidence": "035 shows split arils on a roughly 38 mm wedge with a pale red rind. 048 is weakest. Almost spherical arils stack in regular rows, with several red tips piercing the cut pith at B."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "a stag beetle",
+      "seed": 1268530238,
+      "grade": 61,
+      "evidence": "005 shows toothed mandibles, comb antennae and paired elytra. 055 is weakest. Six knob-like leg roots intersect smooth belly plates without clear sockets, confirmed in B 0°."
+    },
+    {
+      "position": 4,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a blue shoelace tied in a loose knot",
+      "seed": 570739225,
+      "grade": 61,
+      "evidence": "005 and 055 show a blue two-loop bow with two capped ends and space inside the knot at B. 035 is weakest. C 0° confirms a wide rounded braid meeting a narrow cylindrical sleeve with almost no gathered folds."
+    },
+    {
+      "position": 5,
+      "archetype": "volumetric_media",
+      "prompt": "A 16 mm neon indicator lamp with a clear glass envelope, a pinched glass foot and two straight leads. A thin orange discharge surrounds just one of the two parallel electrodes, leaving the space between them mostly dark.",
+      "seed": 1617281230,
+      "grade": 60,
+      "evidence": "035 shows a clear envelope, a pinch, two straight leads and a dark gap to the second electrode. 035 is weakest. D ±20° shows the orange discharge on one rod as a sharply bounded sleeve with almost no falloff."
+    },
+    {
+      "position": 6,
+      "archetype": "subsurface_scattering",
+      "prompt": "a pink rose carved out of translucent soap",
+      "seed": 826548711,
+      "grade": 64,
+      "evidence": "005 shows pink spiral petals. The round pad at 055 looks molded. 055 is weakest. The rear petals meet a thin plate in sharp crossing seams."
+    },
+    {
+      "position": 7,
+      "archetype": "fungi",
+      "prompt": "morel",
+      "seed": 1447997853,
+      "grade": 60,
+      "evidence": "035 has a tapered honeycomb cap attached to a broad pale stem. 055 is weakest. The stem has a flat circular soil cap, and several ridges radiate in straight pleats."
+    },
+    {
+      "position": 8,
+      "archetype": "plants",
+      "prompt": "A single ripe ear of wheat, 7 cm long without the stalk, bending slightly under its own weight. Staggered golden kernels, papery husks and long fine awns.",
+      "seed": 1915948741,
+      "grade": 65,
+      "evidence": "005 shows one bowed ear, long fine awns and staggered pale golden spikelets with very little kernel showing. 055 is weakest. Identical pointed units sit at regular gaps on collar-like nodes with abrupt joins in D 0°."
+    },
+    {
+      "position": 9,
+      "archetype": "hard_surfaces",
+      "prompt": "A miniature pulley 48 mm tall, with a grooved wheel between two red-painted steel side plates. A transverse axle passes through both plates, with chipped paint around the riveted ends.",
+      "seed": 603738468,
+      "grade": 67,
+      "evidence": "035 shows the grooved wheel between bent red cheeks at 48 mm and A/D show both chipped rivet seats. 055 is weakest. The wheel has a tight but persistent gap to the red plate in C 43–48."
+    },
+    {
+      "position": 10,
+      "archetype": "reflection_and_specular",
+      "prompt": "a brass trumpet mouthpiece",
+      "seed": 177727267,
+      "grade": -1,
+      "failure": "Expected exactly ten ranked pairs. The isolated selector returned an empty array."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-13/draw.json",
+    "review": "artifacts/blender-generalization/batch-ehs6b68o/review.json",
+    "results": "artifacts/blender-generalization/batch-ehs6b68o/results.json",
+    "log": "artifacts/blender-v2-13.log"
+  }
+}
