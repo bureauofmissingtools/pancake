@@ -345,6 +345,16 @@ enum Reply {
         /// Presented raster height.
         preview_height: u32,
     },
+    /// The worker finished uploading the source, or reported why it failed.
+    #[serde(rename = "retouch-capture-finished")]
+    CaptureFinished {
+        /// Retouch document that requested the frame.
+        document: u32,
+        /// Zero-based original index.
+        index: i32,
+        /// Whether the preview can be used for painting.
+        success: bool,
+    },
     /// Invalid asset, edit, or platform file error.
     #[serde(rename = "retouch-error")]
     Error {
@@ -455,16 +465,16 @@ pub(super) fn receive(
         } => {
             if session.retouch.active == Some(document) {
                 let raster = rgba(pixels, preview_width, preview_height)?;
-                if original {
-                    view::original(window, raster, detailed)?;
-                } else {
-                    view::comparison(
-                        window,
-                        raster,
-                        detailed,
-                        label.as_deref().unwrap_or("Original stack"),
-                    )?;
-                }
+                present_comparison(window, raster, detailed, original, label.as_deref())?;
+            }
+        }
+        Reply::CaptureFinished {
+            document,
+            index,
+            success,
+        } => {
+            if session.retouch.active == Some(document) {
+                view::capture_finished(window, index, success)?;
             }
         }
         Reply::NeedsOriginals { document, message } => {
@@ -479,6 +489,23 @@ pub(super) fn receive(
         }
     }
     Ok(true)
+}
+
+/// Route the immutable original and the selected source to separate views.
+/// # Errors
+/// Returns a missing comparison image or label binding.
+fn present_comparison(
+    window: &ComponentInstance,
+    raster: slint::Image,
+    detailed: bool,
+    original: bool,
+    label: Option<&str>,
+) -> UiResult {
+    if original {
+        view::original(window, raster, detailed)
+    } else {
+        view::comparison(window, raster, detailed, label.unwrap_or("Original stack"))
+    }
 }
 
 /// Update the visible open or edit without routing another tab's diagnostic into it.

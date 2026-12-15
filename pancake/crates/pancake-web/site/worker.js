@@ -174,7 +174,17 @@ self.addEventListener("message", ({ data }) => {
         case "retouch-export":
         case "retouch-saved":
         case "retouch-alternate":
-            retouchTail = retouchTail.then(() => edit(data)).catch(error => {
+            retouchTail = retouchTail.then(async () => {
+                if (data.input?.action !== "capture" || data.input.text === "initial") return edit(data);
+                let success = false;
+                try {
+                    await edit(data);
+                    success = true;
+                } finally {
+                    postMessage({ type: "retouch-capture-finished", document: data.document,
+                        index: data.input.numbers[0], success });
+                }
+            }).catch(error => {
                 if (data.type === "retouch-export") {
                     postMessage({ type: "operation-error", id: data.id, message: diagnostic(error) });
                 } else if (data.type === "retouch-export-preview") {
@@ -818,8 +828,10 @@ async function edit(command) {
     const event = retouchState(editor, command);
     if (image) {
         const detail = Uint32Array.from(command.detail || []);
-        sendRaster(event, editor.preview(...size, detail, "after"));
-        const sourceChanged = event.opening || type === "retouch-start" ||
+        const selecting = command.input?.action === "capture";
+        if (selecting) postMessage(event);
+        else sendRaster(event, editor.preview(...size, detail, "after"));
+        const sourceChanged = selecting || event.opening || type === "retouch-start" ||
             previousComparison !== editor.comparison_state();
         if (event.opening || type === "retouch-start" || type === "retouch-view") {
             sendRaster({ type: "retouch-comparison", document, detailed: event.detailed, original: true },

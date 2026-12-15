@@ -5089,8 +5089,13 @@ async function checkRetouchWorker(t, scenario, colors = ["#000000", "#ffffff"]) 
 test("Retouch publishes a new comparison when a source is pinned or reset without zooming", { timeout: 40_000 }, async (t) => {
     assert.deepEqual(await checkRetouchWorker(t, `
         const pin = events.length;
-        await edit("capture", "", [1, 0, 0]);
+        const selected = await edit("capture", "", [1, 0, 0]);
+        if (selected.bytes) throw new Error("Source selection rebuilt the unchanged result");
         const pinned = await wait(pin, "retouch-comparison");
+        const finished = await wait(pin, "retouch-capture-finished");
+        if (!finished.success || finished.index !== 1 || events.indexOf(finished) < events.indexOf(pinned)) {
+            throw new Error("Premature or mismatched frame selection");
+        }
         const reset = events.length;
         await edit("unpin-donor", "");
         const restored = await wait(reset, "retouch-comparison");
@@ -5646,12 +5651,72 @@ test("Retouch chooses a frame with a single pointer click and browses by keyboar
     }
     await evaluate('until(() => requests.some(r => r.input?.action === "capture" && r.input.numbers[0] === 1))');
     await evaluate('reply({...frameTest, state:{...frameTest.state, active_capture:1, pinned_donor:"focus-near.png"}})');
-    await evaluate('until(() => control("retouch.source-status"))');
+    await evaluate('reply({type:"retouch-capture-finished", document:frameTest.document, index:1, success:true})');
+    await evaluate('until(() => control("retouch.source-status")?.textContent.includes("focus-near.png"))');
     await evaluate('control("viewer").click(); id("canvas").focus()');
     await page("Input.dispatchKeyEvent", {type:"keyDown", code:"ShiftLeft", key:"Shift", modifiers:8, windowsVirtualKeyCode:16});
     await pressKey(page, "ArrowUp", "ArrowUp", 38, 8);
     await page("Input.dispatchKeyEvent", {type:"keyUp", code:"ShiftLeft", key:"Shift", windowsVirtualKeyCode:16});
     await evaluate('until(() => last("retouch-input")?.input.numbers[0] === 0)');
     assert.equal(await evaluate('last("retouch-input").input.action'), "capture");
+    assert.deepEqual(failures, []);
+});
+
+test("Retouch keeps 200 originals reachable while the selected JPEG is decoding", { timeout: 40000 }, async t => {
+    const {page, evaluate, failures} = await openFixture(t);
+    await evaluate(`(async () => {
+        await loadFixtureFrames();
+        const id = await stack();
+        await complete(id);
+        await activate("mode.retouch");
+        window.largeStack = await retouchState(id, 0, [0,1], false);
+        Object.assign(largeStack.state, { captures: Array.from({length:200}, (_, i) => "photo-" + (i+1) + ".jpg"),
+            active_capture:0, pinned_donor:"photo-1.jpg" });
+        reply(largeStack);
+        await until(() => control("retouch.source.original.2"));
+    })()`);
+    const click = async id => {
+        const {x,y,width,height} = await evaluate(`control("${id}").getBoundingClientRect().toJSON()`);
+        const point = {x: Math.round(x + width/2), y: Math.round(y + height/2)};
+        await page("Input.dispatchMouseEvent", {type:"mouseMoved", ...point});
+        for (const type of ["mousePressed","mouseReleased"]) {
+            await page("Input.dispatchMouseEvent", {type, button:"left", clickCount:1, ...point});
+        }
+    };
+    await click("retouch.compare.source");
+    await evaluate('until(() => control("retouch.compare.source").getAttribute("aria-pressed") === "true")');
+    assert.ok(await evaluate('Boolean(control("retouch.edit-result"))'));
+    await click("retouch.source.original.2");
+    await evaluate('until(() => last("retouch-input")?.input?.action === "capture")');
+    await evaluate('until(() => control("retouch.source.original.2").getAttribute("aria-pressed") === "true")');
+    assert.match(await evaluate('control("retouch.source-status").textContent'), /Loading.*3 \/ 200/);
+    await click("retouch.source.original.4");
+    await click("retouch.source.original.6");
+    await evaluate('until(() => control("retouch.source.original.6").getAttribute("aria-pressed") === "true")');
+    const captures = () => evaluate('requests.filter(r => r.input?.action === "capture").map(r => r.input.numbers[0])');
+    assert.deepEqual(await captures(), [2]);
+    const finish = async index => evaluate(`(() => {
+        reply({...largeStack, state:{...largeStack.state,active_capture:${index}, pinned_donor:largeStack.state.captures[${index}]}});
+        reply({type:"retouch-capture-finished", document:largeStack.document, index:${index}, success:true});
+    })()`);
+    await finish(2);
+    await evaluate('until(() => last("retouch-input").input.numbers[0] === 6)');
+    assert.deepEqual(await captures(), [2,6]);
+    await finish(6);
+    await evaluate('until(() => control("retouch.source-status").textContent.includes("7 / 200") && !control("retouch.edit-result"))');
+    await click("retouch.source.original.3");
+    await evaluate('until(() => last("retouch-input").input.numbers[0] === 3)');
+    await evaluate('reply({type:"retouch-capture-finished",document:largeStack.document,index:3,success:false})');
+    await evaluate('until(() => control("retouch.source.original.6").getAttribute("aria-pressed") === "true")');
+    await evaluate('reply({...largeStack, state:{...largeStack.state,active_capture:199,pinned_donor:"photo-200.jpg"}})');
+    await evaluate('until(() => control("retouch.source.original.199")?.getBoundingClientRect().right <= control("retouch.source.result.0").getBoundingClientRect().left)');
+    const position = () => evaluate('control("retouch.source.original.194").getBoundingClientRect().left');
+    const left = await position();
+    assert.ok(left >= 0);
+    await click("retouch.source.original.194");
+    await evaluate('until(() => last("retouch-input").input.numbers[0] === 194)');
+    await finish(194);
+    await evaluate('until(() => control("retouch.source-status").textContent.includes("photo-195.jpg"))');
+    assert.equal(await position(), left, "a visible frame must not jump away from the pointer");
     assert.deepEqual(failures, []);
 });

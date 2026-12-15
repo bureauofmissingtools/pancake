@@ -1356,3 +1356,81 @@ fn browse_retouch_candidates() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Count storage reads for a downscaled registration of a large original.
+#[derive(Debug)]
+struct CountedOriginal(Arc<std::sync::atomic::AtomicUsize>);
+
+impl pancake::retouch::RasterBacking for CountedOriginal {
+    fn read(&self, _: usize, pixels: &mut [[f32; 3]]) -> Result<(), String> {
+        let _before = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        pixels.fill([0.75; 3]);
+        Ok(())
+    }
+}
+
+/// Each row of the cubic filter must stay resident for the adjacent preview pixel.
+/// # Errors
+/// Returns a sampling failure or excessive page traffic.
+#[test]
+fn retouch_large_original_reuses_filter_rows() -> Result<(), String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let base = Arc::new(RgbImage::new(64, 2, vec![0.0; 384])?);
+    let mut document = Document::with_encoding(base, Bounds::new(0, 0, 64, 2)?, Encoding::Linear)?;
+    let transform = Affine::from_matrix([[1.02, 0.0, 10.5], [0.0, 1.02, 15.5]])?;
+    let donor = document.add_backed(
+        "Large original",
+        (Transform::from(transform), Resampling::Cubic),
+        Encoding::Linear,
+        [8192, 4096],
+        None,
+        Box::new(CountedOriginal(Arc::clone(&reads))),
+    )?;
+    let mut editor = pancake::retouch::Editor::new(document);
+    editor.pin_original(donor, 199)?;
+    let (_, raster) = editor.comparison_preview([64, 2], None)?;
+    let count = reads.load(Ordering::Relaxed);
+    if count > 12
+        || raster.pixels.len() != 128
+        || raster.pixels.iter().any(|p| *p != [191, 191, 191, 255])
+    {
+        return Err(format!(
+            "Two preview rows read {count} donor pages or lost pixels"
+        ));
+    }
+    Ok(())
+}
+
+/// A tool click only changes controls unless it removes a visible preview.
+/// # Errors
+/// Returns unexpected raster work or a stale source.
+#[test]
+fn retouch_large_original_switches_tools_without_rendering() -> Result<(), String> {
+    use pancake::retouch::{Input, Update};
+    let mut editor = workspace_edit()?;
+    for tool in ["hand", "lasso", "clone"] {
+        if editor.input(&Input {
+            action: "workspace-tool".into(),
+            text: tool.into(),
+            numbers: [0.0; 3],
+            zoom: None,
+        })? != Update::State
+        {
+            return Err(format!("Selecting {tool} needlessly rerendered the result"));
+        }
+    }
+    editor.pin_original(1, 199)?;
+    if repair_state(&editor)?.get("workspace_tool") != Some(&"brush".into()) {
+        return Err("Selecting an original did not arm the stack brush.".into());
+    }
+    editor.replay_gesture(&[[4.0, 7.0]])?;
+    if editor
+        .document()
+        .repair_at(4, 7)
+        .is_none_or(|(_, source, _)| source != 1)
+    {
+        return Err("The next stroke did not use the chosen original.".into());
+    }
+    Ok(())
+}

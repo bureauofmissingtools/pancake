@@ -3388,7 +3388,9 @@ component RetouchSourceRail inherits Rectangle {
 
     changed original => {
         if root.original >= 0 {
-            rail.content-x = clamp(rail.content-x, min(0px, rail.visible-width - (root.original + 1) * 100px), -root.original * 100px);
+            // Keep a visible frame under the pointer. Only scroll to reveal a hidden edge.
+            let left = root.original * 100px;
+            rail.content-x = clamp(rail.content-x, -left, min(0px, rail.visible-width - left - 100px));
         }
     }
 
@@ -4003,13 +4005,44 @@ export component Workspace inherits Window {
     in property <bool> retouch-tone-paint;
     out property <bool> pending-edit: root.retouch-active && (root.retouch-tone-preview
         || root.retouch-background-preview || root.retouch-aligning || root.retouch-refinement-open);
-    private property <bool> can-repair: root.retouch-ready && !root.retouch-busy && !root.pending-edit;
+    private property <bool> can-browse: root.retouch-ready && !root.retouch-busy && !root.pending-edit;
+    private property <bool> can-repair: root.can-browse && !root.loading-source;
+    out property <int> retouch-requested-capture: -1;
+    private property <int> dispatched-capture: -1;
+    private property <bool> loading-source: root.retouch-requested-capture >= 0;
+    private property <int> highlighted-capture: root.loading-source ? root.retouch-requested-capture : root.retouch-active-capture;
+    private property <string> loading-label: "Loading frame \{root.retouch-requested-capture + 1} / \{root.retouch-captures.length}…";
+    // Keep only the latest destination while a worker is decoding an original.
+    function choose-capture(index: int) {
+        if !root.can-browse || index < 0 || index >= root.retouch-captures.length { return; }
+        root.retouch-requested-capture = index;
+        if root.dispatched-capture < 0 {
+            root.dispatched-capture = index;
+            root.retouch-input("capture", "", index, 0, 0, root.retouch-current-zoom);
+        }
+    }
+
+    public function retouch-capture-finished(index: int, success: bool) {
+        if root.dispatched-capture != index { return; }
+        if root.retouch-requested-capture == index {
+            root.retouch-requested-capture = -1;
+            if success { root.retouch-comparison-choice = 0; }
+        }
+        root.dispatched-capture = -1;
+    }
+
+    // Dispatch after the host has released the current event's session borrow.
+    changed dispatched-capture => {
+        if root.dispatched-capture < 0 && root.loading-source && root.retouch-active {
+            root.choose-capture(root.retouch-requested-capture);
+        }
+    }
     private property <bool> paired: true;
     private property <bool> split-view: root.retouch-active && root.paired && !root.compact;
     private property <bool> has-reference: root.retouch-pinned-donor != "" || root.retouch-suggested-donor != "";
     private property <bool> selecting: root.retouch-tool == "rectangle" || root.retouch-tool == "lasso";
     private property <bool> source-peek;
-    private property <string> source-caption: root.retouch-suggested-donor != "" ? "Suggested · " + root.retouch-suggested-donor
+    private property <string> source-caption: root.loading-source ? root.loading-label : root.retouch-suggested-donor != "" ? "Suggested · " + root.retouch-suggested-donor
         : (root.retouch-active-capture >= 0 ? "\{root.retouch-active-capture + 1} / \{root.retouch-captures.length} · " : "") + root.retouch-pinned-donor;
     private property <int> retouch-comparison-choice: 0;
     private property <bool> retouch-peeking;
@@ -4467,7 +4500,7 @@ export component Workspace inherits Window {
     changed retouch-ready => {
         if root.retouch-ready && root.retouch-active && !root.has-reference && !root.retouch-standalone
             && root.retouch-captures.length > 0 && root.retouch-tool == "brush" {
-            root.retouch-input("capture", "", 0, 0, 0, root.retouch-current-zoom);
+            root.retouch-input("capture", "initial", 0, 0, 0, root.retouch-current-zoom);
         }
     }
 
@@ -4479,6 +4512,8 @@ export component Workspace inherits Window {
     }
 
     changed retouch-active => {
+        root.retouch-requested-capture = -1;
+        root.dispatched-capture = -1;
         root.editing-controls = false;
         root.retouch-comparison-choice = 0;
         root.retouch-peeking = false;
@@ -4802,7 +4837,7 @@ export component Workspace inherits Window {
                     height: 40px;
                     compact: root.compact;
                     tool: root.retouch-tool;
-                    enabled: root.retouch-ready && !root.retouch-busy && !root.retouch-tone-preview;
+                    enabled: root.retouch-ready && !root.retouch-busy && !root.retouch-tone-preview && !root.loading-source;
                     select(tool) => {
                         root.retouch-comparison-choice = 0;
                         root.retouch-input("workspace-tool", tool, 0, 0, 0, canvas.zoom);
@@ -4888,11 +4923,20 @@ export component Workspace inherits Window {
                             padding: 10px;
                             spacing: 8px;
                             DeskText {
-                                text: root.pending-edit ? "Apply or cancel this preview to continue" : root.retouch-status;
+                                text: root.loading-source ? root.loading-label
+                                    : root.pending-edit ? "Apply or cancel this preview to continue"
+                                    : root.retouch-comparison-choice != 0 ? "Read-only comparison"
+                                    : root.retouch-status;
                                 wrap: word-wrap;
                                 color: root.pending-edit ? Desk.accent : Desk.secondary;
                                 accessible-id: "retouch.status";
                                 accessible-live-region: polite;
+                            }
+                            if root.retouch-comparison-choice != 0: ViewCommand {
+                                text: "Edit result";
+                                accessible-id: "retouch.edit-result";
+                                primary: true;
+                                clicked => { root.retouch-comparison-choice = 0; canvas.focus-viewer(); }
                             }
                             if root.has-reference && !root.split-view: DeskText {
                                 text: root.source-caption;
@@ -4928,7 +4972,7 @@ export component Workspace inherits Window {
                                 sample-revision: root.retouch-sample-revision;
                                 tone-paint: root.retouch-tone-paint;
                                 tone-preview: root.retouch-tone-preview;
-                                enabled: root.retouch-ready && !root.retouch-busy && root.workspace-shortcuts-active;
+                                enabled: root.retouch-ready && !root.retouch-busy && !root.loading-source && root.workspace-shortcuts-active;
                                 adjust(action, name, value) => {
                                     root.retouch-input(action, name, value, 0, 0, canvas.zoom);
                                     if action == "tool" || action == "mode" || action == "tone-target" || action == "tone" {
@@ -4948,6 +4992,7 @@ export component Workspace inherits Window {
                                     clicked => { canvas.suggest-source(); }
                                 }
                                 if root.retouch-pinned-donor != "": ViewCommand {
+                                    enabled: !root.loading-source;
                                     text: root.retouch-aligning ? "Apply alignment" : "Align";
                                     accessible-id: "retouch.align-source";
                                     accessible-label: root.retouch-aligning ? "Apply alignment" : "Align source";
@@ -5026,7 +5071,9 @@ export component Workspace inherits Window {
                             DeskText {
                                 wrap: word-wrap;
                                 color: Desk.secondary;
-                                text: root.retouch-aligning ? "Drag the source over the result. Use arrows for one-pixel adjustments."
+                                text: root.loading-source ? "You can choose another frame while this one loads."
+                                    : root.retouch-comparison-choice != 0 ? "Choose Edit result to paint, or pick a frame below to use it with the brush."
+                                    : root.retouch-aligning ? "Drag the source over the result. Use arrows for one-pixel adjustments."
                                     : root.retouch-sampling ? "Click a clean spot on the result. Then paint over the defect."
                                     : root.retouch-tool == "brush" ? (!root.has-reference ? "Choose a frame below, then paint on the result." : "Paint on the result to copy from the source.")
                                     : root.selecting ? "Draw on the result to limit repairs to this area."
@@ -5328,9 +5375,9 @@ export component Workspace inherits Window {
                             cropped: root.result-cropped && !root.showing-hover && !root.showing-live;
                             selected-source: root.showing-source ? root.viewed-source-index : -1;
                             next-source(step) => {
-                                if root.retouch-active && root.can-repair && root.retouch-captures.length > 0 {
-                                    let index = max(0, min(root.retouch-captures.length - 1, root.retouch-active-capture + step));
-                                    root.retouch-input("capture", "", index, 0, 0, self.zoom);
+                                if root.retouch-active && root.can-browse && root.retouch-captures.length > 0 {
+                                    let index = max(0, min(root.retouch-captures.length - 1, root.highlighted-capture + step));
+                                    if index != root.highlighted-capture { root.choose-capture(index); }
                                 } else if !root.retouch-active { root.change-source(step, false, false); }
                             }
                             dismiss-quality-region => {
@@ -5455,7 +5502,7 @@ export component Workspace inherits Window {
                             accessible-id: "retouch.reference";
                             accessible-role: groupbox;
                             accessible-label: root.has-reference ? "Source · " + root.source-caption : "Choose a source frame below";
-                            if root.has-reference: Image {
+                            if root.has-reference && !root.loading-source: Image {
                                 x: canvas.picture-x + root.retouch-x * 1px * canvas.zoom;
                                 y: canvas.picture-y + root.retouch-y * 1px * canvas.zoom;
                                 width: root.retouch-width * 1px * canvas.zoom;
@@ -5463,7 +5510,7 @@ export component Workspace inherits Window {
                                 image-fit: fill;
                                 source: root.retouch-compare-picture;
                             }
-                            if root.has-reference && !canvas.fit-mode && root.retouch-detail-placement.width > 0: Image {
+                            if root.has-reference && !root.loading-source && !canvas.fit-mode && root.retouch-detail-placement.width > 0: Image {
                                 x: canvas.picture-x + root.retouch-detail-placement.x * 1px * canvas.zoom;
                                 y: canvas.picture-y + root.retouch-detail-placement.y * 1px * canvas.zoom;
                                 width: root.retouch-detail-placement.width * 1px * canvas.zoom;
@@ -5471,8 +5518,8 @@ export component Workspace inherits Window {
                                 image-fit: fill;
                                 source: root.retouch-compare-detail;
                             }
-                            if !root.has-reference: DeskText {
-                                text: "Choose a source frame below ↓";
+                            if root.loading-source || !root.has-reference: DeskText {
+                                text: root.loading-source ? root.loading-label : "Choose a source frame below ↓";
                                 horizontal-alignment: center;
                             }
                             if root.has-reference && canvas.link-cursor && root.retouch-tool == "brush": Rectangle {
@@ -5494,7 +5541,7 @@ export component Workspace inherits Window {
                                     x: 7px;
                                     width: parent.width - 14px;
                                     overflow: elide;
-                                    text: root.has-reference ? "Source · " + root.source-caption : "Source";
+                                    text: root.loading-source ? root.loading-label : root.has-reference ? "Source · " + root.source-caption : "Source";
                                 }
                             }
                             TouchArea {
@@ -6344,20 +6391,20 @@ export component Workspace inherits Window {
             thumbnails: root.thumbnails;
             results: root.results;
             result-thumbnails: root.retouch-result-thumbnails;
-            original: root.retouch-active-capture;
+            original: root.highlighted-capture;
             result: root.retouch-active-result;
             base-result: root.selected-result;
-            ready: root.can-repair && root.workspace-shortcuts-active;
+            ready: root.can-browse && root.workspace-shortcuts-active;
             choose-original(index) => {
-                root.retouch-input(root.retouch-captures.length > 0 ? "capture" : "pin-donor",
-                    "", index, 0, 0, root.retouch-current-zoom);
+                if root.retouch-captures.length > 0 { root.choose-capture(index); }
+                else { root.retouch-input("pin-donor", "", index, 0, 0, root.retouch-current-zoom); }
             }
             choose-result(index) => {
                 if index == root.selected-result { root.retouch-input("pin-donor", "", 0, 0, 0, root.retouch-current-zoom); }
                 else { root.retouch-input("alternate", "", index, 0, 0, root.retouch-current-zoom); }
             }
             browse(step) => {
-                let index = clamp(root.retouch-active-capture + step, 0, root.retouch-captures.length - 1);
+                let index = clamp(root.highlighted-capture + step, 0, root.retouch-captures.length - 1);
                 if root.retouch-captures.length > 0 { self.choose-original(index); }
             }
         }
