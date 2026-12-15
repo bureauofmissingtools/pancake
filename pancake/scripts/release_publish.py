@@ -69,12 +69,15 @@ def package_names(version):
         f"pancake-gui-{version}-windows-x64.exe",
         f"pancake-cli-{version}-windows-x64.exe",
         f"pancake-notices-{version}-windows-x64.tar.gz",
+        f"pancake-setup-{version}-windows-x64.exe",
+        f"pancake-{version}-windows-x64-full.nupkg",
+        f"pancake-{version}-macos-arm64-full.nupkg",
     )
 
 
 def release_notes(repository, revision, version, changelog):
     """Put direct download links first, followed by changes and installation help."""
-    deb, mac, windows_gui, windows_cli, windows_notices = package_names(version)
+    deb, mac, windows_gui, windows_cli, windows_notices, setup, *_ = package_names(version)
     repo_url = f"https://github.com/{repository}"
     download = f"{repo_url}/releases/download/v{version}"
     archive, instructions = source_links(repository, revision)
@@ -83,7 +86,7 @@ def release_notes(repository, revision, version, changelog):
         "| Platform | Download |\n"
         "| --- | --- |\n"
         f"| macOS (Apple Silicon) | [Disk image (.dmg)]({download}/{mac}) |\n"
-        f"| Windows x64 | [Desktop app (.exe)]({download}/{windows_gui}) · "
+        f"| Windows x64 | [Installer with updates]({download}/{setup}) · [Portable desktop app (.exe)]({download}/{windows_gui}) · "
         f"[CLI (.exe)]({download}/{windows_cli}) · [License notices (.tar.gz)]({download}/{windows_notices}) |\n"
         f"| Ubuntu 24.04 x86-64 | [Debian package (.deb)]({download}/{deb}) |\n\n"
         f"[Source archive]({archive}) · [Corresponding source and build instructions]({instructions}) · "
@@ -96,7 +99,7 @@ def release_notes(repository, revision, version, changelog):
         + "scroll to **Security**, and click **Open Anyway**. The DMG includes **First Launch Help** "
         + "with a Settings link. [Apple's illustrated instructions](https://support.apple.com/en-us/102445)\n"
         + f"- **Ubuntu 24.04 x86-64** — Install the DEB with `sudo apt install ./{deb}`.\n"
-        + "- **Windows x64** — Run the standalone desktop or CLI executable. Both are unsigned.\n\n"
+        + "- **Windows x64** — Use Setup for in-app updates. Windows packages are unsigned.\n\n"
         + f"[Installation and first-launch help]({repo_url}/blob/{revision}/pancake/docs/install.md) · "
         + f"[Stack your first photos]({repo_url}/blob/{revision}/pancake/docs/desktop.md) · "
         + f"[Source and build instructions]({repo_url}/tree/{revision}#build-from-source)\n"

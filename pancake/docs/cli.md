@@ -8,6 +8,18 @@ Get the command-line executable for your platform. [Pancake Stacker downloads](i
 - On macOS, install the app and run `"/Applications/Pancake Stacker.app/Contents/MacOS/pancake-cli"` in Terminal. Adjust the path if you installed the app elsewhere.
 - On Windows, download `pancake-cli-<version>-windows-x64.exe` and run it from PowerShell in the download folder. Use `.\pancake-cli-<version>-windows-x64.exe` with the version in your downloaded filename, or `.\pancake-cli.exe` if you renamed it.
 
+## Update an installed copy
+
+The packaged CLI and desktop app update together. On Windows use `%LOCALAPPDATA%\PancakeStacker\current\pancake-cli.exe` from the Setup installation. Close other Pancake processes before installation.
+
+```sh
+pancake-cli update --check
+pancake-cli update --download
+pancake-cli update --install
+```
+
+Each command checks the signed stable feed. Add `--preview` to include release candidates for one command. Installation reuses verified downloads and can request system authorization. The Mac and Windows helper completes installation after the CLI exits. Ordinary stacking commands never check the network for updates.
+
 ## Stack files
 
 Use `--input` to list two or more files and `--output` to name the result. Quote paths that contain spaces. For example, this command uses the CPU and writes a 16-bit TIFF.

@@ -22,7 +22,9 @@ The disk image shows these steps and includes **First Launch Help**, with a link
 
 ## Windows x64
 
-Download `pancake-gui-<version>-windows-x64.exe` and double-click it in File Explorer. You can move the executable to any folder you want to keep it in.
+Download and run `pancake-setup-<version>-windows-x64.exe`. Setup installs the desktop app and CLI for your Windows account. Start Pancake from the Start menu to receive updates.
+
+The portable `pancake-gui-<version>-windows-x64.exe` can run from any folder. To install updates in place, switch to Setup once.
 
 The command-line tool is available as `pancake-cli-<version>-windows-x64.exe`. Licenses and dependency notices are available in `pancake-notices-<version>-windows-x64.tar.gz`.
 
@@ -42,4 +44,19 @@ The executables are unsigned, so Windows may show a warning. If Pancake Stacker 
 
 3. Open **Pancake Stacker** from the application menu.
 
+The package adds the [Pancake APT archive](https://apt.pancake.penukonda.me/pancake.asc) and a signing key scoped to the archive. Ubuntu can also update Pancake with `sudo apt update` followed by `sudo apt install --only-upgrade pancake`.
+
 Once Pancake Stacker opens, [stack your first photos](desktop.md#make-a-focus-stack).
+
+
+## Keep Pancake up to date
+
+Install a release with update support once, then open **Settings → Software updates**. Use **Check for Updates…** any time. The desktop app checks at launch when the last successful check was at least a day ago. This sends a request for release information to `apt.pancake.penukonda.me`. Photos, filenames and project data stay local.
+
+- **Notify me** shows the new version. Choose **What's new** to read the changes, **Download update** to stage it, or **Later** to dismiss the notice.
+- **Download and install on quit** downloads verified packages automatically. Save your work and quit normally. Your operating system may request approval.
+- **Check manually** disables launch checks. Ubuntu's system updates follow your APT settings separately.
+
+Choose **Restart and install** when stacking, exporting and batch work have finished. Close other Pancake windows and CLI jobs first. Declining an update leaves your installed version in place. If an update fails, check the free space on your system drive, reopen Settings and check again. You can always use the full installer on the releases page.
+
+**Stable only** is the default. **Include previews** also offers release candidates. Returning to stable keeps the current version until a newer stable build is available.

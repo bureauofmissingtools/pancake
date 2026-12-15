@@ -11,8 +11,10 @@ Pancake Stacker is a free, open-source desktop app for focus stacking. Combine p
 | Your computer | Download and launch |
 | --- | --- |
 | **Mac with Apple Silicon** | Open `pancake-<version>-macos-arm64.dmg`, drag `Pancake Stacker.app` into **Applications**, and open it. [macOS first-launch help](pancake/docs/install.md#macos-apple-silicon) |
-| **Windows x64** | Download and run `pancake-gui-<version>-windows-x64.exe`. [Windows first-launch help](pancake/docs/install.md#windows-x64) |
+| **Windows x64** | Run `pancake-setup-<version>-windows-x64.exe` to install Pancake with updates. [Windows first-launch help](pancake/docs/install.md#windows-x64) |
 | **Ubuntu 24.04 x86-64** | Download `pancake_<version>_amd64.deb`. Install it with APT and open **Pancake Stacker** from the application menu. [Ubuntu install command](pancake/docs/install.md#ubuntu-2404-x86-64) |
+
+After installation, open **Settings → Software updates** to [check for new versions](pancake/docs/install.md#keep-pancake-up-to-date).
 
 For releases that offer ZIP downloads, use the installation instructions linked from the release notes.
 

@@ -1512,3 +1512,30 @@ fn welcome_requests_only_nearby_cards() -> Result<(), Box<dyn Error>> {
         Ok(())
     })
 }
+
+/// Updates stay hidden until the native host explicitly enables them.
+/// # Errors
+/// Returns a workspace compilation or control contract failure.
+#[test]
+fn update_controls_require_distribution() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(exercise_update_controls)
+}
+
+/// Exercise the native settings entry point in the software renderer.
+/// # Errors
+/// Returns rendering or binding errors.
+fn exercise_update_controls() -> Result<(), Box<dyn Error>> {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(Rc::downgrade(&adapter), None)))?;
+    let window = crate::create_workspace()?;
+    window.show()?;
+    if !matches!(window.get_property("updates-enabled")?, Value::Bool(false)) {
+        return Err("Updates must be hidden by default.".into());
+    }
+    window.set_property("updates-enabled", true.into())?;
+    window.invoke("show-updates", &[]).map(drop)?;
+    if !matches!(window.get_property("preferences-open")?, Value::Bool(true)) {
+        return Err("Check for updates must expose status and preferences.".into());
+    }
+    Ok(())
+}

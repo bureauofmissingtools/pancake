@@ -5721,6 +5721,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "pancake",
+ "pancake-updater",
  "serde",
  "serde_json",
  "tempfile",
@@ -5740,6 +5741,7 @@ dependencies = [
  "num-traits",
  "pancake",
  "pancake-ui",
+ "pancake-updater",
  "pancake-workspace",
  "rfd",
  "rusqlite",
@@ -5757,6 +5759,20 @@ dependencies = [
 [[package]]
 name = "pancake-ui"
 version = "0.1.0"
+
+[[package]]
+name = "pancake-updater"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "hex",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
 
 [[package]]
 name = "pancake-web"

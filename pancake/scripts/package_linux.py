@@ -15,10 +15,12 @@ from pathlib import Path
 from package_native_llvm import stage_native_llvm_notices, verify_native_llvm_notices
 from package_notices import LLVM_NOTICE_DIRECTORY, file_sha256, stage_notices, verify_notices
 from release_support import debian_version
+from release_updates import package_sources
 
 BINARIES = ("pancake-cli", "pancake-gui")
 # Slint/winit and Vulkan can load these at runtime without an ELF NEEDED entry.
 SESSION_DEPENDS = (
+    "packagekit-tools",
     "at-spi2-core",
     "libfontconfig1",
     "libvulkan1",
@@ -125,6 +127,8 @@ def build_package(release, output, version, maintainer, revision, lock_digest, *
             native_notices = stage_native_llvm_notices(payload, source_root.parent / LLVM_NOTICE_DIRECTORY,
                                                       native_llvm_receipt, revision, lock_digest, identities)
         metadata = payload / "DEBIAN"
+        if os.environ.get("PANCAKE_NATIVE_DISTRIBUTION"):
+            package_sources(payload, version)
         metadata.mkdir()
         (metadata / "control").write_text(f"{control}Depends: {dependencies}\n", encoding="utf-8")
         archive_name = f"pancake_{archive_version or version}_amd64.deb"

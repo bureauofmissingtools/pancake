@@ -210,6 +210,22 @@ struct Arguments {
 /// Public commands alongside the original flag-based stack invocation.
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Check, download or install an authenticated native update.
+    #[command(group(ArgGroup::new("action").args(["check","download","install"]).required(true)))]
+    Update {
+        /// Report the newest compatible release without downloading it.
+        #[arg(long)]
+        check: bool,
+        /// Download and verify the release without applying it.
+        #[arg(long)]
+        download: bool,
+        /// Download as needed and install after other Pancake processes close.
+        #[arg(long)]
+        install: bool,
+        /// Include release candidates for this command only.
+        #[arg(long)]
+        preview: bool,
+    },
     /// Inspect, edit or render a Pancake project.
     Retouch(retouch::RetouchArgs),
     /// Manage saved brackets and batch queues.
@@ -453,7 +469,36 @@ fn main() -> ExitCode {
             );
         }
     };
+    let session = match pancake_updater::Session::start() {
+        Ok(session) => session,
+        Err(error) => {
+            return report(
+                &mut io::stderr().lock(),
+                format_args!("{error}\n"),
+                ExitCode::FAILURE,
+            );
+        }
+    };
     match arguments.command.take() {
+        Some(Command::Update {
+            check: _,
+            download,
+            install,
+            preview,
+        }) => {
+            return match update(session, download, install, preview) {
+                Ok(detail) => report(
+                    &mut io::stdout().lock(),
+                    format_args!("{detail}\n"),
+                    ExitCode::SUCCESS,
+                ),
+                Err(error) => report(
+                    &mut io::stderr().lock(),
+                    format_args!("{error}\n"),
+                    ExitCode::FAILURE,
+                ),
+            };
+        }
         Some(Command::Retouch(command)) => return retouch::run(command),
         Some(Command::Project(command)) => return projects::dispatch(command),
         Some(Command::Reference { check }) => {
@@ -461,6 +506,11 @@ fn main() -> ExitCode {
         }
         None => {}
     }
+    run_stack(arguments, bad_arguments)
+}
+
+/// Run the original stack command while the caller holds the process lock.
+fn run_stack(arguments: Arguments, bad_arguments: ExitCode) -> ExitCode {
     let mode = OutputMode::new(arguments.json, arguments.events.is_some());
     let dry_run = arguments.dry_run;
     let mut stdout = io::stdout();
@@ -886,3 +936,35 @@ impl Request {
 
 #[cfg(test)]
 mod tests;
+
+/// Run one explicit action, with no implicit checks during ordinary CLI jobs.
+/// # Errors
+/// Returns a feed, verification, cancellation or installer error.
+fn update(
+    session: pancake_updater::Session,
+    download: bool,
+    install: bool,
+    preview: bool,
+) -> pancake_updater::Result<String> {
+    let Some(release) = pancake_updater::check(env!("CARGO_PKG_VERSION"), preview)? else {
+        return Ok(String::from("Pancake is up to date."));
+    };
+    if download || install {
+        release.download(|_, _| true)?;
+        if install {
+            session.install(&release, false)?;
+            return Ok(format!(
+                "Requested installation of Pancake {}.",
+                release.version
+            ));
+        }
+        return Ok(format!(
+            "Downloaded and verified Pancake {}.",
+            release.version
+        ));
+    }
+    Ok(format!(
+        "Pancake {} is available.\n{}",
+        release.version, release.notes
+    ))
+}
