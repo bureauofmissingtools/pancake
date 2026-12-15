@@ -193,3 +193,11 @@ fn residual_competing_contours() -> Result<(), String> {
 fn residual_asymmetric_ramp() -> Result<(), String> {
     cases::asymmetric_ramp(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
 }
+
+/// Check the background beside a moderately focused colored silhouette.
+/// # Errors
+/// Returns a runtime error or excessive foreground spill.
+#[test]
+fn parfait_limits_broad_color_spill() -> Result<(), String> {
+    cases::broad_color_spill(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
