@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from release_updates import apt_index, sign, verify, run
+from release_updates import apt_index, package_sources, run, sign, verify
 
 
 class ArchiveTests(unittest.TestCase):
@@ -50,11 +50,13 @@ class ArchiveTests(unittest.TestCase):
             sources.write_text(f'deb [arch=amd64 signed-by={public}] file:{repo} stable main\n')
             status = root / 'status'
             status.write_text('Status: install ok installed\n' + control.replace('1.0.0', '0.9.0'))
+            package_sources(root / 'install', '1.0.0')
+            preferences = root / 'install/etc/apt/preferences.d'
             lists = root / 'lists'
             (lists / 'partial').mkdir(parents=True)
             apt = ['apt-get', '-o', f'Dir::Etc::sourcelist={sources}', '-o', 'Dir::Etc::sourceparts=-',
                    '-o', f'Dir::State::lists={lists}', '-o', f'Dir::State::status={status}',
-                   '-o', f'Dir::Cache={root}', '-o', f'Dir::Etc::preferencesparts={lists}']
+                   '-o', f'Dir::Cache={root}', '-o', f'Dir::Etc::preferencesparts={preferences}']
             run(*apt, 'update', '--error-on=any', cwd=root)
             plan = run(*apt, '-s', 'install', '--only-upgrade', 'pancake', cwd=root,
                        env={**os.environ, 'LC_ALL': 'C'}, stdout=subprocess.PIPE)
