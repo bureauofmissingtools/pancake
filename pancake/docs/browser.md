@@ -136,9 +136,12 @@ Tap **Hide controls** to make room for painting. **Back** returns to Stack.
 
 ## Save and export Retouch edits
 
-Retouch uses the same canvas, source filmstrip, selection tools, and keyboard
-shortcuts as the desktop app. On a phone or tablet, use one finger to paint or
-draw a selection. Use two fingers to pan or pinch to zoom.
+[Retouch a finished stack](desktop.md#retouch-a-finished-stack) with the same
+tools and shortcuts as on desktop. On a phone, tap a numbered frame, tap
+**Source** to check its detail, then tap **After** and paint with one finger.
+Use two fingers to pan or pinch to zoom. Scroll the tool settings independently
+of the photo. In landscape, **Show controls** opens them beside the photo.
+A pressure-sensitive pen can control diameter through **Options**.
 
 **Save** updates the writable file you previously chose when the browser
 still has access. When the browser cannot write that file, Save keeps an

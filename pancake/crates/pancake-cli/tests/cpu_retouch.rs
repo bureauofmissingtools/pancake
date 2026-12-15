@@ -202,7 +202,7 @@ fn edit_brush_gesture_and_restore_history() -> Result<(), Box<dyn std::error::Er
     }
     std::fs::write(
         &gesture,
-        br#"{"tool":"brush","donor":1,"size":1,"points":[[0,0],[1,1]]}"#,
+        br#"{"tool":"brush","donor":1,"size":1,"effect":"pixels","hardness":100,"flow":100,"opacity":100,"spacing":10,"points":[[0,0],[1,1]]}"#,
     )?;
     let painted = edit(&project, &paint)
         .arg("stroke")
@@ -383,5 +383,47 @@ fn write_project(project: &Path) -> Result<(), Box<dyn std::error::Error>> {
         return Err("The named revision can be exported while another revision is active".into());
     }
     edit.save_file(project)?;
+    Ok(())
+}
+
+/// Selection gestures and refinements use the same commands as the viewer.
+/// # Errors
+/// Returns a failed command or wrong coverage.
+#[test]
+fn refine_retouch_area() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let project = root.path().join("retouch.pancake");
+    let gesture = root.path().join("area.json");
+    write_project(&project)?;
+    std::fs::write(
+        &gesture,
+        br#"{"tool":"rectangle","selection_mode":"add","points":[[0,0],[0,0]]}"#,
+    )?;
+    let mut input = project;
+    for (index, args) in [["stroke", "area.json"], ["refine", "invert"]]
+        .into_iter()
+        .enumerate()
+    {
+        let output = root.path().join(format!("edit-{index}.pancake"));
+        let status = Command::new(env!("CARGO_BIN_EXE_pancake-cli"))
+            .current_dir(root.path())
+            .args(["retouch", "edit"])
+            .arg(&input)
+            .arg("--output")
+            .arg(&output)
+            .args(args)
+            .output()?;
+        if !status.status.success() {
+            return Err(String::from_utf8(status.stderr)?.into());
+        }
+        input = output;
+    }
+    let doc = Document::read_project(std::fs::File::open(input)?)?;
+    if doc
+        .selection()
+        .is_none_or(|s| s.at(0, 0) != 0 || s.at(1, 1) == 0)
+    {
+        return Err("Incorrect inverted selection".into());
+    }
     Ok(())
 }

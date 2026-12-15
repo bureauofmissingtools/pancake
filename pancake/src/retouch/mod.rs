@@ -539,6 +539,11 @@ impl Document {
         self.revisions.get(self.current)?.selection.as_ref()
     }
 
+    /// Action names in stable revision order, including alternate branches.
+    pub fn history(&self) -> impl Iterator<Item = &str> {
+        self.revisions.iter().map(|revision| revision.name.as_str())
+    }
+
     /// State the most recent undoable action.
     #[must_use]
     pub fn undo_action(&self) -> Option<&str> {

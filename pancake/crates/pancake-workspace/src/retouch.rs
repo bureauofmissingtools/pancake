@@ -47,9 +47,82 @@ struct State {
     /// Previews awaiting a decision.
     #[serde(flatten)]
     previews: Previews,
+    /// Editing targets and revision details.
+    #[serde(flatten)]
+    context: Context,
     /// Canvas point from which Clone or Heal sampled pixels.
     #[serde(default)]
     sample_point: Option<[f32; 2]>,
+}
+
+/// Additional properties shared by the two editor hosts.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Context {
+    /// Reference pixel used to rank sources.
+    suggestion_point: Option<[f32; 2]>,
+    /// Number of alternatives with valid coverage.
+    alternatives: i32,
+    /// Relative source position after starting a sampled stroke.
+    clone_offset: Option<[f32; 2]>,
+    /// Revision supplying the immutable sampled pixels.
+    sample_revision: Option<i32>,
+    /// Whether resizing can preserve the shape.
+    rectangular: bool,
+    /// How to combine newly drawn areas.
+    selection_mode: String,
+    /// Apply tone to brush strokes only.
+    tone_paint: bool,
+    /// All revisions, including alternate branches.
+    history: Vec<String>,
+    /// Current revision number.
+    revision: i32,
+}
+
+impl Context {
+    /// Present inspector controls together with the associated revision.
+    /// # Errors
+    /// Returns an unavailable property.
+    fn present(self, window: &ComponentInstance) -> UiResult {
+        let [x, y] = self.suggestion_point.unwrap_or_default();
+        window.set_property(
+            "retouch-suggestion-point",
+            Struct::from_iter([
+                ("x".into(), x.into()),
+                ("y".into(), y.into()),
+                ("valid".into(), self.suggestion_point.is_some().into()),
+            ])
+            .into(),
+        )?;
+        window.set_property("retouch-alternatives", self.alternatives.into())?;
+        let [x, y] = self.clone_offset.unwrap_or_default();
+        window.set_property(
+            "retouch-clone-offset",
+            Struct::from_iter([
+                ("x".into(), x.into()),
+                ("y".into(), y.into()),
+                ("valid".into(), self.clone_offset.is_some().into()),
+            ])
+            .into(),
+        )?;
+        window.set_property(
+            "retouch-sample-revision",
+            self.sample_revision.unwrap_or_default().into(),
+        )?;
+        window.set_property("retouch-rectangular", self.rectangular.into())?;
+        text(window, "retouch-selection-mode", &self.selection_mode)?;
+        window.set_property("retouch-tone-paint", self.tone_paint.into())?;
+        window.set_property("retouch-revision", self.revision.into())?;
+        names(
+            window,
+            "retouch-revisions",
+            self.history
+                .into_iter()
+                .enumerate()
+                .map(|(index, title)| format!("{index} · {title}").into())
+                .collect(),
+        )
+    }
 }
 
 /// Selection controls and the active source alignment gesture.
@@ -127,6 +200,7 @@ pub fn input(args: &[Value]) -> UiResult<Input> {
 /// Returns malformed state or a missing Slint view binding.
 pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
     let state: State = serde_json::from_str(serialized)?;
+    state.context.present(window)?;
     text(
         window,
         "retouch-pinned-donor",

@@ -53,6 +53,8 @@ pub(super) struct Retouch {
     standalone: Option<u32>,
     /// Standalone workfile being decoded for this tab.
     opening: Option<u32>,
+    /// An active adjustment cannot be recovered from the saved revision.
+    pending_preview: bool,
     /// Unsaved document revisions reported by the worker.
     dirty: BTreeSet<u32>,
     /// Published immutable state of every editor still retained by the worker.
@@ -133,6 +135,10 @@ impl Retouch {
         selected: Option<u32>,
     ) -> UiResult {
         let target = self.target(selected);
+        window.set_property(
+            "retouch-target-revision",
+            i32::try_from(target.as_ref().map_or(0, |snapshot| snapshot.revision))?.into(),
+        )?;
         window.set_property("retouch-target", target.is_some().into())?;
         window.set_property(
             "retouch-dirty",
@@ -220,7 +226,7 @@ impl Retouch {
     pub(super) fn notify_unsaved(&self, host: &js_sys::Function) -> UiResult {
         send(
             host,
-            &json!({ "type": "unsaved-retouch", "value": self.dirty() }),
+            &json!({ "type": "unsaved-retouch", "value": self.pending_preview || self.dirty() }),
         )
     }
 
@@ -425,6 +431,7 @@ pub(super) fn receive(
             if session.retouch.active == Some(document) {
                 window.set_property("retouch-busy", false.into())?;
                 view::state(window, &state.to_string())?;
+                session.retouch.pending_preview = value::<bool>(window, "pending-edit")?;
                 if let (Some(width), Some(height)) = (preview_width, preview_height) {
                     view::picture(window, rgba(pixels, width, height)?, bounds, detailed)?;
                 }

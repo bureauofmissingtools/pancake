@@ -133,6 +133,15 @@ enum Change {
         /// Grayscale selection coverage mask.
         mask: PathBuf,
     },
+    /// Refine selection coverage in image pixels.
+    Refine {
+        /// Operation to apply to the current selection.
+        #[arg(value_parser=["invert","feather","grow","contract"])]
+        operation: String,
+        /// Edge radius in image pixels, ignored for invert.
+        #[arg(long,default_value_t=4,value_parser=clap::value_parser!(u16).range(1..=64))]
+        radius: u16,
+    },
     /// Clear the current selection.
     Deselect,
 }
@@ -149,6 +158,20 @@ struct Gesture {
     donor: Option<u16>,
     /// Sample to hold during Clone or Heal.
     sample: Option<[f32; 2]>,
+    /// Replace, add or subtract a rectangle or lasso.
+    selection_mode: Option<String>,
+    /// Stack brush effect.
+    effect: Option<String>,
+    /// Edge hardness in percent.
+    hardness: Option<u8>,
+    /// Maximum opacity in percent.
+    opacity: Option<u8>,
+    /// Paint deposited per dab in percent.
+    flow: Option<u8>,
+    /// Distance between dabs in percent.
+    spacing: Option<u8>,
+    /// Texture or healing radius in image pixels.
+    radius: Option<u16>,
     /// Diameter in image pixels.
     size: Option<u16>,
     /// Tone exposure in hundredths of a stop.
@@ -166,6 +189,17 @@ impl Gesture {
         ) {
             return Err("Choose a repair or selection tool.".into());
         }
+        if let Some(mode) = self.selection_mode {
+            if !matches!(self.tool.as_str(), "rectangle" | "lasso") {
+                return Err("Choose rectangle or lasso to combine selections.".into());
+            }
+            let _update = editor.input(&Input {
+                action: "selection-mode".into(),
+                text: mode,
+                numbers: [0.0; 3],
+                zoom: None,
+            })?;
+        }
         let needs_sample = matches!(self.tool.as_str(), "clone" | "heal");
         if needs_sample != self.sample.is_some() {
             return Err("Provide a sample for Clone or Heal.".into());
@@ -178,17 +212,48 @@ impl Gesture {
                 "Tone exposure must be between −1200 and 1200 hundredths of a stop.".into(),
             );
         }
+        let tone = self.tool == "tone";
+        let stack = self.tool == "brush";
         let _update = editor.input(&Input {
             action: "workspace-tool".into(),
             text: self.tool,
             numbers: [0.0; 3],
             zoom: None,
         })?;
+        if tone {
+            let _target = editor.input(&Input {
+                action: "tone-target".into(),
+                text: "paint".into(),
+                numbers: [0.0; 3],
+                zoom: None,
+            })?;
+        }
+        if let Some(effect) = self.effect {
+            if !stack
+                || !matches!(
+                    effect.as_str(),
+                    "pixels" | "detail" | "seamless" | "lighten" | "darken" | "color" | "luminance"
+                )
+            {
+                return Err("Choose a Stack brush effect.".into());
+            }
+            let _effect = editor.input(&Input {
+                action: "mode".into(),
+                text: effect,
+                numbers: [0.0; 3],
+                zoom: None,
+            })?;
+        }
         if let Some(donor) = self.donor {
             editor.pin(usize::from(donor))?;
         }
         for (action, text, value) in [
             ("brush", "size", self.size.map(f32::from)),
+            ("brush", "hardness", self.hardness.map(f32::from)),
+            ("brush", "flow", self.flow.map(f32::from)),
+            ("brush", "opacity", self.opacity.map(f32::from)),
+            ("brush", "spacing", self.spacing.map(f32::from)),
+            ("brush", "radius", self.radius.map(f32::from)),
             ("tone", "exposure", self.exposure.map(f32::from)),
         ] {
             if let Some(value) = value {
@@ -270,6 +335,16 @@ impl Edit {
                 let mut editor = Editor::new(document);
                 editor.import_mask(&read_image(&mask)?)?;
                 protected.push(mask);
+                return save(&editor, &self.output, &protected, receipts);
+            }
+            Change::Refine { operation, radius } => {
+                let mut editor = Editor::new(document);
+                let _update = editor.input(&Input {
+                    action: "mask".into(),
+                    text: operation,
+                    numbers: [f32::from(radius), 0.0, 0.0],
+                    zoom: None,
+                })?;
                 return save(&editor, &self.output, &protected, receipts);
             }
             Change::Deselect => {
@@ -435,6 +510,7 @@ pub(super) fn summary(document: &Document) -> Value {
     json!({
         "revision": document.revision(), "crop": [crop.x(), crop.y(), crop.width(), crop.height()],
         "undo": document.can_undo(), "redo": document.can_redo(), "versions": document.versions(),
+        "history":document.history().collect::<Vec<_>>(),
         "donors": document.donors().collect::<Vec<_>>(), "repairs": repairs,
         "undo_action": document.undo_action(), "redo_action": document.redo_action(),
         "selection": document.selection().is_some(),

@@ -1637,6 +1637,9 @@ fn confirm_transition(session: &mut Session, window: &ComponentInstance, _: &[Va
 ///
 /// Returns active-job, view state or transition errors.
 fn transition(session: &mut Session, window: &ComponentInstance, action: Transition) -> UiResult {
+    if value::<bool>(window, "pending-edit")? {
+        return Err("Apply or cancel the Retouch preview before leaving.".into());
+    }
     if session.generation.is_some() && !matches!(action, Transition::Close) {
         return Err("Wait for the running stack to finish or stop it first.".into());
     }

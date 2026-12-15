@@ -252,6 +252,7 @@ Commands:
   apply-mask  Apply a PNG coverage mask as one named repair
   stroke      Replay a brush gesture from a JSON file
   select      Commit an image-sized PNG as the selection
+  refine      Refine selection coverage in image pixels
   deselect    Clear the current selection
   help        Print this message or the help of the given subcommand(s)
 
@@ -452,6 +453,35 @@ Arguments:
 Options:
       --json
           Write the result and artifact outcomes as JSON
+
+      --originals <FOLDER>
+          Locate moved original photos in this folder
+
+  -h, --help
+          Print help
+```
+
+## `pancake-cli retouch edit refine`
+
+```text
+Refine selection coverage in image pixels
+
+Usage: pancake-cli retouch edit --output <OUTPUT> <PROJECT> refine [OPTIONS] <OPERATION>
+
+Arguments:
+  <OPERATION>
+          Operation to apply to the current selection
+
+          [possible values: invert, feather, grow, contract]
+
+Options:
+      --json
+          Write the result and artifact outcomes as JSON
+
+      --radius <RADIUS>
+          Edge radius in image pixels, ignored for invert
+
+          [default: 4]
 
       --originals <FOLDER>
           Locate moved original photos in this folder
