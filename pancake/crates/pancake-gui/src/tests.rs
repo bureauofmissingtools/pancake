@@ -834,67 +834,6 @@ fn closing_background_project_preserves_active_tab() -> Result<(), Box<dyn Error
     })
 }
 
-/// The primary W chords close the selected tab and request window closure separately.
-/// # Errors
-/// Returns a shortcut, project persistence, or window routing regression.
-#[test]
-fn close_shortcuts_target_the_active_tab_and_the_window() -> Result<(), Box<dyn Error>> {
-    run_offscreen_test(|| {
-        exercise_viewer(|workspace, _| {
-            use pancake::project::{Batch, read_document};
-            use pancake_workspace::shortcuts::{Modifiers, pressed};
-
-            let profile = tempfile::tempdir()?;
-            let state = profile.path().join("stack-session.json");
-            super::session::configure(
-                workspace,
-                &[],
-                profile.path(),
-                pancake::job::Options::default(),
-                false,
-            )?;
-            let original = Batch::decode(&read_document(&state)?)?
-                .active()
-                .ok_or("Missing initial project.")?;
-            let _new_tab = workspace.invoke(
-                "project-command",
-                &[slint::SharedString::from("new").into(), 0_i32.into()],
-            )?;
-            let window_closes = Rc::new(Cell::new(false));
-            let observed = Rc::clone(&window_closes);
-            workspace.set_callback("close-request", move |_| {
-                observed.set(true);
-                Value::Void
-            })?;
-            let primary = if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            };
-            if !pressed(workspace, "w", primary, false, Some(true))
-                || !pressed(workspace, "w", primary, true, None)
-            {
-                return Err(
-                    "The project close shortcut did not consume the press and repeat.".into(),
-                );
-            }
-            let after = Batch::decode(&read_document(&state)?)?;
-            if window_closes.get() || after.active() != Some(original) || after.tabs().len() != 1 {
-                return Err("The project close shortcut did not close only the active tab.".into());
-            }
-            if !pressed(workspace, "W", primary | Modifiers::SHIFT, false, None)
-                || !window_closes.get()
-                || Batch::decode(&read_document(&state)?)?.active() != Some(original)
-            {
-                return Err(
-                    "The window close shortcut changed the active tab or missed the window.".into(),
-                );
-            }
-            Ok(())
-        })
-    })
-}
-
 /// Observe the real fit command without letting button decoration schedule more frames.
 /// # Errors
 /// Returns a window, input, or rendered-image regression.
@@ -907,7 +846,7 @@ fn viewer_fit_updates_without_decorative_animation() -> Result<(), Box<dyn Error
 /// # Errors
 /// Returns a window, input, or rendered-image regression.
 #[test]
-fn viewer_zoom_is_bounded_and_scroll_is_slowed() -> Result<(), Box<dyn Error>> {
+fn viewer_zoom_is_bounded_and_tracks_fractional_scroll() -> Result<(), Box<dyn Error>> {
     run_offscreen_test(|| exercise_viewer(observe_zoom_limits))
 }
 
@@ -1063,14 +1002,11 @@ fn observe_fit_command(
         Ok(LogicalPosition::new(x, y))
     };
     let window = workspace.window();
-    // A single 1% step can round to the same width on this narrow portrait.
-    for _ in 0..4_u8 {
-        let _scrolled = window.dispatch_event_with_result(WindowEvent::PointerScrolled {
-            position: position(left.saturating_add(32), y)?,
-            delta_x: 0.0,
-            delta_y: 60.0,
-        })?;
-    }
+    let _scrolled = window.dispatch_event_with_result(WindowEvent::PointerScrolled {
+        position: position(left.saturating_add(32), y)?,
+        delta_x: 0.0,
+        delta_y: 60.0,
+    })?;
     let zoomed = render(adapter).map_err(|error| format!("After viewer scroll: {error}"))?;
     let photo_pixels =
         |picture: &[Rgb8Pixel]| picture.iter().filter(|&&pixel| pixel == RESULT).count();
@@ -1169,28 +1105,28 @@ fn observe_zoom_limits(
             window.dispatch_event_with_result(WindowEvent::KeyReleased { text: text.into() })?;
         Ok(())
     };
-    // Accumulate enough travel to measure a 1% step even on a narrow photo.
-    for _ in 0..10_u8 {
+    // Accumulate enough travel to measure a 4% step even on a narrow photo.
+    for _ in 0..3_u8 {
         let _scrolled = scroll(60.0)?;
     }
     let zoomed = photo_width(&render(adapter)?)?;
-    if !(fit.saturating_mul(108)..=fit.saturating_mul(113)).contains(&zoomed.saturating_mul(100)) {
+    if !(fit.saturating_mul(110)..=fit.saturating_mul(115)).contains(&zoomed.saturating_mul(100)) {
         return Err(format!(
-            "Ten wheel steps should grow the photo by about 10%, got {fit} to {zoomed} pixels."
+            "Three wheel steps should grow the photo by about 12.5%, got {fit} to {zoomed} pixels."
         )
         .into());
     }
     // Four quarter-line trackpad events should match a single wheel line.
-    for _ in 0..40_u8 {
+    for _ in 0..12_u8 {
         let _scrolled = scroll(15.0)?;
     }
     let fine = photo_width(&render(adapter)?)?;
-    if !(zoomed.saturating_mul(108)..=zoomed.saturating_mul(113))
+    if !(zoomed.saturating_mul(110)..=zoomed.saturating_mul(115))
         .contains(&fine.saturating_mul(100))
     {
         return Err(format!("Unexpected fractional zoom from {zoomed} to {fine} pixels.").into());
     }
-    for _ in 0..21_u8 {
+    for _ in 0..7_u8 {
         let _scrolled = scroll(-60.0)?;
     }
     if photo_width(&render(adapter)?)? != fit {

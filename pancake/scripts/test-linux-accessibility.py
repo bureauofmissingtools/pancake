@@ -122,11 +122,11 @@ def verify_close_confirmation(desktop, window):
         desktop.wait(lambda: desktop.focused("file.menu"), "focus on File")
         desktop.key("Return")
         close_tab = desktop.entry("project.close", role.PUSH_BUTTON, "Close project tab")
-        close_window = desktop.entry("window.close", role.PUSH_BUTTON, "Close window")
+        close_window = desktop.entry("window.close", role.PUSH_BUTTON, "Close window and all tabs")
         if (close_tab.get_description(), close_window.get_description()) != ("Ctrl+W", "Ctrl+Shift+W"):
             raise RuntimeError("File should expose the keyboard shortcuts for closing the tab and window")
         desktop.key("Up", "Return")
-        desktop.entry("confirmation.dialog", role.PANEL, "Close this workspace?")
+        desktop.entry("confirmation.dialog", role.PANEL, "Close this window and its project tab?")
         desktop.entry("dialog.cancel", role.PUSH_BUTTON, "Keep working")
         desktop.wait(lambda: desktop.focused("dialog.cancel"), "safe focus on Keep working")
 
@@ -146,7 +146,7 @@ def verify_close_confirmation(desktop, window):
     desktop.entry("stack.status", role.LABEL, "Stack complete")
 
     for shortcut, title in (("ctrl+w", "Close this project tab?"),
-                            ("ctrl+shift+w", "Close this workspace?")):
+                            ("ctrl+shift+w", "Close this window and its project tab?")):
         desktop.key(shortcut)
         desktop.entry("confirmation.dialog", role.PANEL, title)
         desktop.wait(lambda: desktop.focused("dialog.cancel"), "safe focus on Keep working")

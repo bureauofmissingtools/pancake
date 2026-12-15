@@ -231,8 +231,8 @@ const SHORTCUTS: &[Shortcut] = {
         ),
         #[cfg(not(target_family = "wasm"))]
         Shortcut::new(
-            "close-request",
-            "Close window",
+            "close-all-request",
+            "Close window and all tabs",
             Scope::CloseWindow,
             PrimaryShift,
             &[Character('w')],

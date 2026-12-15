@@ -117,6 +117,8 @@ struct Retained {
 enum Transition {
     /// Close the application window.
     Close,
+    /// Close every project tab and quit without restoring them on the next launch.
+    CloseAll,
     /// Close the selected tab, then return to a different project if specified.
     CloseProject(Option<u32>),
 }
@@ -830,6 +832,7 @@ fn register_workspace_actions(
         ("cancel", cancel),
         ("inspect-pixel", inspect_pixel),
         ("close-request", close),
+        ("close-all-request", close_all),
         ("preview-sponsor", preview_sponsor),
         ("dismiss-sponsor", dismiss_sponsor),
         ("open-sponsor", open_sponsor),
@@ -1534,6 +1537,18 @@ fn close(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiRe
     transition(session, window, Transition::Close)
 }
 
+/// Ask before removing the window's tabs from the next session.
+/// # Errors
+/// Returns a project, prompt, or persistence error.
+fn close_all(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
+    if !pancake_workspace::projects::can_switch(window)? || session.file_panel.is_some() {
+        return Ok(());
+    }
+    projects::sync(session, window)?;
+    dismiss_sponsor(session, window, &[])?;
+    transition(session, window, Transition::CloseAll)
+}
+
 /// Open the optional funding prompt only when its in-workspace action is chosen.
 /// # Errors
 /// Returns a workspace binding error.
@@ -1663,9 +1678,12 @@ fn transition(session: &mut Session, window: &ComponentInstance, action: Transit
             .count()
     };
     let dirty = unsaved > 0 || session.retouch.dirty();
-    if confirmation(!session.sources.paths().is_empty(), dirty, false) {
+    if matches!(action, Transition::CloseAll)
+        || confirmation(!session.sources.paths().is_empty(), dirty, false)
+    {
         let prompt = match action {
             Transition::Close => "close",
+            Transition::CloseAll => "close-all",
             Transition::CloseProject(_) => "close-project",
         };
         session.pending = Some(action);
@@ -1703,6 +1721,7 @@ fn apply_transition(
             slint::quit_event_loop()?;
             Ok(())
         }
+        Transition::CloseAll => session.projects.close_all_and_quit(),
         Transition::CloseProject(previous) => projects::close_tab(session, window, previous),
     }
 }

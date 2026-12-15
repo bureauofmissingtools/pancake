@@ -114,7 +114,10 @@ in the desktop and browser workspaces, including for icon-only buttons.
 
 In the desktop app, press **Ctrl+W** (**Cmd+W** on macOS) to close the selected
 project tab. Press **Ctrl+Shift+W** (**Cmd+Shift+W** on macOS) to close the
-window. Both actions ask before discarding unsaved work.
+window and all its project tabs. Pancake asks for confirmation even if every
+project is saved. Choose **Keep working** or press Escape to leave the tabs
+open. Once you confirm, the tabs won’t reopen on the next launch. Saved project
+files and queued stacks are kept.
 
 In **Inspect source**, focus the image and use the arrow keys to inspect a
 pixel. Hold Shift to move farther. The viewer announces the selected original
@@ -215,7 +218,7 @@ returns to the previous image 100 ms after you move off the thumbnails. Use the
 arrow keys to step through frames.
 
 Point at a detail in a source or result and scroll to zoom in or out around
-that point. A wheel step changes zoom by about 1%. Scroll lightly on a trackpad
+that point. A wheel step changes zoom by about 4%. Scroll lightly on a trackpad
 for finer adjustments. Drag to pan. **Fit** recenters the image.
 
 Click to select one frame, Shift-click to select a range, or Ctrl-click

@@ -5155,7 +5155,7 @@ test("Retouch wheel zoom keeps the inspected detail under the pointer", { timeou
     await page("Input.dispatchKeyEvent", {type:"keyUp", key:" ", code:"Space", windowsVirtualKeyCode:32});
 });
 
-async function checkWheelZoom(evaluate, page, expected = 1.01) {
+async function checkWheelZoom(evaluate, page, expected = 1.04) {
     const position = await evaluate(`
         (() => {
             const bounds = control("viewer").getBoundingClientRect();
