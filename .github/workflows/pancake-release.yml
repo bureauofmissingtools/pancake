@@ -478,7 +478,10 @@ jobs:
           CHANNEL: ${{ inputs.mode == 'stable' && 'stable' || 'preview' }}
         run: |
           curl -fsS "https://apt.pancake.penukonda.me/updates/$CHANNEL.json" | cmp - "$RUNNER_TEMP/updates/updates/$CHANNEL.json"
-          echo "deb [arch=amd64 signed-by=$PWD/scripts/pancake.asc] https://apt.pancake.penukonda.me $CHANNEL main" > "$RUNNER_TEMP/pancake.list"
+          # The sandboxed _apt user cannot traverse the runner's home directory.
+          sudo install -D -m 0644 scripts/pancake.asc /usr/share/keyrings/pancake.asc
+          sudo -u _apt test -r /usr/share/keyrings/pancake.asc
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/pancake.asc] https://apt.pancake.penukonda.me $CHANNEL main" > "$RUNNER_TEMP/pancake.list"
           opts=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/pancake.list" -o Dir::Etc::sourceparts=-)
           sudo apt-get "${opts[@]}" update --error-on=any --no-list-cleanup
           mkdir "$RUNNER_TEMP/download"
