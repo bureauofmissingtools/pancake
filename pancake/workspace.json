@@ -44,7 +44,7 @@
     "viewer_status_height": 42
   },
   "viewer": {
-    "max_scale": 4, "zoom_step": 1.35, "wheel_step": 1.01,
+    "max_scale": 4, "zoom_step": 1.35, "wheel_step": 1.04,
     "hover_exit_ms": 100,
     "wiggle_interval_ms": 40, "wiggle_magnitude": 3, "wiggle_magnitude_max": 8,
     "wiggle_speed": 1, "wiggle_speed_min": 0.25, "wiggle_speed_max": 2, "wiggle_speed_step": 0.25,
