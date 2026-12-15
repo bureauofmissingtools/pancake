@@ -720,3 +720,66 @@ pub fn parfait_textured_occlusion_contract(device: &cubecl::Device) -> Result<()
     }
     Ok(())
 }
+
+/// A Gaussian step sampled halfway between pixels, with no perfectly focused source.
+fn partial_step(column: u16, sigma: f32, low: f32, span: f32) -> f32 {
+    let offset = (f32::from(column) - 127.5) / (sigma * std::f32::consts::SQRT_2);
+    let value = span.mul_add(0.5_f32.mul_add(libm::erff(offset), 0.5), low);
+    (value * 65_535.0).round() / 65_535.0
+}
+
+/// Preserve one monotone transition and prefer the narrowest available edge.
+/// # Errors
+/// Returns a runtime error, a double contour or excessive blur in the result.
+pub fn parfait_partial_focus_contract(device: &cubecl::Device) -> Result<(), String> {
+    for (sigmas, low, span) in [
+        (&[4.0_f32, 16.0][..], 0.04, 0.70),
+        (&[5.0, 24.0], 0.20, 0.60),
+        (&[6.0, 12.0], 0.20, 0.60),
+        (&[5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0], 0.20, 0.60),
+    ] {
+        let best = *sigmas.first().ok_or("Missing least blurred source.")?;
+        for vertical in [false, true] {
+            let (width, height) = if vertical { (9, 256) } else { (256, 9) };
+            let mut focus = ParfaitAccumulator::new(device, width, height, 3, 262_144)?;
+            let mut order = sigmas.to_vec();
+            if vertical {
+                order.reverse();
+            }
+            for sigma in order {
+                let mut frame = Vec::new();
+                for y in 0..height {
+                    for x in 0..width {
+                        let site = u16::try_from(if vertical { y } else { x })
+                            .map_err(|error| error.to_string())?;
+                        frame.extend([partial_step(site, sigma, low, span); 3]);
+                    }
+                }
+                focus.add_frame(&frame)?;
+            }
+            let output = focus.finish()?;
+            let mut previous = low;
+            for column in 0_u16..256 {
+                let index = usize::from(column);
+                let pixel = if vertical {
+                    index.saturating_mul(width)
+                } else {
+                    index
+                };
+                let sample = output
+                    .as_chunks::<3>()
+                    .0
+                    .get(pixel)
+                    .ok_or("Missing edge pixel.")?[0];
+                let target = partial_step(column, best, low, span);
+                if sample < previous - 0.002 || (sample - target).abs() > 0.035 {
+                    return Err(format!(
+                        "Soft edge {sigmas:?} at {column}: {previous} to {sample}, expected {target}"
+                    ));
+                }
+                previous = sample;
+            }
+        }
+    }
+    Ok(())
+}

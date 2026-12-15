@@ -125,3 +125,31 @@ fn invalid_requests_do_not_produce_a_result() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Even a sweep stopping short of focus must not split an aligned contour.
+/// # Errors
+/// Returns a device failure, halo, or avoidable defocus.
+#[test]
+fn parfait_retains_partially_focused_edges() -> Result<(), String> {
+    cases::parfait_partial_focus_contract(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
+/// Include the partial-focus scratch plane in both preflight and allocation.
+/// # Errors
+/// Returns an incorrect admission decision at either side of the exact limit.
+#[test]
+fn partial_focus_budget_matches_preflight() -> Result<(), String> {
+    let device = cubecl::Device::Hip(cubecl::device::AmdDevice::default());
+    let estimate = pancake::job::MemoryEstimate::for_stack(
+        [256, 9],
+        2,
+        pancake::config::JobSettings::default(),
+    )?;
+    let bytes = 256 * 9 * 72 + (3 + 257) * 8;
+    if estimate.fusion_bytes != bytes
+        || ParfaitAccumulator::new(&device, 256, 9, 3, bytes.saturating_sub(1)).is_ok()
+    {
+        return Err("Parfait omitted scratch from the working budget.".into());
+    }
+    ParfaitAccumulator::new(&device, 256, 9, 3, bytes).map(|_| ())
+}

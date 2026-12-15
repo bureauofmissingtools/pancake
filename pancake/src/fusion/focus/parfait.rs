@@ -9,6 +9,7 @@ use kernel::{composite, measure_weights, resolve_weights, smooth_corrections, sm
 use super::{FocusState, ImageShape, Submission, elementwise, reflect, upload};
 
 mod filter;
+mod partial;
 
 /// Radius of the edge-guided blend-weight filter in each axis.
 pub(super) const WEIGHT_RADIUS: usize = 20;
@@ -222,10 +223,21 @@ impl Context {
             dim,
             frame.clone().into_arg(),
             state.energy.clone().into_arg(),
+            state.luma.clone().into_arg(),
             coverage_arg().into(),
             shape.width,
             shape.height,
             self.probe,
+        );
+        // Reuse the context intermediate before its horizontal pass and after its vertical pass.
+        partial::spread::launch(
+            client,
+            groups.clone(),
+            dim,
+            state.luma.clone().into_arg(),
+            state.partial.clone().into_arg(),
+            shape.width,
+            1_usize,
         );
         filter::direct::launch(
             client,
@@ -257,6 +269,15 @@ impl Context {
             &state.energy,
             self.radius,
             false,
+        );
+        partial::spread::launch(
+            client,
+            groups.clone(),
+            dim,
+            state.partial.clone().into_arg(),
+            state.luma.clone().into_arg(),
+            shape.area,
+            shape.width,
         );
         // Reuse the contextual plane for the per-pixel correction after its vote is read.
         measure_weights::launch(
@@ -490,6 +511,7 @@ fn adjacent(site: usize, count: usize) -> (usize, usize) {
 fn coherent_energy(
     frame: &Tensor<f32>,
     energy: &mut Tensor<f32>,
+    seeds: &mut Tensor<f32>,
     coverage: ComptimeOption<Box<[u32]>>,
     width: usize,
     height: usize,
@@ -506,6 +528,7 @@ fn coherent_energy(
     let top = top * width;
     let middle = y * width;
     let bottom = bottom * width;
+    seeds[pixel] = -1.0_f32;
     // An incomplete derivative stencil supplies no focus evidence.
     if !covered(&coverage, top + left)
         || !covered(&coverage, top + x)
@@ -581,10 +604,12 @@ fn coherent_energy(
         supported += span_squared * weight;
     }
     let trusted = 0.5 * f32::min(total, supported);
+    seeds[pixel] = 0.0_f32;
     energy[pixel] = if trusted > 0.0 {
         let wide = coarse_variation(
             frame, &coverage, pixel, width, height, distance, false, false,
         );
+        seeds[pixel] = partial::seed(frame, &coverage, pixel, width, height, trusted, wide);
         let one_code = 1.0_f32 / 255.0_f32;
         let noise = one_code * one_code;
         let detail = f32::min(1.0, (trusted + noise) / (0.125 * wide + noise));
@@ -944,6 +969,13 @@ mod kernel {
                 distance,
                 radius,
             );
+            // The vertical taper left a dimensionless confidence in the log scratch.
+            // A flat observation has weight (5/255)^12. Even the most convincing
+            // partial edge gets at most one two-thousandth of that fallback.
+            let floor = 5.0_f32 / 255.0_f32;
+            let square = floor * floor;
+            let sixth = square * square * square;
+            let weight = f32::max(weight, logs[pixel] * (0.0005 * sixth * sixth));
             // Some runtimes flush subnormal values to zero. Keep the weight
             // finite in log space even for extreme, scene-linear RGB.
             logs[pixel] = f32::ln(f32::max(f32::MIN_POSITIVE, weight));

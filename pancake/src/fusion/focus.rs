@@ -70,6 +70,8 @@ struct FocusState {
     client: Client,
     /// Single-channel input reused between energy and horizontal aggregation.
     luma: TensorHandle,
+    /// Horizontal support for partially focused contours.
+    partial: TensorHandle,
     /// Spatial contrast energy.
     energy: TensorHandle,
     /// Current frame focus map.
@@ -99,10 +101,13 @@ impl fmt::Debug for FocusState {
 }
 
 impl ParfaitAccumulator {
+    /// Host and device working set, including four reusable scalar scratch planes.
+    const BYTES_PER_PIXEL: usize = 72;
+
     /// Validate a reference grid, the focus window, and a logical memory budget.
     ///
-    /// The image working set reserves 72 bytes per pixel, including the
-    /// contextual evidence plane, plus space for both Gaussian stencils.
+    /// The 72-byte per-pixel budget includes five scalar planes (four scratch
+    /// planes and the running score). Both Gaussian stencils are budgeted separately.
     /// Runtime pools and compiler overhead are outside this logical budget.
     ///
     /// # Errors
@@ -143,7 +148,7 @@ impl ParfaitAccumulator {
         };
         crate::validate_working_budget(
             area,
-            72_usize.saturating_add(additional),
+            Self::BYTES_PER_PIXEL.saturating_add(additional),
             bytes.saturating_sub(overhead),
         )
     }
@@ -152,7 +157,7 @@ impl ParfaitAccumulator {
     pub(crate) fn minimum_bytes(area: usize, kernel: u16) -> usize {
         let window = kernel | 1;
         let coefficients = window.saturating_add(parfait::Context::width(window));
-        area.saturating_mul(72)
+        area.saturating_mul(Self::BYTES_PER_PIXEL)
             .saturating_add(usize::from(coefficients).saturating_mul(8))
     }
 
@@ -447,6 +452,7 @@ impl FocusState {
             full_coverage: bind_full_coverage
                 .then(|| super::buffers::upload_full_coverage(&client, shape.area)),
             luma: empty(&client, shape.area),
+            partial: empty(&client, shape.area),
             energy: empty(&client, shape.area),
             weights: empty(&client, shape.area),
             scores: empty(&client, shape.area),
