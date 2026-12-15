@@ -8,8 +8,8 @@ generator research to identify visible defects and compare scene-generation
 rules. Record file integrity, focus coverage, and repeatability as generator
 diagnostics. Publish every completed stack in production.
 
-Use the [asset-grading rubric](synth-asset-grading.md) to review the visible
-contribution of a single asset across its intended uses in Synth.
+For a single asset use the [Gaussian PLY rubric](synth-asset-grading.md)
+or the [Blender Cycles rubric](synth-blender-asset-grading.md).
 
 ## Prepare the review images
 

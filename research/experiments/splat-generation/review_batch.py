@@ -28,23 +28,23 @@ def publish(path, data):
     temporary.replace(path)
 
 
-def prepare(inputs, *, exhaustive=False, reuse_only=False):
+def prepare(inputs, *, exhaustive=False, reuse_only=False, protocol=review):
     if not isinstance(inputs, list) or not inputs:
         raise ValueError("Expected an ordered nonempty array of path/prompt objects")
-    root = Path(mkdtemp(prefix="splat-batch.", dir="/tmp"))
+    root = Path(mkdtemp(prefix="asset-batch.", dir="/tmp"))
     packets = []
     for i, item in enumerate(inputs, 1):
         try:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not item["path"]:
-                raise ValueError("Missing PLY path")
-            index = review.prepare_packet(Path(item["path"]), item.get("prompt"))
+                raise ValueError("Missing asset path")
+            index = protocol.prepare_packet(Path(item["path"]), item.get("prompt"))
             packet = index["packets"][0]
         except (OSError, ValueError, RuntimeError) as exc:
             packet = {"error": str(exc)}
         packets.append(packet)
         if "error" in packet:
             publish(root / f"locked-{i}.json", {"error": packet["error"]})
-    publish(root / "batch.json", dict(rubric=review.RUBRIC, packets=packets,
+    publish(root / "batch.json", dict(rubric=protocol.RUBRIC, packets=packets,
                                       exhaustive=exhaustive, reuse_only=reuse_only))
     return dict(directory=str(root), count=len(packets),
                 inspect=[i for i, p in enumerate(packets, 1) if "error" not in p])
@@ -59,6 +59,7 @@ def required(packet, points, exhaustive):
             needs.update(DETAIL)
         if points["optical_behavior"] >= 85:
             needs.update(MOTION)
+            needs.update(packet.get("optical_checks", {}))
     return needs
 
 
@@ -69,7 +70,13 @@ def evidence(packet, ids):
                  *(f"macro/{k}/strip.png" for k in REGIONS)]
     else:
         names = []
-    names.extend(EVIDENCE[key] for key in sorted(ids - {"full"}))
+    names.extend(EVIDENCE[key] for key in sorted(ids & EVIDENCE.keys()))
+    for key, path in packet.get("detail_checks", {}).items():
+        if "full" in ids or key in ids:
+            names.append(path)
+    for key, files in packet.get("optical_checks", {}).items():
+        if "full" in ids or key in ids:
+            names.extend(files)
     return [str(folder / name) for name in dict.fromkeys(names)]
 
 
@@ -102,9 +109,10 @@ def submit(root, i, packet, assessment, exhaustive):
     defects = assessment.get("defects", [])
     checked = assessment.get("checked", [])
     requests = assessment.get("escalate", [])
+    allowed = {"full", *EVIDENCE, *packet.get("optical_checks", {})}
     for ids in (checked, requests):
-        if not isinstance(ids, list) or not all(isinstance(k, str) and (k == "full" or k in EVIDENCE) for k in ids):
-            raise ValueError("Use a numbered view, detail:A–D, motion:A–D or full")
+        if not isinstance(ids, list) or not all(isinstance(k, str) and k in allowed for k in ids):
+            raise ValueError("Unknown evidence ID")
     full = "full" in checked
     review.validate_assessment(points, defects, full)
     pending = root / f"required-{i}.json"
@@ -114,7 +122,7 @@ def submit(root, i, packet, assessment, exhaustive):
     # A full pass includes all macro inspections, but not every numbered view.
     done = set(checked)
     if full:
-        done.update([*DETAIL, *MOTION, "001", "064"])
+        done.update([*DETAIL, *MOTION, *packet.get("optical_checks", {}), "001", "064"])
     missing = needs - done
     if missing:
         publish(pending, sorted(needs))
@@ -189,13 +197,13 @@ def advance(root, batch, reply=None, position=None):
                 result = {"final": -1, "error": str(exc)}
             publish(result_path, result)
         results.append({**assessment, **read(result_path), "position": i, "packet": packet.get("packet"),
-                        "prompt": packet.get("prompt"), "rubric": review.RUBRIC})
+                        "prompt": packet.get("prompt"), "rubric": batch.get("rubric", review.RUBRIC)})
     publish(root / "results.json", results)
     return dict(grades=[r["final"] for r in results], report=str(root / "results.json"))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def main(protocol=review):
+    parser = argparse.ArgumentParser(description=protocol.__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("prepare", help="Prepare an ordered JSON list of path/prompt pairs")
     create.add_argument("inputs", type=Path)
@@ -212,11 +220,12 @@ def main():
             command.add_argument("position", type=int)
     args = parser.parse_args()
     if args.command == "prepare":
-        result = prepare(read(args.inputs), exhaustive=args.exhaustive, reuse_only=args.reuse_only)
+        result = prepare(read(args.inputs), exhaustive=args.exhaustive, reuse_only=args.reuse_only,
+                         protocol=protocol)
     else:
         root = args.directory
         batch = read(root / "batch.json")
-        if batch["rubric"] != review.RUBRIC:
+        if batch["rubric"] != protocol.RUBRIC:
             parser.error("Prepare a batch with the current rubric")
         with review.exclusive(root / "batch.lock"):
             if args.command in ("inspect", "submit"):

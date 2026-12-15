@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gaussian splats · Stackroom</title>
+  <title>3D assets · Stackroom</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/splats.css">
   <link rel="modulepreload" href="/splat-viewer.js">
@@ -18,7 +18,7 @@
     </div>
     <nav class="command-group workspace-tabs" aria-label="Workspace">
       <a class="button quiet" href="/" id="focus-stacks-link">Focus stacks</a>
-      <a class="button quiet" href="/splats" aria-current="page">Gaussian splats</a>
+      <a class="button quiet" href="/splats" aria-current="page">3D assets</a>
     </nav>
   </header>
 
@@ -26,8 +26,8 @@
   <main class="splat-workspace">
     <aside class="splat-library" aria-labelledby="library-title">
       <div class="splat-pane-heading">
-        <h1 id="library-title">Saved splats</h1>
-        <button id="refresh-splats" class="quiet" type="button" title="Rescan saved splats">Refresh</button>
+        <h1 id="library-title">Saved assets</h1>
+        <button id="refresh-splats" class="quiet" type="button" title="Rescan saved assets">Refresh</button>
       </div>
       <div class="splat-library-tools">
         <label class="control">Filter assets
@@ -39,7 +39,7 @@
           <ul id="splat-missing-list"></ul>
         </details>
       </div>
-      <ul id="splat-assets" class="splat-assets" aria-label="Gaussian splat assets"></ul>
+      <ul id="splat-assets" class="splat-assets" aria-label="3D assets"></ul>
     </aside>
 
     <section class="splat-view" aria-labelledby="splat-active-title">
@@ -61,16 +61,17 @@
           <select id="splat-renderer">
             <option value="spark" selected>Spark (client)</option>
             <option value="server">Server</option>
+            <option value="cycles" disabled hidden>Blender Cycles</option>
           </select>
         </label>
         <a id="download-splat" class="button quiet" hidden download>Save PLY</a>
       </div>
-      <div id="splat-viewport" class="splat-viewport" role="region" tabindex="0" aria-label="Gaussian splat viewport" aria-describedby="camera-help">
+      <div id="splat-viewport" class="splat-viewport" role="region" tabindex="0" aria-label="3D asset viewport" aria-describedby="camera-help">
         <video id="splat-video" muted playsinline aria-hidden="true" hidden></video>
         <div id="splat-still" aria-hidden="true" hidden></div>
         <div id="splat-placeholder" class="splat-placeholder" role="status">
-          <p id="splat-message">Select a saved splat or generate an asset.</p>
-          <progress id="splat-progress" aria-label="Gaussian splat loading" hidden></progress>
+          <p id="splat-message">Select a saved asset or generate an asset.</p>
+          <progress id="splat-progress" aria-label="3D asset loading" hidden></progress>
         </div>
       </div>
       <fieldset id="splat-camera" class="splat-camera" aria-label="Camera controls" disabled>
@@ -94,9 +95,15 @@
 
     <aside class="splat-generate" aria-labelledby="generate-splats-title">
       <div class="splat-pane-heading">
-        <h2 id="generate-splats-title">Generate splats</h2>
+        <h2 id="generate-splats-title">Generate</h2>
       </div>
       <form id="splat-form">
+        <label class="control">Asset type
+          <select id="asset-type" name="asset_type">
+            <option value="splat">Gaussian splat</option>
+            <option value="blender">Blender object</option>
+          </select>
+        </label>
         <div class="control"><label for="splat-example">Example prompts</label>
           <select id="splat-example" disabled><option value="">Choose an example</option></select>
         </div>

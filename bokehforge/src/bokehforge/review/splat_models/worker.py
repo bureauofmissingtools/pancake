@@ -153,6 +153,10 @@ def shape(folder, job):
         pixels,
         views=settings["part_views"],
     )
+    if job.get("asset_type") == "blender":
+        stage("Saving surface samples and pigment")
+        np.savez(folder / "scaffold.npz", xyz=xyz, logs=logs, alpha=alpha, dc=sh[:, 0])
+        return
     stage("Rendering eight pose guides")
     guide(folder, xyz, rot, logs, alpha, sh, axial=True, broad=True)
     np.savez(

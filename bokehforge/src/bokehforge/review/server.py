@@ -646,7 +646,7 @@ class Handler(BaseHTTPRequestHandler):
             if part == "spark" and revision != requested_version:
                 raise KeyError("The Spark asset changed. Reopen the splat.")
             if session is not None:
-                expected = session.asset["mesh_version" if part == "mesh" else "ply_version"]
+                expected = session.asset[f"{part}_version"]
                 if requested_version != expected or revision != expected:
                     raise KeyError("The Gaussian asset changed while opening the viewport")
                 if part == "ply":
@@ -858,9 +858,9 @@ def main(argv=None, *, reload_worker=None):
     stackers.add_argument("--lapstack", help="Path to the Lapstack CLI")
     stackers.add_argument("--openfocus", help="Path to openfocus")
     stackers.add_argument("--helicon", help="Path to the Helicon Focus executable or macOS app bundle")
-    splats = parser.add_argument_group("Gaussian splats")
+    splats = parser.add_argument_group("3D assets")
     splats.add_argument("--splat-store", type=Path, help="Splat library and generation directory under the shared data root by default")
-    splats.add_argument("--splat-root", type=Path, action="append", help="Additional saved Gaussian PLY file or directory, repeatable")
+    splats.add_argument("--splat-root", type=Path, action="append", help="Additional saved Gaussian PLY, Blender asset or directory, repeatable")
     splats.add_argument("--splat-model-archive", type=Path, help="Directory for splat inference code and runtime tools. Model weights use the Hugging Face cache.")
     splats.add_argument("--splat-model-python", type=Path, help="Python executable in the CUDA model environment")
     splats.add_argument("--splat-media-python", type=Path,

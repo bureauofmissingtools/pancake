@@ -1,4 +1,4 @@
-"""Serve a PlayCanvas viewport as live WebRTC video and revision-bound stills."""
+"""Serve PlayCanvas and Cycles viewports with revision-bound previews and stills."""
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +23,7 @@ from wsproto.connection import ConnectionState
 from wsproto.events import BytesMessage, CloseConnection, Ping, TextMessage
 from wsproto.utilities import RemoteProtocolError
 
+from .cycles import CyclesWorker
 from .splat_media import HEADER, START_BITRATE
 from .splat_runtime import MEDIA_WORKER, RuntimeSetup
 from .websocket import accept_websocket
@@ -185,15 +186,15 @@ class SplatViews:
         self.sessions = {}
         self.closed = False
 
-    def serve(self, handler, asset):
+    def serve(self, handler, asset, *, blend_path=None):
         with self.lock:
             if self.closed or len(self.sessions) >= 4:
-                handler.json(503, {"error": "All Stackroom splat viewports are in use."})
+                handler.json(503, {"error": "All Stackroom 3D viewports are in use."})
                 return
             session = SplatView(asset, handler, self.ice)
             self.sessions[session.token] = session
         try:
-            session.serve(self.runtime)
+            session.serve(self.runtime, blend_path=blend_path)
         finally:
             session.close()
             with self.lock:
@@ -231,7 +232,7 @@ class SplatView:
         self.media_lock = Lock()
         self.viewer = None
         self.worker = None
-        self.browser = None
+        self.renderer_process = None
         self.media = None
         self.profile = None
         self.start_timeout = None
@@ -279,10 +280,11 @@ class SplatView:
                     timer.cancel()
             for wire in (self.worker, self.viewer):
                 if wire is not None:
-                    wire.close()
-            browser, media, profile = self.browser, self.media, self.profile
+                    with suppress(OSError):
+                        wire.close()
+            renderer, media, profile = self.renderer_process, self.media, self.profile
         self.still_encoder.shutdown(wait=False, cancel_futures=True)
-        stop_process(browser, group=True)
+        stop_process(renderer, group=True)
         stop_process(media)
         if media is not None:
             with suppress(OSError):
@@ -322,9 +324,9 @@ class SplatView:
     def renderer_timeout(self):
         with self.lock:
             if not self.closed and not self.ready:
-                self.fail("The server GPU did not finish loading the splat.")
+                self.fail("The server renderer did not finish loading the asset.")
 
-    def serve(self, setup):
+    def serve(self, setup, *, blend_path=None):
         ws = accept_websocket(self.handler)
         if ws is None:
             return
@@ -333,21 +335,30 @@ class SplatView:
                 if self.closed:
                     return
                 self.viewer = ViewSocket(self.handler, ws)
-            runtime = setup.prepare(self.setup_progress)
+            runtime = setup.prepare(self.setup_progress) if blend_path is None else None
             with self.lock:
                 if self.closed:
                     return
-                self.media = subprocess.Popen([runtime.python, str(MEDIA_WORKER)], env=runtime.env,
-                                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-                Thread(target=self.read_media, name="splat-media", daemon=True).start()
                 self.profile = TemporaryDirectory(prefix="stackroom-render-")
-                host, port = self.handler.server.server_address
-                if host == "0.0.0.0":
-                    host = "127.0.0.1"
-                self.browser = start_browser(runtime, self.profile.name,
-                                             f"http://{host}:{port}/splat-render.html#{self.token}")
-                self.start_timeout = Timer(45, self.renderer_timeout)
+                self.start_timeout = Timer(120 if blend_path else 45, self.renderer_timeout)
                 self.start_timeout.daemon = True
+                if blend_path is not None:
+                    # Cycles uses the acknowledged WebSocket preview path. No
+                    # Chromium, WebRTC negotiation or video codec is needed.
+                    self.video_disabled = True
+                    self.setup_progress("Opening the asset in Blender Cycles…")
+                    self.worker = CyclesWorker(blend_path, self.asset["blend_version"], self.profile.name)
+                    self.renderer_process = self.worker.process
+                    Thread(target=self.read_cycles, name="stackroom-cycles", daemon=True).start()
+                else:
+                    self.media = subprocess.Popen([runtime.python, str(MEDIA_WORKER)], env=runtime.env,
+                                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                    Thread(target=self.read_media, name="splat-media", daemon=True).start()
+                    host, port = self.handler.server.server_address
+                    if host == "0.0.0.0":
+                        host = "127.0.0.1"
+                    url = f"http://{host}:{port}/splat-render.html#{self.token}"
+                    self.renderer_process = start_browser(runtime, self.profile.name, url)
                 self.start_timeout.start()
             for message in self.viewer.messages():
                 op = message.get("op")
@@ -368,6 +379,27 @@ class SplatView:
                     raise ValueError("Unexpected viewport control message.")
         except (OSError, ValueError, AttributeError, RemoteProtocolError) as error:
             self.fail(str(error))
+
+    def read_cycles(self):
+        try:
+            with self.worker.process.stdout:
+                info = self.worker.read()
+                self.setup_progress(f"Rendering in Cycles ({info['backend']})…")
+                self.renderer_ready(info["bounds"], info["backend"], radius=info["radius"])
+                while not self.closed:
+                    self.receive_pixels(self.worker.read())
+        except (OSError, KeyError, ValueError, RemoteProtocolError) as error:
+            if not self.closed:
+                self.fail(str(error))
+
+    def renderer_ready(self, bounds, adapter, *, radius=None):
+        with self.lock:
+            if self.closed:
+                return
+            self.ready = True
+            self.start_timeout.cancel()
+            self.dispatch()
+        self.send("ready", bounds=bounds, adapter=adapter, radius=radius)
 
     def read_media(self):
         try:
@@ -417,11 +449,7 @@ class SplatView:
                 if isinstance(message, bytes):
                     self.receive_pixels(message)
                 elif message["op"] == "ready":
-                    with self.lock:
-                        self.ready = True
-                        self.start_timeout.cancel()
-                        self.dispatch()
-                    self.send("ready", bounds=message["bounds"], adapter=message["adapter"])
+                    self.renderer_ready(message["bounds"], message["adapter"])
                 elif message["op"] == "progress":
                     self.send("progress", percent=message.get("percent"), message=message.get("message"))
                 elif message["op"] == "error":
@@ -470,7 +498,7 @@ class SplatView:
                 scale = min(1, 640 / max(pose["size"]))
                 width, height = (max(1, round(edge * scale)) for edge in pose["size"])
                 fps = 0  # No video encoder for a standalone preview.
-                self.next_frame = now + 1 / 15
+                self.next_frame = now + 1 / (30 if self.asset.get("format") == "blend" else 15)
             else:
                 size = motion_size(*pose["size"], self.bitrate)
                 if (self.quality is None or self.quality[0] != pose["size"] or size[0] < self.quality[1][0]

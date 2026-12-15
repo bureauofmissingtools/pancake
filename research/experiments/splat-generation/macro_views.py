@@ -68,7 +68,9 @@ def select_regions(folder, frames, points, radius):
     choices = {key: [] for key in REGIONS}
     for name, frame in frames.items():
         with Image.open(folder / "views" / f"{name}.png") as image:
-            for key, option in candidates(name, frame, points, radius, image):
+            # Cycles supplies first-hit points per view, PLYs share one cloud.
+            visible = points(name, frame) if callable(points) else points
+            for key, option in candidates(name, frame, visible, radius, image):
                 choices[key].append(option)
 
     regions, selected = {}, []

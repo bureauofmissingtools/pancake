@@ -69,7 +69,7 @@ uv run --project bokehforge --frozen bokehforge review
 ```
 
 See the [Stackroom guide](docs/review.md) for dataset selection, stacker setup, and rating export.
-Open **Gaussian splats** to explore saved assets in your browser with Spark or switch to the server renderer. The first Spark conversion uses Cargo on the server. You can also generate a standalone PLY from a prompt. Generation needs an NVIDIA GPU on Linux and an OpenAI-compatible image service. [Splat viewer and generation](docs/review.md#view-and-generate-gaussian-splats)
+Open **3D assets** to inspect a `.blend` file in Blender Cycles or a Gaussian PLY with Spark or the server renderer. Start Stackroom with `--splat-root PATH` to include a trusted asset or directory. [Blender viewer setup](docs/review.md#blender-cycles) covers installation and file preparation. The first Spark conversion uses Cargo on the server. Choose **Gaussian splat** or **Blender object** in the **Generate** sidebar to create a standalone PLY or editable Blender mesh from a prompt. Generation needs an NVIDIA GPU on Linux and an OpenAI-compatible image service. [3D viewer and generation](docs/review.md#view-and-generate-3d-assets)
 
 ## Compare image-interest heatmaps
 

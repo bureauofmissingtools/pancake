@@ -17,10 +17,10 @@ export class RemoteSplat {
   open(asset) {
     const address = new URL("/api/splats/render", location.href);
     address.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    address.search = new URLSearchParams({ id: asset.id, v: asset.ply_version, mesh: asset.mesh_version ?? "" });
+    address.search = new URLSearchParams({ id: asset.id, v: asset.blend_version ?? asset.ply_version, mesh: asset.mesh_version ?? "" });
     const socket = this.socket = new WebSocket(address);
     socket.addEventListener("open", () => {
-      this.startVideo().catch(() => this.disableVideo());
+      if (asset.format !== "blend") this.startVideo().catch(() => this.disableVideo());
     });
     socket.addEventListener("message", ({ data }) => {
       this.receive(JSON.parse(data)).catch((error) => { if (!this.closed) this.fail(error.message); });
@@ -89,6 +89,7 @@ export class RemoteSplat {
       case "error": this.fail(message.message); break;
       case "progress": this.onProgress(message.percent ?? null, message.message); break;
       case "ready":
+        this.subjectRadius = message.radius;
         this.ready?.(message.bounds);
         this.rejectReady = null;
         break;

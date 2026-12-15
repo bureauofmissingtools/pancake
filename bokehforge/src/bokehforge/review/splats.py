@@ -17,19 +17,22 @@ from filelock import FileLock, Timeout
 from .splat_library import SplatLibrary, file_revision, read_object
 from .splat_models.endpoint import DEFAULT_BASE_URL, api_endpoint
 from .splat_models.prompt import EXAMPLE_PROMPTS, export_asset, prompt_request
-from .splat_models.runtime import atomic_json, retry
+from .splat_models.runtime import atomic_json, retry, sha256
 from .splat_render import SplatViews
 from .splat_spark import SparkCache
 
 
 GENERATOR = Path(__file__).with_name("splat_models") / "setup.py"
+METHODS = {"splat": "Text-to-splat", "blender": "Text-to-Blender"}
 ACTIVE = {"queued", "running", "stopping"}
 JOB_STATUSES = ACTIVE | {"completed", "failed", "cancelled", "interrupted"}
 
 
 def resumable(job):
     """Only replay complete, validated requests for the current generator."""
-    if job.get("method") != "Text-to-splat" or job["count"] != 1 or job.get("completed", 0) != 0:
+    kind = job.get("asset_type", "splat")
+    if (not isinstance(kind, str) or kind not in METHODS or job.get("method") != METHODS[kind]
+            or job["count"] != 1 or job.get("completed", 0) != 0):
         return False
     try:
         subject = prompt_request({"prompt": job["prompt"], "seed": job["seed"]})
@@ -115,6 +118,7 @@ class Splats:
     def _public(self, job):
         data = {key: job.get(key) for key in ("id", "method", "label", "count", "completed", "status", "stage",
                                               "created", "last_asset", "error")}
+        data["asset_type"] = job.get("asset_type", "splat")
         data["can_retry"] = job["status"] == "failed" and resumable(job)
         return data
 
@@ -142,14 +146,21 @@ class Splats:
             state = asset.path.stat()
             mesh_version = file_revision(asset.mesh.stat()) if asset.mesh else None
         except FileNotFoundError as exc:
-            raise KeyError("Splat asset file unavailable") from exc
-        return {**asset.data, "bytes": state.st_size, "ply_version": file_revision(state), "mesh_version": mesh_version}
+            raise KeyError("Asset file unavailable") from exc
+        return {**asset.data, "bytes": state.st_size, "mesh_version": mesh_version,
+                f"{asset.data['format']}_version": file_revision(state)}
 
     def render(self, handler, asset_id, version, mesh_version):
-        asset = self.detail(asset_id)
-        if version != asset["ply_version"] or mesh_version != asset["mesh_version"]:
-            raise KeyError("The Gaussian asset changed. Refresh the library.")
-        self.views.serve(handler, asset)
+        with self.lock:
+            asset = self.detail(asset_id)
+            kind = asset["format"]
+            if version != asset[f"{kind}_version"] or mesh_version != asset["mesh_version"]:
+                raise KeyError("The asset changed. Refresh the library.")
+            source = self.file(asset_id, kind)
+        if kind == "blend":
+            self.views.serve(handler, asset, blend_path=source)
+        else:
+            self.views.serve(handler, asset)
 
     def file(self, asset_id, part):
         with self.lock:
@@ -180,6 +191,9 @@ class Splats:
         if not isinstance(form, dict):
             raise ValueError("Send a text prompt.")
         form = form.copy()
+        kind = form.pop("asset_type", "splat")
+        if not isinstance(kind, str) or kind not in METHODS:
+            raise ValueError("Choose a Gaussian splat or Blender object.")
         endpoint = api_endpoint(form.pop("openai_base_url", DEFAULT_BASE_URL))
         subject = prompt_request(form)
         with self.lock:
@@ -188,7 +202,8 @@ class Splats:
             job_id = token_hex(12)
             if "seed" not in subject:
                 subject["seed"] = randbits(32)
-            job = {**subject, "openai_base_url": endpoint, "id": job_id, "method": "Text-to-splat",
+            job = {**subject, "openai_base_url": endpoint, "id": job_id, "method": METHODS[kind],
+                   "asset_type": kind,
                    "status": "queued", "completed": 0, "count": 1,
                    "created": datetime.now(timezone.utc).isoformat(), "stage": "Waiting for the generator"}
             (self.store / "jobs").mkdir(parents=True, exist_ok=True)
@@ -202,7 +217,7 @@ class Splats:
                 raise KeyError("Generation batch unavailable")
             job = self.jobs[job_id]
             if job["status"] != "failed" or not resumable(job):
-                raise ValueError("Only failed text-to-splat jobs with saved settings can be retried.")
+                raise ValueError("Only failed generation jobs with saved settings can be retried.")
             return self._enqueue({**job, "status": "queued", "stage": "Retry queued", "error": None,
                                   "queued_at": datetime.now(timezone.utc).isoformat()})
 
@@ -215,7 +230,7 @@ class Splats:
                 raise ValueError("This job has already been retried.")
             self._save(job)
         except Timeout as exc:
-            raise ValueError("Another Stackroom server is generating splats in this store") from exc
+            raise ValueError("Another Stackroom server is generating assets in this store") from exc
         except Exception:
             if self.worker is None:
                 self.queue_lock.release()
@@ -287,24 +302,30 @@ class Splats:
             with FileLock(self.device_lock, timeout=0), log.open("a", encoding="utf-8", buffering=1) as stream:
                 self._generate(job, output, stream)
         except Timeout as exc:
-            raise RuntimeError("Another Stackroom server is generating splats in this workspace") from exc
+            raise RuntimeError("Another Stackroom server is generating assets in this workspace") from exc
 
     @staticmethod
     def _prepare_request(job, output):
         request = output / "request.json"
         subject = {k: job[k] for k in ("prompt", "seed", "extent_m")}
+        if job.get("asset_type") == "blender":
+            subject["asset_type"] = "blender"
         if request.exists():
             checkpoint = read_object(request)
             saved = checkpoint.get("job", {})
             if (checkpoint.get("openai_base_url") != job["openai_base_url"]
-                    or not isinstance(saved, dict) or any(saved.get(k) != v for k, v in subject.items())):
+                    or not isinstance(saved, dict)
+                    or saved.get("asset_type", "splat") != job.get("asset_type", "splat")
+                    or any(saved.get(k) != v for k, v in subject.items())):
                 raise ValueError("The generation checkpoint does not match this job.")
         else:
             atomic_json(request, {"job": subject, "openai_base_url": job["openai_base_url"]})
         return request
 
     def _generate(self, job, output, log):
-        log.write(f"Text-to-splat · seed {job['seed']}\n")
+        log.write(f"{job['method']} · seed {job['seed']}\n")
+        blend = job.get("asset_type") == "blender"
+        filename = "source.blend" if blend else "source.ply"
         finished = output.parent / "00000001"
         # A crash can happen after the atomic rename but before the job save.
         if not finished.exists():
@@ -314,12 +335,20 @@ class Splats:
                 command = [sys.executable, str(GENERATOR), *self.generator_args, "--generate", str(request)]
                 if not self._run_process(job, command, output, log, "Preparing generation"):
                     return
+                if blend:
+                    receipt = read_object(output / "generation.json")
+                    if (any(receipt.get(k) != job[k] for k in ("prompt", "seed", "extent_m"))
+                            or receipt.get("blend_sha256") != sha256(output / filename)):
+                        raise ValueError("The Blender receipt does not match the generated object.")
                 (output / ".generated").touch()
-            with self.lock:
-                if job["status"] != "running":
-                    return
-                self._state(job, stage="Calibrating the splat")
-            self._retry(job, "calibration", lambda: export_asset(output, job))
+            if blend:
+                (output / "scaffold.npz").unlink(missing_ok=True)
+            else:
+                with self.lock:
+                    if job["status"] != "running":
+                        return
+                    self._state(job, stage="Calibrating the splat")
+                self._retry(job, "calibration", lambda: export_asset(output, job))
         with self.lock:
             if job["status"] != "running":
                 return
@@ -327,7 +356,7 @@ class Splats:
                 (output / "request.json").unlink(missing_ok=True)
                 output.replace(finished)
             (finished / ".generated").unlink(missing_ok=True)
-            asset_id = self.library.add_generated(finished / "source.ply")
+            asset_id = self.library.add_generated(finished / filename)
             self.serial += 1
             self.last_asset = asset_id
             self._state(job, status="completed", completed=1, last_asset=asset_id, stage="Asset saved")

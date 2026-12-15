@@ -455,3 +455,12 @@ def test_hollow_preserves_rim_and_closed_end():
     np.testing.assert_array_equal(kept[:len(rim)], rim)
     assert not np.any((kept == center[0]).all(1))
     assert np.any((kept == center[-1]).all(1))
+
+
+def test_blender_studio_favors_diffuse_pigment():
+    from photography import studio_prompt
+
+    assert "directional lighting" in studio_prompt("a brass bead")
+    text = studio_prompt("a brass bead", blender=True)
+    assert "a brass bead" in text and "diffuse light tent" in text
+    assert "directional lighting" not in text

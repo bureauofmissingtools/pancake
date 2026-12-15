@@ -24,6 +24,7 @@ if (initialURL.searchParams.has("detail")) {
 let loadedId;
 let viewer;
 let currentAsset;
+let plyRenderer = "spark";
 let viewing = 0;
 let submitting = false;
 
@@ -64,7 +65,7 @@ function assetVersion(data) {
 
 function summary(asset) {
   return [asset.method, asset.seed == null ? null : `seed ${asset.seed}`,
-    `${formatter.format(asset.gaussians)} Gaussians`].filter(Boolean).join(" · ");
+    asset.format === "blend" ? ".blend" : `${formatter.format(asset.gaussians)} Gaussians`].filter(Boolean).join(" · ");
 }
 
 function renderLibrary() {
@@ -92,6 +93,16 @@ function renderLibrary() {
     : `${formatter.format(entries.size)} saved`;
 }
 
+function selectRenderer(asset) {
+  const blend = asset?.format === "blend";
+  const renderer = $("splat-renderer");
+  for (const option of renderer.options) {
+    option.disabled = option.hidden = (option.value === "cycles") !== blend;
+  }
+  renderer.value = blend ? "cycles" : plyRenderer;
+  renderer.disabled = blend;
+}
+
 function applyLibrary(data) {
   libraryVersion = assetVersion(data);
   entries.clear();
@@ -99,6 +110,8 @@ function applyLibrary(data) {
   const missing = $("splat-missing");
   missing.hidden = !data.unavailable.length;
   $("splat-missing-list").replaceChildren(...data.unavailable.map((message) => node("li", message)));
+  if (currentAsset?.format === "blend" &&
+      currentAsset.blend_version !== entries.get(selectedId)?.blend_version) loadedId = undefined;
   if (selectedId && !entries.has(selectedId)) {
     ++viewing;
     viewer?.clear();
@@ -109,13 +122,14 @@ function applyLibrary(data) {
   renderLibrary();
   if (selectedId && loadedId !== selectedId) openAsset(selectedId);
   else if (!selectedId) {
+    selectRenderer(null);
     $("splat-active-title").textContent = "3D viewer";
     $("splat-active-meta").textContent = "";
     $("splat-view-mode").hidden = true;
     $("download-splat").hidden = true;
     $("splat-camera").disabled = true;
-    setViewport(entries.size ? "Select a saved splat to inspect it in 3D."
-      : "Add saved PLYs to the library or queue a generation batch.");
+    setViewport(entries.size ? "Select a saved asset to inspect it in 3D."
+      : "Add PLY or Blender files to the library or generate a splat.");
   }
 }
 
@@ -152,7 +166,7 @@ const cameraControls = { fov: $("camera-fov"), views: $("camera-views"), mode: $
 
 async function renderAsset(asset, run) {
   $("splat-active-meta").textContent = summary(asset);
-  setViewport("Opening Gaussian splats…", null);
+  setViewport(asset.format === "blend" ? "Opening Blender Cycles…" : "Opening Gaussian splats…", null);
   const ready = await viewer.load(asset, (percent, message) => {
     if (run !== viewing) return;
     setViewport(message ?? (percent === 100 ? "Decoding Gaussian splats…" : "Loading Gaussian splats…"), percent);
@@ -193,9 +207,12 @@ async function openAsset(id) {
   $("splat-camera").disabled = true;
   const download = $("download-splat");
   download.hidden = false;
-  download.href = query("/api/splats/file", { id, download: "1" });
+  const blend = preview.format === "blend";
+  selectRenderer(preview);
+  download.textContent = blend ? "Save .blend" : "Save PLY";
+  download.href = query("/api/splats/file", { id, part: blend ? "blend" : "ply", download: "1" });
   download.download = preview.filename;
-  setViewport("Opening Gaussian splats…", null);
+  setViewport("Opening asset…", null);
   try {
     const [asset, module] = await Promise.all([
       request(query("/api/splats/asset", { id })), import("./splat-viewer.js"),
@@ -222,12 +239,14 @@ async function openAsset(id) {
   } catch (error) {
     if (run === viewing) {
       loadedId = undefined;
-      setViewport(error.message || "The browser could not open this Gaussian PLY.");
+      setViewport(error.message || "The viewer could not open this asset.");
     }
   }
 }
 
 $("splat-renderer").addEventListener("change", async () => {
+  if ($("splat-renderer").value === "cycles") return;
+  plyRenderer = $("splat-renderer").value;
   if (!currentAsset) return;
   const run = ++viewing;
   loadedId = currentAsset.id;
@@ -281,6 +300,12 @@ $("camera-mode").addEventListener("change", (event) => {
 });
 
 const example = $("splat-example");
+const assetType = $("asset-type");
+assetType.addEventListener("change", () => {
+  $("splat-endpoint-note").textContent = assetType.value === "blender"
+    ? "The Stackroom host sends your prompt to this endpoint for one studio image. Blender runs on the host."
+    : "The Stackroom host sends your prompt and generated views to this endpoint.";
+});
 const prompt = $("splat-prompt");
 const baseUrl = $("splat-base-url");
 baseUrl.addEventListener("invalid", () => { $("splat-advanced").open = true; });
@@ -305,7 +330,7 @@ $("splat-form").addEventListener("submit", async (event) => {
   submitting = true;
   generationState();
   try {
-    const input = { prompt: prompt.value.trim(), openai_base_url: baseUrl.value.trim() };
+    const input = { asset_type: assetType.value, prompt: prompt.value.trim(), openai_base_url: baseUrl.value.trim() };
     const seed = $("splat-seed");
     if (seed.value !== "") input.seed = seed.valueAsNumber;
     await request("/api/splats/batches", input);
@@ -382,7 +407,7 @@ function renderBatches(jobs) {
       list.prepend(item);
     }
     const { detail, progress, error, open, cancel, retry } = parts;
-    detail.textContent = `${statusLabels[job.status]} · ${formatter.format(job.completed)} / ${formatter.format(job.count)} · ${job.stage}`;
+    detail.textContent = `${job.asset_type === "blender" ? "Blender" : "Splat"} · ${statusLabels[job.status]} · ${formatter.format(job.completed)} / ${formatter.format(job.count)} · ${job.stage}`;
     progress.max = job.count;
     progress.value = job.completed;
     error.hidden = !job.error;

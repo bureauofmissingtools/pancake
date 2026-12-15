@@ -299,7 +299,7 @@ def install_client(runtime):
 
 def bootstrap(runtime):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
-        raise RuntimeError("Automatic splat setup requires a Linux x86-64 CUDA host.")
+        raise RuntimeError("Automatic generation setup requires a Linux x86-64 CUDA host.")
     if runtime.pending_python.exists() or (runtime.managed and runtime.missing()):
         install_python(runtime)
     if not runtime.python.is_file():
@@ -393,7 +393,7 @@ def ensure_setup(runtime):
         runtime.archive.mkdir(parents=True, exist_ok=True)
         with FileLock(runtime.archive / ".stackroom-setup.lock", timeout=0):
             if runtime.needs_setup():
-                stage("Setting up splat generation")
+                stage("Setting up asset generation")
                 bootstrap(runtime)
     except Timeout as exc:
         raise RuntimeError(
@@ -404,6 +404,14 @@ def ensure_setup(runtime):
 def generate(runtime, request):
     payload = json.loads(request.read_text(encoding="utf-8"))
     job = payload["job"]
+    blender_job = job.get("asset_type") == "blender"
+    if blender_job:
+        from bokehforge.review.cycles import blender
+        from bokehforge.review.splat_models import blend
+
+        executable = shutil.which(blender())
+        if not executable:
+            raise RuntimeError("Install Blender on the Stackroom host or set BLENDER to its executable.")
     endpoint = payload.get(
         "openai_base_url", os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
     )
@@ -425,6 +433,10 @@ def generate(runtime, request):
         ("views", "pose photographs", runtime.client_python, client, api_env),
         ("fit", "surface fitting", runtime.python, worker, gpu_env),
     )
+    if blender_job:
+        # The native material will be shaded by Cycles. Stop before the
+        # additional image edits and directional radiance fit for PLYs.
+        steps = steps[:2]
     # Commit a checkpoint only after the child has closed all its outputs.
     # The studio child adds the image prompt and API receipt to the request.
     for index, (mode, label, python, script, env) in enumerate(steps, 1):
@@ -438,6 +450,9 @@ def generate(runtime, request):
         payload = json.loads(request.read_text(encoding="utf-8"))
         payload["completed_steps"] = index
         atomic_json(request, payload)
+    if blender_job:
+        blend.generate(request.parent, payload["job"], executable)
+        return 0
     (request.parent / "scaffold.npz").unlink(missing_ok=True)
     for guide in request.parent.glob("guide-*.png"):
         guide.unlink()

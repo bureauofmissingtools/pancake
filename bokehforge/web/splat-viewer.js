@@ -83,11 +83,11 @@ export class SplatViewer {
 
   prepareView(asset, bounds, keepCamera) {
     const size = bounds.getSize(new Vector3());
-    if (!Number.isFinite(size.length()) || bounds.isEmpty()) throw new Error("This PLY has no finite Gaussian bounds.");
+    if (!Number.isFinite(size.length()) || bounds.isEmpty()) throw new Error("This asset has no finite bounds.");
     this.asset = asset;
     this.cameraAssetId = asset.id;
     bounds.getCenter(this.target);
-    this.radius = Math.max(size.length() / 2, 1e-5);
+    this.radius = Math.max(this.renderer?.subjectRadius ?? size.length() / 2, 1e-5);
     if (asset.orbit_center) {
       const pivot = new Vector3().fromArray(asset.orbit_center);
       this.radius += this.target.distanceTo(pivot);
@@ -147,7 +147,7 @@ export class SplatViewer {
     const configure = bounds => this.prepareView(asset,
       new Box3(new Vector3().fromArray(bounds[0]), new Vector3().fromArray(bounds[1])), keepCamera);
     try {
-      if (backend === "spark") {
+      if (asset.format !== "blend" && backend === "spark") {
         const [{ ClientSplat }, info] = await Promise.all([
           import("./spark.js"), prepare(asset, token.signal, onProgress),
         ]);

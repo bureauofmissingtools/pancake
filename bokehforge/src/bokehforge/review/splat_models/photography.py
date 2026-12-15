@@ -29,7 +29,7 @@ def portrait(prompt):
     )
 
 
-def studio_prompt(prompt):
+def studio_prompt(prompt, *, blender=False):
     text = portrait(prompt)
     text += (
         " Select a camera direction from which functional openings are easy to inspect. "
@@ -53,9 +53,14 @@ def studio_prompt(prompt):
         " Orient any flared form with its broadest end uppermost and any narrowing base down. "
         "Keep the object intact, complete and uncut. No invented holes or punctures. "
         "If there is a real opening, make the depth inside legible with contact shadows. "
-        "Natural, directional lighting from the upper left showing fine relief."
     )
-    return text
+    if blender:
+        return text + (
+            "Use a large, diffuse light tent with balanced fill from every side. "
+            "Preserve surface pigment and fine relief, minimize sharp reflected light sources, "
+            "clipped highlights and strong cast shadows. Retain the requested material."
+        )
+    return text + "Natural, directional lighting from the upper left showing fine relief."
 
 
 def save(response, path):
@@ -70,7 +75,7 @@ def save(response, path):
 
 def studio(client, folder, job):
     stage("Generating the studio photograph")
-    job["image_prompt"] = studio_prompt(job["prompt"])
+    job["image_prompt"] = studio_prompt(job["prompt"], blender=job.get("asset_type") == "blender")
     output = folder / "studio.png"
     if output.is_file():
         # The image can be committed just before a shutdown interrupts the receipt.

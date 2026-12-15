@@ -54,17 +54,47 @@ Copy Stackroom’s URL to reopen the same scene, evaluation, source frame, refer
 
 Ratings and comments stay in the Stackroom store. Hover previews and held-key comparisons are temporary. Existing links using `#dataset=…&scene=…&run=…` still open. Stackroom opens older links to Bokehforge Synth scenes using the current `synth` IDs.
 
-## View and generate Gaussian splats
+<a id="view-and-generate-gaussian-splats"></a>
 
-Open **Gaussian splats** in the Stackroom command bar. Select a saved Gaussian
-PLY to load it in the viewer. Drag to orbit, right-drag to pan, and
+## View and generate 3D assets
+
+Open **3D assets** in the Stackroom command bar. Select a saved `.blend` or
+Gaussian PLY to load it in the viewer. Drag to orbit, right-drag to pan, and
 scroll to dolly. **Fly** enables free camera motion and roll. The controls
 below the viewer describe the keyboard shortcuts and restore the frame or
 switch to a saved camera.
 
-Use **Renderer** to switch between **Spark (client)**, the default, and
+For PLY files, use **Renderer** to switch between **Spark (client)**, the default, and
 **Server**. Switching keeps the current camera and mesh visibility.
 **Show mesh** toggles a GLB backing mesh. **Save PLY** downloads the original.
+
+### Blender Cycles
+
+Stackroom selects **Blender Cycles** automatically for `.blend` assets.
+Install Blender on the Stackroom host (tested with 5.3.1). Stackroom looks
+for `blender` on PATH and recognizes the Linux Snap installation. Set the
+`BLENDER` environment variable to override the executable. For example,
+from the repository root run
+
+```sh
+uv run --project bokehforge --frozen bokehforge review --splat-root /path/to/asset.blend
+```
+
+Use a trusted, single-scene asset with its textures packed and libraries
+made local. Include only the subject geometry you want to inspect. The viewer
+loads it at frame 1 in the [Blender grading studio](research/synth-blender-asset-grading.md)
+with fixed area lights, its own camera and AgX. Saved lights, world,
+compositing and camera settings are excluded. Automatic Python execution
+is disabled. Only register files you trust and intend to make downloadable
+to viewers. **Save .blend** downloads the original file unchanged.
+
+Each open Blender viewport keeps a background Blender process on the host.
+Cycles uses a supported GPU when available and can fall back to CPU.
+While moving, Stackroom sends lower-resolution two-sample previews over
+the camera connection. After motion stops it renders a denoised still
+at viewport resolution with up to 32 samples. Frame rate depends on the
+asset and host. This path needs neither Spark conversion nor the WebRTC
+runtime. Switching back to a PLY restores the previous PLY renderer.
 
 ### Spark client renderer
 
@@ -149,20 +179,23 @@ host needs different GPU configuration. To reach a viewer outside your local
 network, configure `--splat-stun-server` or `--splat-turn-server` when the
 network requires ICE discovery or a relay.
 
-### Saved splats
+### Saved assets
 
-Use `--splat-store DIRECTORY` for a different volume and `--splat-root PLY_OR_DIRECTORY`
+Use `--splat-store DIRECTORY` for a different volume and `--splat-root FILE_OR_DIRECTORY`
 to include saved files from other locations. Repeat `--splat-root` as needed.
 Use **Refresh** after adding files. The store can also contain a `library.json`
-with an `assets` array. Each entry has a `ply` path relative to the store or
-an absolute path, and optional `label`, `id`, `method`, and `up` (`y` or `z`)
+with an `assets` array. Each entry has a `blend` or `ply` path relative to the store or
+an absolute path, and optional `label`, `id`, `method`, and PLY `up` (`y` or `z`)
 fields. Place `generation.json`, `trajectory.json`, and optionally `backing.glb`
 beside a PLY to supply its recipe, OpenGL camera-to-world poses, and mesh.
 
-### Generate a splat
+<a id="generate-a-splat"></a>
 
-In **Generate splats**, enter a description or pick an example to fill the
-prompt, then click **Generate**. Include the subject's longest dimension in the
+### Generate an asset
+
+In the **Generate** sidebar, choose **Gaussian splat** (the default) or
+**Blender object** under **Asset type**. Enter a description or pick an
+example to fill the prompt, then click **Generate**. Include the subject's longest dimension in the
 prompt to set its physical size. For example, describe a green jewel beetle
 that is 32 mm long. Stackroom uses 25 mm when the prompt omits a size.
 
@@ -171,16 +204,30 @@ Open **Advanced settings** to change the **OpenAI base URL**. The default
 `/v1` automatically. Enter a path to use a different API prefix. The setting
 applies to the next submission and leaves queued jobs unchanged.
 
-Use an endpoint you trust. Each asset requires one image generation and
-eight image edits using `gpt-image-2.6`. The service receives the prompt,
-the generated studio image and rendered pose guides. Remote services may
+Use an endpoint you trust. Both formats request one studio image from
+`gpt-image-2.6` using your prompt. Gaussian splats also request eight
+image edits using the studio image and rendered pose guides. Remote services may
 charge for these requests. For the OpenAI API, enter `https://api.openai.com/v1`
 and set `OPENAI_API_KEY` on the host before starting Stackroom. For a custom
 authenticated service, also set `OPENAI_BASE_URL` on the host to the same
 endpoint. Stackroom only forwards the host key to its configured endpoint.
 The default local service can run without a key.
 
-Stackroom reconstructs the subject on the host GPU, fits geometry and color
+**Blender object** requires Blender on the host. See [Blender Cycles](#blender-cycles)
+for setup. Stackroom reconstructs a 3D surface locally with TripoSplat,
+refines it against the studio image and converts it into an editable quad
+mesh at the requested scale. It stores color and roughness on the mesh and
+builds a Principled BSDF material using cues from the prompt. The `.blend`
+contains a single asset with no external texture dependencies. Use
+**Open latest** to inspect it under studio lighting or **Save .blend** to
+append the object to your own scene and light it there.
+
+This first version estimates a dominant material for the whole object.
+Mixed materials, transparent interiors, thin structures and unseen surfaces
+can be inaccurate. Highlights from the generated image can remain in the color
+data. Check all sides and any important openings before use.
+
+**Gaussian splat** reconstructs the subject on the host GPU, fits geometry and color
 across the generated views and saves a standalone PLY with degree-four
 spherical harmonics. It estimates how highlights, iridescence and transmission
 change as you orbit under fixed studio lighting. A clear object cannot refract
@@ -190,7 +237,7 @@ downloadable PLY unchanged.
 
 Leave **Seed** blank to choose a random reconstruction
 seed. Image generation can vary even with the same seed. Stackroom records
-the seed, model revisions and image hashes with the PLY.
+the seed, model revisions and image hashes alongside the asset.
 [Pinned CUDA model setup](../../research/experiments/splat-generation/README.md)
 
 The first click on **Generate** queues the prompt and sets up missing
@@ -205,11 +252,12 @@ reuse those files. Set `HF_HOME` or `HF_HUB_CACHE` before starting Stackroom
 to change the cache location.
 
 Jobs run one at a time on the Stackroom host. Stackroom tries model setup,
-the studio photo, 3D reconstruction, pose photos, surface fitting and calibration
-up to three times each, waiting one then two seconds between attempts. If a
+the studio photo and 3D reconstruction up to three times each, waiting
+one then two seconds between attempts. The same applies to the additional
+pose photos, surface fitting and calibration for splats. If a
 stage still fails, Stackroom retries the pipeline once. Open **Log** to see
 the attempts. If the job fails, select **Retry** beside it to queue the same
-prompt, seed, size and API endpoint again. Changes to the form apply only to
+asset type, prompt, seed, size and API endpoint again. Changes to the form apply only to
 new jobs.
 
 When Stackroom restarts, it automatically resumes interrupted jobs in queue
@@ -218,8 +266,9 @@ request interrupted before its result was saved may be billed again. Select
 **Cancel** to stop a job and discard its unfinished work. Cancelled jobs stay
 cancelled. Older jobs without saved generation settings cannot be resumed.
 
-Completed PLYs appear in **Saved splats** and are stored under `generated/` in
-the splat store.
+Completed objects and splats appear in **Saved assets**. The splat store
+keeps each `source.blend` or `source.ply` with its generation receipt under
+`generated/` in a separate job directory.
 
 ## Set up the stackers
 

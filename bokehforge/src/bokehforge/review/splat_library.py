@@ -1,4 +1,4 @@
-"""Index saved Gaussian PLYs and their optional calibrated views."""
+"""Index saved Gaussian PLYs and Blender assets without starting either renderer."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -211,11 +211,11 @@ class SplatAsset:
     data: dict
 
     def file(self, part):
-        if part == "ply":
+        if part == self.data["format"]:
             return self.path
         if part == "mesh" and self.mesh is not None:
             return self.mesh
-        raise KeyError("Splat asset file unavailable")
+        raise KeyError("Asset file unavailable")
 
 
 def load_asset(path, descriptor):
@@ -224,22 +224,31 @@ def load_asset(path, descriptor):
     # Keep IDs stable when a registered directory is copied to a new mount.
     identity = descriptor.get("id", str(path.resolve()))
     asset_id = sha256(str(identity).encode()).hexdigest()[:24]
+    stat = path.stat()
+    common = {
+        "id": asset_id, "filename": path.name, "bytes": stat.st_size,
+        "label": str(descriptor.get("label", metadata.get("label", path.stem)))[:160],
+        "seed": descriptor.get("seed", metadata.get("seed")),
+    }
+    if path.suffix.lower() == ".blend":
+        return SplatAsset(asset_id, path, None, {
+            **common, "format": "blend", "blend_version": file_revision(stat),
+            "method": str(descriptor.get("method", metadata.get("model", "Blender")))[:120],
+            "views": [], "up": "z", "mesh": False, "mesh_version": None,
+        })
     mesh = descriptor.get("mesh")
     mesh = Path(mesh) if isinstance(mesh, str) else path.with_name("backing.glb")
     if mesh.suffix.lower() != ".glb" or not mesh.is_file():
         mesh = None
-    stat = path.stat()
     header = ply_header(path)
     views = camera_views(path, metadata, descriptor)
     data = {
-        "id": asset_id,
-        "label": str(descriptor.get("label", metadata.get("label", path.stem)))[:160],
+        **common, "format": "ply",
         "method": str(method)[:120],
-        "seed": descriptor.get("seed", metadata.get("seed")),
         "gaussians": header.count, "sh_degree": header.sh_degree,
-        "bytes": stat.st_size, "ply_version": file_revision(stat), "mesh": mesh is not None,
+        "ply_version": file_revision(stat), "mesh": mesh is not None,
         "mesh_version": file_revision(mesh.stat()) if mesh is not None else None,
-        "filename": path.name, "views": views,
+        "views": views,
         "up": descriptor.get("up", metadata.get("up", "y" if method in {"flashworld", "vist3a"} else "z")),
         "direction": vector(metadata.get("camera_direction"), 3),
         "orbit_center": vector(metadata.get("orbit_center"), 3),
@@ -259,13 +268,17 @@ class SplatLibrary:
         candidates = []
         manifest = read_object(self.store / "library.json")
         for entry in manifest.get("assets", []):
-            if isinstance(entry, dict) and isinstance(entry.get("ply"), str):
-                candidates.append((self.store / entry["ply"], entry))
+            for kind in ("ply", "blend"):
+                if isinstance(entry, dict) and isinstance(entry.get(kind), str):
+                    candidates.append((self.store / entry[kind], entry))
+                    break
         candidates.extend((path, {"id": str(path.relative_to(self.store))})
-                          for path in sorted((self.store / "generated").glob("*/*/source.ply"))
-                          if not path.parent.name.startswith("."))
+                          for path in sorted((self.store / "generated").glob("*/*/source.*"))
+                          if path.suffix.lower() in {".ply", ".blend"} and not path.parent.name.startswith("."))
         for root in self.extra_roots:
-            paths = [root] if root.is_file() else sorted(root.rglob("*.ply"))
+            paths = [root] if root.is_file() else sorted(
+                path for path in root.rglob("*") if path.suffix.lower() in {".ply", ".blend"} and path.is_file()
+            )
             candidates.extend((path, {}) for path in paths)
         assets, seen, unavailable = {}, set(), []
         for path, entry in candidates:
@@ -290,7 +303,7 @@ class SplatLibrary:
 
     def get(self, asset_id):
         if asset_id not in self.assets:
-            raise KeyError("Gaussian splat is unavailable")
+            raise KeyError("3D asset is unavailable")
         return self.assets[asset_id]
 
     def list(self):

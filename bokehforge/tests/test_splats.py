@@ -706,3 +706,32 @@ def test_spark_preview_keeps_first_fifteen_terms_of_each_channel(tmp_path):
     np.testing.assert_array_equal(rows["opacity"], [1, 2])
     np.testing.assert_array_equal(fields(rows, (f"f_rest_{i}" for i in range(45))),
                                   coeff[:, :, :15].reshape(2, 45))
+
+
+def test_blender_job_skips_pose_edits_and_reuses_studio_and_shape(tmp_path, monkeypatch, splat_setup):
+    from bokehforge.review.splat_models import blend
+
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"job": {"prompt": "An object", "asset_type": "blender"}}))
+    runtime = SimpleNamespace(job_settings=lambda: {}, environment=lambda: {}, client_python="client", python="gpu")
+    calls = []
+
+    def run(command, *, env, check):
+        calls.append(command[-1])
+        if command[-1] == "studio":
+            payload = json.loads(request.read_text())
+            payload["job"]["image_prompt"] = "Original studio prompt"
+            request.write_text(json.dumps(payload))
+
+    def export(folder, job, executable):
+        assert job["image_prompt"] == "Original studio prompt"
+        calls.append("blender")
+
+    monkeypatch.setenv("BLENDER", sys.executable)
+    monkeypatch.setattr(splat_setup, "ensure_setup", lambda _: None)
+    monkeypatch.setattr(splat_setup.subprocess, "run", run)
+    monkeypatch.setattr(blend, "generate", export)
+    assert splat_setup.generate(runtime, request) == 0
+    assert calls == ["studio", "shape", "blender"]
+    assert splat_setup.generate(runtime, request) == 0
+    assert calls[3:] == ["blender"]
