@@ -1,19 +1,15 @@
 """Validate Stackroom prompts and save the reconstructed subject at macro scale."""
 
 import json
-from math import cos, radians, sin, tan
 import re
 
-import numpy as np
-from scipy.spatial.transform import Rotation
-
 from .calibration import calibrate
-from .runtime import EXPORT_SETTINGS, atomic_json, sha256
-
+from .publication import publish
+from .runtime import EXPORT_SETTINGS, sha256
 
 PROMPT_LIMIT = 8192
 MEASURE = re.compile(
-    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(mm|cm|µm|μm|um|millimet(?:er|re)s?|centimet(?:er|re)s?)\b", re.I,
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(mm|cm|µm|μm|um|millimet(?:er|re)s?|centimet(?:er|re)s?)\b", re.IGNORECASE,
 )
 EXAMPLE_PROMPTS = {
     "Jewel beetle": "A green 32 mm jewel beetle with a bronze-red stripe on each wing case, six articulated legs, and two antennae.",
@@ -59,31 +55,6 @@ def prompt_request(form):
     return subject
 
 
-def review_cameras(extent_m, span):
-    height = float(.52 * span[2])
-    fov = radians(27)
-    width, vertical = 1280, 1024
-    focal = vertical / (2 * tan(fov / 2))
-    cameras = []
-    for label, field, angles in (
-        ("overview", extent_m * 1.25, ((0, 41), (25, 32), (86, 18), (160, 32), (246, 45), (315, 73))),
-        ("detail", extent_m * .83, ((14, 45), (92, 29))),
-    ):
-        distance = field / (2 * tan(fov / 2))
-        for index, (yaw, pitch) in enumerate(angles, 1):
-            yaw, pitch = radians(yaw), radians(pitch)
-            back = np.array([-sin(yaw) * cos(pitch), cos(yaw) * cos(pitch), sin(pitch)])
-            right = np.array([-cos(yaw), -sin(yaw), 0])
-            quaternion = Rotation.from_matrix(np.column_stack((right, np.cross(back, right), back)))
-            cameras.append({
-                "position": (back * distance + [0, 0, height]).tolist(),
-                "quaternion_wxyz": quaternion.as_quat(scalar_first=True).tolist(),
-                "intrinsics_px": [focal, focal, width / 2, vertical / 2],
-                "label": f"{label}-{index}",
-            })
-    return {"space": "source", "resolution": [1, vertical, width], "cameras": cameras}
-
-
 def export_asset(folder, job):
     receipt = folder / "generation.json"
     native = folder / "native.ply"
@@ -94,21 +65,10 @@ def export_asset(folder, job):
     if inference.get("ply_sha256") and inference["ply_sha256"] == sha256(ply):
         native.unlink(missing_ok=True)
         return
+    # Older jobs can be interrupted after producing native.ply.
     if inference.get("source_ply_sha256") != sha256(native):
         raise ValueError("The generator receipt does not match this prompt and PLY.")
     extent_m = job["extent_m"]
     span, calibration = calibrate(native, ply, extent_m, job["seed"], EXPORT_SETTINGS, inference)
-    capture = folder / "capture"
-    capture.mkdir(exist_ok=True)
-    (capture / "capture.json").write_text(
-        json.dumps({"positions_to_metres": 1., "source_extent_m": extent_m}), encoding="utf-8",
-    )
-    (folder / "trajectory.json").write_text(json.dumps(review_cameras(extent_m, span)), encoding="utf-8")
-    atomic_json(receipt, {
-        **inference, "label": job["label"], "model": "Text-to-splat", "up": "z", "camera_mode": "scene",
-        "extent_m": extent_m, "closest_vertical_field_m": .83 * extent_m, "focus_fractions": [.10, .50, .92],
-        "support": False, "orbit_center": [0., 0., float(.52 * span[2])],
-        "calibration_settings": EXPORT_SETTINGS, "calibration": calibration,
-        "gaussians": calibration["kept_gaussians"], "ply_sha256": sha256(ply),
-    })
+    publish(folder, job, inference, span, calibration, EXPORT_SETTINGS)
     native.unlink()
