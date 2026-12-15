@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 1,
+  "verdict": "baseline",
+  "base_git_sha": "1b0843d21c3830cd41cd58ecdf969d44a350b92e",
+  "generator_sha256": "2e67c4a7d6ac9f56c74803ddd71f8bbdd087b2fcecc0602de5b938ee745e784f",
+  "hypothesis": "Measure the unmodified Stackroom Blender generator under v2.",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c09df2508573c457ca4b2e89e1b85f0ff20d2c748faeead0db7c80fa234fbf11",
+  "draw_seed": "4cc0edb1f6a6312474160fb63d13aaa8",
+  "scores": {
+    "minimum": 11,
+    "weighted": 27.52,
+    "mean": 34.6
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "volumetric_media",
+      "prompt": "A 25 mm cube of pale translucent gel with a dense band of tiny bubbles near the base. The bubbles become larger and much farther apart toward the clear top face.",
+      "seed": 578528586,
+      "grade": 31,
+      "evidence": "035 is weakest. The pale 25 mm cube lacks a discernible basal bubble band or upward gradient."
+    },
+    {
+      "position": 2,
+      "archetype": "reflection_and_specular",
+      "prompt": "a shiny black hair clip with a gold hinge",
+      "seed": 2014464769,
+      "grade": 50,
+      "evidence": "005 and C +20° show a solid gold bridge with merged knuckles and no distinct spring or joint clearance."
+    },
+    {
+      "position": 3,
+      "archetype": "complex_natural_structures",
+      "prompt": "a dried lotus seed pod with a few seeds still in the holes",
+      "seed": 1273344490,
+      "grade": 50,
+      "evidence": "005 shows three seeds seated in distinct cavities on the dried disk."
+    },
+    {
+      "position": 4,
+      "archetype": "plants",
+      "prompt": "rosemary sprig",
+      "seed": 430126102,
+      "grade": 35,
+      "evidence": "005 and 055 read as a sprig but its short, pale, thick leaves resemble succulent growth."
+    },
+    {
+      "position": 5,
+      "archetype": "insects",
+      "prompt": "a green lacewing at rest with its wings folded like a tent",
+      "seed": 771440164,
+      "grade": 21,
+      "evidence": "035 is weakest. The pale green insect has torn and separated wings without a coherent roof over the abdomen."
+    },
+    {
+      "position": 6,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A clear miniature perfume bottle, 52 mm tall, with a thick square base and a narrow open neck. A little amber perfume remains, just deep enough to cover the bottom.",
+      "seed": 1723166919,
+      "grade": 23,
+      "evidence": "064 is weakest. The oblong base has a ragged opening that exposes a rough, solid amber mass."
+    },
+    {
+      "position": 7,
+      "archetype": "hard_surfaces",
+      "prompt": "a clothespin",
+      "seed": 1914563072,
+      "grade": 25,
+      "evidence": "018 is weakest. One spring arm is missing between the pivot and the outer groove, leaving no working clamp."
+    },
+    {
+      "position": 8,
+      "archetype": "fungi",
+      "prompt": "a mushroom",
+      "seed": 1316405763,
+      "grade": 50,
+      "evidence": "055 is weakest. The stem ends in rounded nodules and its collar is thick and angular."
+    },
+    {
+      "position": 9,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a wool pompom",
+      "seed": 1837224658,
+      "grade": 11,
+      "evidence": "005 suggests a pompom from its rounded tufted outline, but no wool is discernible."
+    },
+    {
+      "position": 10,
+      "archetype": "subsurface_scattering",
+      "prompt": "a garlic clove",
+      "seed": 1665046119,
+      "grade": 50,
+      "evidence": "039 is weakest. The neck ends in a thick, round, blunt hook."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-01/draw.json",
+    "review": "artifacts/blender-generalization/batch-b6jvf_ab/review.json",
+    "results": "artifacts/blender-generalization/batch-b6jvf_ab/results.json",
+    "log": "artifacts/blender-v2-01.log"
+  }
+}
