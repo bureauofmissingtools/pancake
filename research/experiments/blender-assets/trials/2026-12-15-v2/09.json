@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 9,
+  "verdict": "regression",
+  "base_git_sha": "ecddeaa5686729d8e131ece4afe8203799c2655d",
+  "generator_sha256": "fb7511382a4d7cbe84064f4ca7944e3d0401401ba7ddef4471ff580491b95ecf",
+  "hypothesis": "Use native anisotropic strand scattering and contact-aware growth",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "b38e10e26c897232bbce2801ac1a794c",
+  "scores": {
+    "minimum": 42,
+    "weighted": 55.86,
+    "mean": 61.8
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "plants",
+      "prompt": "A small holly sprig with three red berries and a single lit warm-white fairy light wound around the stem on fine copper wire.",
+      "seed": 2136287100,
+      "grade": 61,
+      "evidence": "035 shows three berries and one warm lamp on twisted copper. D shows socket-like petiole joints. 023 and C 0° reveal raised cords for veins and separate cone caps on spines."
+    },
+    {
+      "position": 2,
+      "archetype": "fungi",
+      "prompt": "A 42 mm piece of rotten hardwood split lengthwise. Threads of green foxfire glow in branching channels through the exposed wood, brightest inside a deep crack. Intact bark covers the opposite side.",
+      "seed": 662789864,
+      "grade": 42,
+      "evidence": "029 exposes an implausibly pleated cross section of deep parallel fins. B and D 0° have blunt, thick suspended light strands crossing rather than following wood channels."
+    },
+    {
+      "position": 3,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A hand-felted gray wool star about an inch across, with five slightly rounded points. One point is bent forward and a few long pale fibers stick out beyond the dense felt.",
+      "seed": 45228665,
+      "grade": 61,
+      "evidence": "019 and 043 show five rounded points with one curled toward the face. A and D 0° expose a smooth lumpy core beneath a loose lattice."
+    },
+    {
+      "position": 4,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 30 mm dried sea urchin shell, pale green with no spines. Five petal-like rows of paired pores run down the dome and there's a round opening in the flattened underside.",
+      "seed": 1370085055,
+      "grade": 60,
+      "evidence": "005 and 064 show five bands and a round basal opening, with the shell closer to cream than green. B and D 0° show polygonal rings and faceted tubercles across the dome."
+    },
+    {
+      "position": 5,
+      "archetype": "hard_surfaces",
+      "prompt": "a red C-clamp with its screw halfway in",
+      "seed": 1749194593,
+      "grade": 70,
+      "evidence": "019 and 046 show a red C frame and a screw extending about halfway across the gap. A, C and D 0° show sharply angular, flat-looking paint chips despite fine casting texture."
+    },
+    {
+      "position": 6,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 20 mm tapered titanium spacer standing on its wider end. The heat tint runs from violet at the base to gold at the narrow rim, with fine concentric lathe marks across the end faces.",
+      "seed": 841036504,
+      "grade": 76,
+      "evidence": "035 shows the violet-to-gold taper. The height-to-base ratio is consistent with 20 mm height at 31 mm diameter. 001 and 064 show continuous concentric turning on both faces. The bore remains open in 014."
+    },
+    {
+      "position": 7,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a glass marble",
+      "seed": 1192384809,
+      "grade": 79,
+      "evidence": "001 and 064 show a single round marble with a smoothly twisted core. 015 shows the white filaments arching away from the core. A at 0° shows unusually clean, even tapers at their tips."
+    },
+    {
+      "position": 8,
+      "archetype": "subsurface_scattering",
+      "prompt": "a peeled red grape with a strip of skin left on",
+      "seed": 2122917637,
+      "grade": 59,
+      "evidence": "005 shows one red skin strip curving over exposed pulp. 055 shows an unnaturally regular flower-shaped stem scar and a thick, cleanly cut raised skin edge."
+    },
+    {
+      "position": 9,
+      "archetype": "volumetric_media",
+      "prompt": "A miniature plasma globe with branching violet filaments running from a central electrode to pink contact patches on the inside of the glass.",
+      "seed": 169881026,
+      "grade": 50,
+      "evidence": "003 shows slightly blue-leaning violet arcs from the central electrode to pink contact patches. A at 0° shows thick tubular branches with blunt caps and abrupt corners."
+    },
+    {
+      "position": 10,
+      "archetype": "insects",
+      "prompt": "A dark brown click beetle with two lime-green luminous spots on the back of its thorax.",
+      "seed": 679655759,
+      "grade": 60,
+      "evidence": "005 shows a long brown click beetle with two bright lime thoracic spots. 064 and A show six leg roots sitting on nearly uninterrupted plates without convincing sockets. The projecting spine meets a flat surface."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-09/draw.json",
+    "review": "artifacts/blender-generalization/batch-qslzpznd/review.json",
+    "results": "artifacts/blender-generalization/batch-qslzpznd/results.json",
+    "log": "artifacts/blender-v2-09.log"
+  }
+}
