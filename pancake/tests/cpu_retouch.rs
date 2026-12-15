@@ -1109,7 +1109,9 @@ fn partial_stack_retains_reference_canvas_and_becomes_a_donor()
     use pancake::retouch::Editor;
 
     let directory = tempfile::tempdir()?;
-    let paths = ["first.png", "middle.png", "last.png"].map(|file| directory.path().join(file));
+    // Job inputs are canonical even when the system temporary directory is a symlink.
+    let root = directory.path().canonicalize()?;
+    let paths = ["first.png", "middle.png", "last.png"].map(|file| root.join(file));
     for (index, (path, [width, height])) in
         paths.iter().zip([[32, 24], [48, 36], [48, 36]]).enumerate()
     {
