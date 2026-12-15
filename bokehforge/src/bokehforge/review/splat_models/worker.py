@@ -1,4 +1,4 @@
-"""Stackroom's multiview optics generator. Each stage runs in a fresh CUDA process."""
+"""Stackroom's multiview optics generator. Blender requests may share loaded weights."""
 
 import json
 import sys
@@ -101,7 +101,7 @@ def decode(pipe, image, seed, settings):
     return xyz, dc, alpha, logs, unit(rot), camera, np.array(prepared)
 
 
-def shape(folder, job):
+def shape(folder, job, pipe=None):
     from bundle import optimize
     from correspondence import integrate
     from framing import pairs
@@ -109,9 +109,10 @@ def shape(folder, job):
     from symmetry import complete, paired
 
     start = monotonic()
-    stage("Loading TripoSplat")
-    paths = job["model_paths"]
-    pipe = load(Path(paths["code"]), Path(paths["weights"]))
+    if pipe is None:
+        stage("Loading TripoSplat")
+        paths = job["model_paths"]
+        pipe = load(Path(paths["code"]), Path(paths["weights"]))
     settings = SETTINGS.copy()
     with Image.open(folder / "studio.png") as image:
         xyz, dc, alpha, logs, rot, camera, pixels = decode(
@@ -296,6 +297,32 @@ def fit(folder, job):
     )
 
 
+def serve():
+    """The caller owns one GPU slot. Any failure discards the entire process."""
+    import random
+
+    pipe = paths = None
+    for line in sys.stdin:
+        request = Path(json.loads(line))
+        job = json.loads(request.read_text(encoding="utf-8"))["job"]
+        if job.get("asset_type") != "blender":
+            raise ValueError("The persistent worker only handles Blender reconstruction")
+        if paths != job["model_paths"]:
+            if pipe is not None:
+                raise ValueError("Model paths changed during reconstruction")
+            paths = job["model_paths"]
+            stage("Loading TripoSplat")
+            pipe = load(Path(paths["code"]), Path(paths["weights"]))
+        # Reset all generators, even those used implicitly by geometry helpers.
+        seed = job["seed"]
+        random.seed(seed)
+        np.random.seed(seed % 2**32)
+        torch.manual_seed(seed)
+        shape(request.parent, job, pipe)
+        torch.cuda.empty_cache()
+        print("STACKROOM_SHAPE_DONE", flush=True)
+
+
 def main(request, mode):
     job = json.loads(request.read_text(encoding="utf-8"))["job"]
     if not torch.cuda.is_available():
@@ -306,4 +333,7 @@ def main(request, mode):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2])
+    if sys.argv[1:] == ["--serve-blender"]:
+        serve()
+    else:
+        main(Path(sys.argv[1]), sys.argv[2])

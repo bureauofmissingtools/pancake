@@ -401,10 +401,12 @@ def ensure_setup(runtime):
         ) from exc
 
 
-def generate(runtime, request):
+def generate(runtime, request, *, studio_only=False):
     payload = json.loads(request.read_text(encoding="utf-8"))
     job = payload["job"]
     blender_job = job.get("asset_type") == "blender"
+    if studio_only and not blender_job:
+        raise ValueError("Studio scheduling requires a Blender request")
     if blender_job:
         from bokehforge.review.cycles import blender
         from bokehforge.review.splat_models import blend
@@ -436,7 +438,7 @@ def generate(runtime, request):
     if blender_job:
         # The native material will be shaded by Cycles. Stop before the
         # additional image edits and directional radiance fit for PLYs.
-        steps = steps[:2]
+        steps = steps[:1 if studio_only else 2]
     # Commit a checkpoint only after the child has closed all its outputs.
     # The studio child adds the image prompt and API receipt to the request.
     for index, (mode, label, python, script, env) in enumerate(steps, 1):
@@ -450,6 +452,8 @@ def generate(runtime, request):
         payload = json.loads(request.read_text(encoding="utf-8"))
         payload["completed_steps"] = index
         atomic_json(request, payload)
+    if studio_only:
+        return 0
     if blender_job:
         blend.generate(request.parent, payload["job"], executable)
         return 0
@@ -464,6 +468,7 @@ def main():
     parser.add_argument("archive", nargs="?", type=Path)
     parser.add_argument("--store", type=Path)
     parser.add_argument("--python", type=Path)
+    parser.add_argument("--studio-only", action="store_true", help=argparse.SUPPRESS)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--generate", type=Path, metavar="REQUEST")
     for mode in ("models", "probe", "compile"):
@@ -480,7 +485,7 @@ def main():
     elif args.compile:
         compile_extension(runtime)
     elif args.generate:
-        return generate(runtime, args.generate.resolve())
+        return generate(runtime, args.generate.resolve(), studio_only=args.studio_only)
     else:
         ensure_setup(runtime)
 

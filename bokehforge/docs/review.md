@@ -253,7 +253,13 @@ cache, usually `~/.cache/huggingface/hub`. Worktrees using the same cache
 reuse those files. Set `HF_HOME` or `HF_HUB_CACHE` before starting Stackroom
 to change the cache location.
 
-Jobs run one at a time on the Stackroom host. Stackroom tries model setup,
+Each prompt generates one asset. Up to three Blender jobs can be active
+together. One can request a studio image while another reconstructs on
+the GPU and a third exports its mesh. Consecutive Blender jobs reuse loaded
+model weights. Each retains its own prompt, seed, files and progress.
+Cancelling one leaves the others running. Gaussian splat jobs run alone.
+
+Stackroom tries model setup,
 the studio photo and 3D reconstruction up to three times each, waiting
 one then two seconds between attempts. The same applies to the additional
 pose photos, surface fitting and calibration for splats. If a

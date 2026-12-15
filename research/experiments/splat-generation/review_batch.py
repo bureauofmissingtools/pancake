@@ -53,7 +53,8 @@ def prepare(inputs, *, exhaustive=False, reuse_only=False, protocol=review):
 def required(packet, points, exhaustive):
     if exhaustive or (points and review.technical_score(points) >= 90):
         return {"full"}
-    needs = {f"motion:{k}" for k, diag in packet["diagnostics"].items() if diag["transitions"]}
+    check = packet.get("transition_check", "motion")
+    needs = {f"{check}:{k}" for k, diag in packet["diagnostics"].items() if diag["transitions"]}
     if points:
         if points["macro_detail"] >= 85:
             needs.update(DETAIL)
@@ -65,6 +66,9 @@ def required(packet, points, exhaustive):
 
 def evidence(packet, ids):
     folder = Path(packet["packet"]).parent
+    if "checks" in packet:
+        names = (path for key in sorted(ids) for path in packet["checks"][key])
+        return [str(folder / name) for name in dict.fromkeys(names)]
     if "full" in ids:
         names = ["overview.mp4", VIEWS["001"], VIEWS["064"], *DETAIL.values(), *MOTION.values(),
                  *(f"macro/{k}/strip.png" for k in REGIONS)]
@@ -89,7 +93,7 @@ def inspect(packet, exhaustive):
                 required=sorted(needs), additional=evidence(packet, needs))
 
 
-def submit(root, i, packet, assessment, exhaustive):
+def submit(root, i, packet, assessment, exhaustive, *, ensure=None):
     """A diagnostic request is provisional. Only a complete response can lock."""
     lock = root / f"locked-{i}.json"
     if lock.exists():
@@ -110,6 +114,8 @@ def submit(root, i, packet, assessment, exhaustive):
     checked = assessment.get("checked", [])
     requests = assessment.get("escalate", [])
     allowed = {"full", *EVIDENCE, *packet.get("optical_checks", {})}
+    if "checks" in packet:
+        allowed = set(packet["checks"])
     for ids in (checked, requests):
         if not isinstance(ids, list) or not all(isinstance(k, str) and k in allowed for k in ids):
             raise ValueError("Unknown evidence ID")
@@ -122,10 +128,13 @@ def submit(root, i, packet, assessment, exhaustive):
     # A full pass includes all macro inspections, but not every numbered view.
     done = set(checked)
     if full:
+        done.update(packet.get("included_in_full", []))
         done.update([*DETAIL, *MOTION, *packet.get("optical_checks", {}), "001", "064"])
     missing = needs - done
     if missing:
         publish(pending, sorted(needs))
+        if ensure:
+            ensure(packet, missing)
         return dict(required=sorted(missing), additional=evidence(packet, missing))
     paths = [*packet["standard"], *evidence(packet, set(checked))]
     if any(not Path(path).is_file() or not Path(path).stat().st_size for path in paths):
@@ -137,7 +146,7 @@ def submit(root, i, packet, assessment, exhaustive):
     return {"locked": i}
 
 
-def reserve(packet, reuse_only):
+def reserve(packet, reuse_only, *, render_view=None):
     """Do not build or even open the pool for saved or in-flight trials."""
     sheet = Path(packet)
     private, lineup = review.trial_for_packet(sheet)
@@ -147,7 +156,8 @@ def reserve(packet, reuse_only):
         # the single attempt in the existing shared candidate store.
         path = sheet.parent.parent / "manifest.json"
         rows = read(path)
-        lineup = review.prepare_lineup(private.name, sheet.parent, review.packet_cache())
+        options = {"render_view": render_view} if render_view else {}
+        lineup = review.prepare_lineup(private.name, sheet.parent, review.packet_cache(), **options)
         rows[0]["lineup"] = str(lineup) if lineup else None
         publish(path, rows)
     if review.reserve_blind_trial(sheet, can_spawn=not reuse_only) is None:
@@ -155,8 +165,10 @@ def reserve(packet, reuse_only):
     return None
 
 
-def advance(root, batch, reply=None, position=None):
+def advance(root, batch, reply=None, position=None, *, render_view=None):
     """Return at most one new dispatch. Never expose a ranking before all locks."""
+    if batch.get("preparing"):
+        raise ValueError("Wait for all packets before advancing")
     packets = batch["packets"]
     locks = [root / f"locked-{i}.json" for i in range(1, len(packets) + 1)]
     outstanding = [i for i, path in enumerate(locks, 1) if not path.exists()]
@@ -186,7 +198,8 @@ def advance(root, batch, reply=None, position=None):
                     raise ValueError(assessment["error"])
                 low, high = assessment["bounds"]
                 if low != high or batch["exhaustive"]:
-                    lineup = reserve(packet["packet"], batch["reuse_only"])
+                    options = {"render_view": render_view} if render_view else {}
+                    lineup = reserve(packet["packet"], batch["reuse_only"], **options)
                     if lineup:
                         publish(pending, i)
                         return {"dispatch": lineup, "position": i}
@@ -216,6 +229,8 @@ def main(protocol=review):
                             ("fail", "Close a failed dispatch and advance")):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("directory", type=Path)
+        if name == "submit" and hasattr(protocol, "next_inspection"):
+            command.add_argument("--next", action="store_true", help="Return the next inspection after locking")
         if name in ("inspect", "submit", "reply", "fail"):
             command.add_argument("position", type=int)
     args = parser.parse_args()
@@ -224,6 +239,8 @@ def main(protocol=review):
                          protocol=protocol)
     else:
         root = args.directory
+        if args.command in ("inspect", "submit") and hasattr(protocol, "wait_packet"):
+            protocol.wait_packet(root, args.position)
         batch = read(root / "batch.json")
         if batch["rubric"] != protocol.RUBRIC:
             parser.error("Prepare a batch with the current rubric")
@@ -235,11 +252,17 @@ def main(protocol=review):
                 packet = batch["packets"][i-1]
                 if args.command == "inspect":
                     result = inspect(packet, batch["exhaustive"])
+                    if "required" in result and hasattr(protocol, "ensure"):
+                        protocol.ensure(packet, set(result["required"]))
                 else:
-                    result = submit(root, i, packet, json.load(sys.stdin), batch["exhaustive"])
+                    result = submit(root, i, packet, json.load(sys.stdin), batch["exhaustive"],
+                                    ensure=getattr(protocol, "ensure", None))
             else:
                 reply = sys.stdin.read() if args.command == "reply" else "" if args.command == "fail" else None
-                result = advance(root, batch, reply, getattr(args, "position", None))
+                result = advance(root, batch, reply, getattr(args, "position", None),
+                                 render_view=getattr(protocol, "render_view", None))
+        if getattr(args, "next", False) and "locked" in result:
+            result["next"] = protocol.next_inspection(root, args.position + 1)
     print(json.dumps(result))
 
 

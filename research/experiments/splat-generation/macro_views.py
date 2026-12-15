@@ -18,7 +18,7 @@ SCALE = 4
 
 def candidates(name, frame, points, radius, image):
     """Approximate the front surface with a coarse depth buffer of Gaussian centers."""
-    width, height = (n // SCALE for n in image.size)
+    width, height = (n // SCALE for n in frame.get("size", image.size))
     gray = cv2.resize(np.asarray(image.convert("L")), (width, height), interpolation=cv2.INTER_AREA)
     basis = Rotation.from_quat(frame["quaternion"]).as_matrix()
     local = (points - frame["position"]) @ basis

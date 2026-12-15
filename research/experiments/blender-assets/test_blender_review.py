@@ -39,7 +39,7 @@ def packet(tmp_path, monkeypatch):
     def capture(path, output):
         assert path.name == "a.blend"
         return dict(status="rendered", frames=batch.VIEWS, native_views=review.shared.NATIVE_VIEWS,
-                    macros={k: {"diagnostics": {"transitions": []}} for k in "ABCD"},
+                    macros={k: {"diagnostics": {"transitions": []}, "pairs": []} for k in "ABCD"},
                     source_extent_m=.022, candidate="a"*64)
 
     monkeypatch.setattr(review, "render", capture)
@@ -60,12 +60,13 @@ def test_review_escalates_both_raw_detail_and_optical_evidence(tmp_path, packet)
     initial = batch.inspect(packet, False)
     assert initial["scale_m"] == .022
     assert initial["prompt"] == "A 22 mm glass bead"
-    assert len([f for f in initial["standard"] if f.endswith("probes.png")]) == 5
+    assert [Path(f).name for f in initial["standard"]] == [
+        "sphere.png", "packet.png", "details.png", "sweeps.png", "optics.png"]
     draft = dict(points=[50, 35, 50, 85, 85, 50])
     reply = batch.submit(tmp_path, 1, packet, draft, False)
     assert set(reply["required"]) == {*batch.DETAIL, *batch.MOTION, "probe:035",
                                        *(f"probe:{k}" for k in "ABCD")}
-    assert len(reply["additional"]) == 4*2 + 4 + 5*4
+    assert len(reply["additional"]) == 4*2 + 4*2 + 5*4
     assert str(tmp_path / "001/macro/C/raw.png") in reply["additional"]
     assert str(tmp_path / "001/relit.png") in reply["additional"]
     draft["checked"] = reply["required"]
@@ -110,28 +111,229 @@ def test_capture_keeps_numbered_depth_and_probes_aligned(tmp_path, monkeypatch):
         messages.append(job)
         worker.stdin.seek(0)
         worker.stdin.truncate()
-        Image.new("RGBA", (40, 32), "red").save(tmp_path / "image.png")
-        if job["mode"] == "depth":
+        Image.new("RGBA", job["frame"]["size"], "red").save(tmp_path / "image.png")
+        if job["mode"] == "scout":
             np.save(tmp_path / "depth.npy", np.array([[len(messages)]]))
         return {"done": True}
 
-    def write_packet(folder, orbit, draw, points, radius):
-        for pose in orbit:
-            draw(pose)
-        for name, frame in shared.numbered_views(orbit).items():
+    def select(folder, frames, points, radius):
+        for name, frame in frames.items():
             delta = points(name, frame)[0] - frame["position"]
             z = Rotation.from_quat(frame["quaternion"]).inv().apply(delta)[2]
-            assert -z == pytest.approx(1 + (int(name) - 1) * shared.FRAMES_PER_VIEW)
-        draw(orbit[0])
-        (folder / "macro/A").mkdir(parents=True)
-        return {"A": {"frames": [orbit[0]]}}
+            assert -z == pytest.approx(int(name))
+        return {"A": {"view": "005", "pixel": [1, 2], "magnification": 5}}
 
     monkeypatch.setattr(review, "receive", receive)
-    monkeypatch.setattr(shared, "write_packet", write_packet)
+    monkeypatch.setattr(shared.macro_views, "select_regions", select)
+    monkeypatch.setattr(shared.macro_views, "arc_frames", lambda frame, region: [frame]*49)
     record = review.capture(process, tmp_path, tmp_path)
     assert record["source_extent_m"] == .003
-    assert sum(job["mode"] == "depth" for job in messages) == 64
-    assert messages[379]["samples"] == review.SAMPLES["motion"]
-    assert [job["mode"] for job in messages[380:]] == [*review.PROBES, "raw", *review.PROBES]
-    assert all(job["frame"] == record["frames"]["035"] for job in messages[380:384])
-    assert (tmp_path / "macro/A/raw.png").exists()
+    assert sum(job["mode"] == "scout" for job in messages) == 64
+    assert len(messages) == 64 + 3 + 49 + 1 + 8
+    assert messages[-9]["samples"] == review.SAMPLES["motion"]
+    assert [job["mode"] for job in messages[-8:]] == [*review.PROBES, *review.PROBES]
+    assert all(job["frame"]["position"] == record["frames"]["035"]["position"] for job in messages[-8:-4])
+    assert not (tmp_path / "macro/A/raw.png").exists()
+    assert sorted(p.stem for p in (tmp_path / "views").glob("*.png")) == ["005", "035", "055"]
+
+
+def test_trial_resumes_same_draw_forwards_only_subject_and_prepares_grading(tmp_path, monkeypatch):
+    # Use a real subprocess with Stackroom's input/output contract. No API
+    # calls, model downloads or real grading trials in this test.
+    fake = tmp_path / "generator/setup.py"
+    fake.parent.mkdir()
+    fake.write_text("""
+import hashlib, json, os, sys
+from pathlib import Path
+assert sys.argv[1] == '--store' and sys.argv[3] == '--generate'
+request = json.loads(Path(sys.argv[4]).read_text())
+assert request['openai_base_url'] == os.environ['OPENAI_BASE_URL'] == 'http://localhost:8317/v1'
+assert os.environ['OPENAI_API_KEY'] == 'local'
+job = request['job']
+assert set(job) == {'asset_type', 'prompt', 'seed', 'extent_m'}
+assert job['asset_type'] == 'blender'
+if '--studio-only' in sys.argv:
+    request['completed_steps'] = 2
+    Path(sys.argv[4]).write_text(json.dumps(request))
+    sys.exit()
+assert request['completed_steps'] == 2
+with Path('calls').open('a') as f:
+    print(job['seed'], file=f)
+print('STACKROOM_STAGE Test generation')
+content = job['prompt'].encode()
+Path('source.blend').write_bytes(content)
+job['blend_sha256'] = hashlib.sha256(content).hexdigest()
+Path('generation.json').write_text(json.dumps(job))
+""")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.org/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "must-not-forward")
+    monkeypatch.setattr(review, "GENERATOR", fake)
+    monkeypatch.setattr(review, "data_root", lambda: tmp_path)
+    renders = []
+
+    def render(path, output):
+        renders.append(path)
+        if len(renders) == 4:
+            raise KeyboardInterrupt
+        record = dict(status="rendered", frames=batch.VIEWS, native_views=review.shared.NATIVE_VIEWS,
+                      macros={k: {"diagnostics": {"transitions": []}, "pairs": []} for k in "ABCD"},
+                      source_extent_m=.022, candidate=review.digest(path))
+        for name in ["packet.png", "sphere.png", "details.png", "sweeps.png", "optics.png"]:
+            target = output / "001" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"evidence")
+        return record
+
+    monkeypatch.setattr(review, "render", render)
+    root = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        review.run_trial(root)
+    receipt = batch.read(root / "trial-01/draw.json")
+    fake.write_text(fake.read_text() + "\n")
+    with pytest.raises(ValueError, match="already frozen"):
+        review.run_trial(root)
+    fake.write_text(fake.read_text()[:-1])
+    result = review.run_trial(root)
+    assert not result["incomplete"] and result["count"] == 10
+    assert len(renders) == 11 and renders[3] == renders[4]
+    handoff = batch.read(Path(result["review"]))
+    directory = Path(result["directory"])
+    config = batch.read(directory / "batch.json")
+    assert len(handoff["packets"]) == 10
+    assert all(s not in json.dumps(handoff) for s in ("trial-01", "archetype", '"seed"', "revision"))
+    for i, (case, item) in enumerate(zip(receipt["cases"], handoff["packets"], strict=True), 1):
+        job = root / "trial-01" / f"{i:03d}"
+        assert (job / "calls").read_text().splitlines() == [str(case["seed"])]
+        assert (job / "source.blend").read_text() == item["prompt"] == case["prompt"]
+        assert item["position"] == i
+        assert item["packet"] == result["packets"][i-1]
+        assert all(Path(name).exists() for name in item["standard"])
+        assert batch.submit(directory, i, config["packets"][i-1], {"points": [50]*6}, False) == {"locked": i}
+    assert batch.advance(directory, config)["grades"] == [50]*10
+
+
+def test_trial_keeps_failures_and_moves_to_next_draw(tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "data_root", lambda: tmp_path)
+    seen = []
+
+    def failed(folder, prompt, seed, **kwargs):
+        seen.append(prompt)
+        raise RuntimeError("private failure details")
+
+    monkeypatch.setattr(review, "generate", failed)
+    for _ in range(2):
+        summary = review.run_trial(tmp_path)
+        assert summary["incomplete"] == list(range(1, 11))
+        assert summary["packets"] == [None]*10
+        root = Path(summary["directory"])
+        assert "private failure details" not in Path(summary["review"]).read_text()
+        assert batch.advance(root, batch.read(root / "batch.json"))["grades"] == [-1]*10
+    assert len(set(seen)) == 20
+
+
+def test_mismatched_receipt_cannot_be_reviewed(tmp_path):
+    (tmp_path / "source.blend").write_bytes(b"changed")
+    batch.publish(tmp_path / "generation.json", dict(prompt="A pear", extent_m=.025, seed=42, blend_sha256="0"*64))
+    with pytest.raises(ValueError, match="receipt"):
+        review.generate(tmp_path, "A pear", 42)
+
+
+def test_no_args_starts_trial_and_prints_handoff(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(review, "DEFAULT_RUN", tmp_path)
+    monkeypatch.setattr(review.sys, "argv", ["review.py"])
+    monkeypatch.setattr(review, "run_trial", lambda root: dict(review=str(root / "review.json"), incomplete=[]))
+    review.main()
+    assert json.loads(capsys.readouterr().out)["review"] == str(tmp_path / "review.json")
+
+
+def test_lazy_bundle_is_sticky_cached_and_private(tmp_path, packet, monkeypatch):
+    requested = []
+
+    def render(folder, wanted, destination):
+        requested.append(set(wanted))
+        for name in wanted:
+            path = destination / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(b"native")
+
+    monkeypatch.setattr(review, "materialize", render)
+    pending = dict(points=[50]*6, escalate=["061", "062", "detail:A"])
+    result = batch.submit(tmp_path, 1, packet, pending, False, ensure=review.ensure)
+    assert requested == [{"views/061.png", "views/062.png"}]
+    assert not (tmp_path / "locked-1.json").exists()
+    repeated = batch.submit(tmp_path, 1, packet, {"points": [35]*6}, False, ensure=review.ensure)
+    assert result == repeated and len(requested) == 1
+    assert batch.submit(tmp_path, 1, packet, dict(points=[35]*6, checked=result["required"]), False) == {"locked": 1}
+    private = tmp_path / "anonymous"
+    path = review.render_view(tmp_path / "001", "053", private)
+    assert path.is_relative_to(private) and path.read_bytes() == b"native"
+    assert not (tmp_path / "001/views/053.png").exists()
+
+
+def test_transition_pairs_and_high_anchor_motion_are_separate(tmp_path, packet):
+    packet["diagnostics"]["B"]["transitions"] = [3, 4]
+    assert batch.required(packet, None, False) == {"transition:B"}
+    indices = review.motion_indices({"diagnostics": packet["diagnostics"]["B"]})
+    assert {0, 3, 4, 5, 48} <= set(indices)
+    assert len(set(indices)) == len(indices)
+    reply = batch.submit(tmp_path, 1, packet, dict(points=[50, 50, 50, 50, 85, 50],
+                                                  checked=["transition:B"]), False)
+    assert set(batch.MOTION) <= set(reply["required"])
+
+
+def test_batch_cannot_advance_while_another_position_is_rendering(tmp_path):
+    with pytest.raises(ValueError, match="Wait for all packets"):
+        batch.advance(tmp_path, {"packets": [], "preparing": True})
+
+
+def test_tampered_asset_cannot_supply_lazy_evidence(tmp_path, packet):
+    folder = tmp_path / "001"
+    asset = tmp_path / "object.blend"
+    asset.write_bytes(b"replacement")
+    manifest = tmp_path / "manifest.json"
+    record, = batch.read(manifest)
+    batch.publish(manifest, [dict(record, input=str(asset))])
+    with pytest.raises(ValueError, match="source or renderer changed"):
+        review.ensure(packet, {"042"})
+    assert not (folder / "views/042.png").exists()
+
+
+def test_submit_next_waits_for_publication_and_skips_failed_positions(tmp_path, packet):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    ready = Event()
+
+    def read_next():
+        ready.set()
+        return review.next_inspection(tmp_path, 2)
+
+    config = dict(rubric=review.RUBRIC, packets=[packet, {"error": "private failure"}],
+                  preparing=True, exhaustive=False)
+    batch.publish(tmp_path / "batch.json", config)
+    with ThreadPoolExecutor(1) as executor:
+        with review.shared.exclusive(tmp_path / "ready-3.lock"):
+            response = executor.submit(read_next)
+            assert ready.wait(5)
+            config["packets"].append(dict(packet, prompt="Third subject"))
+            config["preparing"] = False
+            batch.publish(tmp_path / "batch.json", config)
+        result = response.result(timeout=5)
+    assert result["position"] == 3 and result["prompt"] == "Third subject"
+    assert "private failure" not in json.dumps(result)
+    assert review.next_inspection(tmp_path, 4) is None
+
+
+def test_submit_cli_returns_only_next_inspection(tmp_path, packet, monkeypatch, capsys):
+    from io import StringIO
+
+    config = dict(rubric=review.RUBRIC, packets=[packet, dict(packet, prompt="A sphere")],
+                  preparing=False, exhaustive=False)
+    batch.publish(tmp_path / "batch.json", config)
+    monkeypatch.setattr(review.sys, "argv", ["review.py", "submit", "--next", str(tmp_path), "1"])
+    monkeypatch.setattr(review.sys, "stdin", StringIO(json.dumps({"points": [50]*6})))
+    batch.main(review)
+    result = json.loads(capsys.readouterr().out)
+    assert result["locked"] == 1
+    assert result["next"]["position"] == 2 and result["next"]["prompt"] == "A sphere"
+    assert packet["prompt"] not in json.dumps(result)

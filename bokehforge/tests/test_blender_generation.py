@@ -103,3 +103,139 @@ def test_blender_selection_survives_publication_and_rescan(tmp_path, monkeypatch
         assert app.refresh()["assets"] == [asset]
     finally:
         app.close()
+
+
+def test_blender_queue_limits_parallel_jobs_cancels_only_target_and_drains(tmp_path, monkeypatch):
+    from threading import Lock
+    from bokehforge.review.splat_models.pipeline import BlenderPipeline
+
+    started = [Event() for _ in range(4)]
+    release, finished = Event(), Event()
+    guard = Lock()
+    active = set()
+    high_water = []
+
+    def run(self, command, request, control, emit):
+        job = json.loads(request.read_text())["job"]
+        seed = job["seed"]
+        with guard:
+            active.add(seed)
+            high_water.append(len(active))
+        try:
+            emit(f"STACKROOM_STAGE Testing {seed}\n")
+            started[seed].set()
+            if seed == 1:
+                assert control.stop.wait(5)
+                control.check()
+            assert release.wait(5)
+            control.check()
+            path = request.parent / "source.blend"
+            path.write_bytes(bytes([seed]))
+            receipt = dict(job, model="Text-to-Blender", label=job["prompt"], blend_sha256=sha256(path))
+            (request.parent / "generation.json").write_text(json.dumps(receipt))
+        finally:
+            with guard:
+                active.remove(seed)
+
+    class Subscriber:
+        def publish(self, name, snapshot):
+            if sum(j["status"] == "completed" for j in snapshot()["jobs"]) == 3:
+                finished.set()
+
+    monkeypatch.setattr(BlenderPipeline, "generate", run)
+    app = Splats(SimpleNamespace(root=tmp_path), Subscriber())
+    try:
+        jobs = [app.start(dict(prompt=f"A bead {i}", seed=i, asset_type="blender")) for i in range(4)]
+        assert all(e.wait(5) for e in started[:3])
+        assert not started[3].is_set()
+        app.cancel(jobs[1]["id"])
+        assert started[3].wait(5)
+        release.set()
+        assert finished.wait(5)
+        assert max(high_water) == BlenderPipeline.capacity
+        assert sorted(x["label"] for x in app.assets()["assets"]) == ["A bead 0", "A bead 2", "A bead 3"]
+        assert app.jobs[jobs[1]["id"]]["status"] == "cancelled"
+    finally:
+        release.set()
+        app.close()
+    assert app.pipeline is None and not app.active
+
+
+def test_blender_stages_overlap_and_resume_without_sharing_job_data(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from bokehforge.review.splat_models import pipeline
+
+    photo2, gpu1, export1, gpu2 = (Event() for _ in range(4))
+    calls = []
+    scheduler = pipeline.BlenderPipeline(None)
+
+    def child(command, folder, env, control, emit):
+        request = folder / "request.json"
+        data = json.loads(request.read_text())
+        n = data["job"]["seed"]
+        if "--studio-only" in command:
+            if n == 2:
+                photo2.set()
+                assert gpu1.wait(5)
+            data.setdefault("completed_steps", 1)
+            request.write_text(json.dumps(data))
+        else:
+            assert data["completed_steps"] == 2
+            if n == 1:
+                export1.set()
+                assert gpu2.wait(5)
+            calls.append(("packed", n))
+
+    def shape(path, control, emit):
+        n = json.loads(path.read_text())["job"]["seed"]
+        calls.append(("shape", n))
+        if n == 1:
+            gpu1.set()
+            assert photo2.wait(5)
+        else:
+            gpu2.set()
+            assert export1.wait(5)
+
+    monkeypatch.setattr(pipeline, "run_child", child)
+    monkeypatch.setattr(scheduler, "_shape", shape)
+    for i in (1, 2):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        (folder / "request.json").write_text(json.dumps({"job": {"seed": i}}))
+
+    def run(i):
+        scheduler.generate([], tmp_path / str(i) / "request.json", pipeline.Control(), lambda x: None)
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(run, 1)
+        assert gpu1.wait(5)
+        second = pool.submit(run, 2)
+        first.result()
+        second.result()
+    run(2)
+    assert calls == [("shape", 1), ("shape", 2), ("packed", 1), ("packed", 2), ("packed", 2)]
+
+
+def test_queued_stage_can_be_cancelled_before_active_stage_finishes(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from bokehforge.review.splat_models.pipeline import Control, Slot
+
+    slot, first, queued, waiting = Slot(), Control(), Control(), Event()
+    wait = slot.changed.wait
+
+    def block(*args):
+        waiting.set()
+        return wait(*args)
+
+    def competing_job():
+        with slot.acquire(queued):
+            pytest.fail("Cancelled job obtained the resource")
+
+    monkeypatch.setattr(slot.changed, "wait", block)
+    with ThreadPoolExecutor(1) as pool, slot.acquire(first):
+        other = pool.submit(competing_job)
+        assert waiting.wait(5)
+        queued.cancel()
+        with pytest.raises(RuntimeError, match="stopped"):
+            other.result(timeout=5)
+    assert not slot.queue
