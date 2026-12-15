@@ -880,6 +880,37 @@ fn background_variation(
     (variation * 0.25, enclosed, through)
 }
 
+/// Detect color spreading through a smooth field on both sides of
+/// the sample. A sharp outline on just one side supplies no evidence.
+#[cube(expand_only)]
+fn color_spread(
+    source: &Tensor<f32>,
+    coverage: &ComptimeOption<Box<[u32]>>,
+    pixel: usize,
+    stride: usize,
+) -> f32 {
+    let a = pixel - stride;
+    let b = pixel + stride;
+    if covered(coverage, a) && covered(coverage, b) {
+        let mut change = 0.0_f32;
+        // Opponent channel differences reject a shared brightness slope.
+        // Test all three pairs so the result does not depend on hue.
+        #[unroll]
+        for pair in 0_usize..3 {
+            let other = pair.saturating_add(1) % 3;
+            let center = signal(source, pixel * 3 + pair) - signal(source, pixel * 3 + other);
+            let left = signal(source, a * 3 + pair) - signal(source, a * 3 + other);
+            let right = signal(source, b * 3 + pair) - signal(source, b * 3 + other);
+            let rising = f32::min(center - left, right - center);
+            let falling = f32::min(left - center, center - right);
+            change = f32::max(change, f32::max(rising, falling));
+        }
+        change * change
+    } else {
+        0.0_f32
+    }
+}
+
 /// Give a flat observation its full baseline weight and taper wider changes.
 #[cube(expand_only)]
 fn quiet_weight(energy: f32, contrast: f32) -> f32 {
@@ -918,7 +949,8 @@ mod kernel {
 
     use super::{
         WEIGHT_RADIUS, WEIGHT_TAPS, background_variation, between, channel_weight,
-        coarse_variation, contrast_gate, covered, filter, quiet_weight, reflect, signal, texture,
+        coarse_variation, color_spread, contrast_gate, covered, filter, quiet_weight, reflect,
+        signal, texture,
     };
 
     /// Reflect a taper tap within an axis. Beyond the taper radius, one fold is sufficient.
@@ -1437,7 +1469,32 @@ mod kernel {
                 quiet_weight(ramp, 2.5_f32 / 255.0_f32) * quiet_weight(fine, 2.0_f32 / 255.0_f32);
             let clear = smooth * quiet * slack;
             let backed = supported + (supported - direct) * (7.0 * clear);
-            (backed * backed + clean * quiet * shadow_confidence * floor * floor)
+            // A very broad foreground blur can look locally flat. Probe
+            // across the core radius without reflecting at the canvas edge.
+            // Keep the direct and contextual evidence unchanged.
+            let mut spread = 0.0_f32;
+            let step = 2 * distance;
+            let x = pixel % width;
+            let y = pixel / width;
+            if x >= step && x + step < width {
+                spread = color_spread(source, coverage, pixel, step);
+            }
+            if y >= step && y + step < height {
+                spread = f32::max(spread, color_spread(source, coverage, pixel, step * width));
+            }
+            let detail = contrast_gate(fine, 0.75_f32 / 255.0_f32, 2.25_f32 / 255.0_f32);
+            let tolerance = 3.0_f32 / 255.0_f32;
+            let attenuation = quiet_weight(
+                f32::max(0.0, spread - tolerance * tolerance),
+                1.5_f32 / 255.0_f32,
+            );
+            // Only reduce the fallback in unresolved regions. Preserve a
+            // positive vote even when 1 - attenuation rounds to one.
+            let reliable = f32::max(
+                attenuation,
+                1.0 - (1.0 - detail) * slack * (1.0 - attenuation),
+            );
+            (backed * backed + clean * quiet * shadow_confidence * floor * floor * reliable)
                 / (relative * relative)
         };
         (base, correction)

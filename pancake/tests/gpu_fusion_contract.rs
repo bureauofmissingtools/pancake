@@ -40,6 +40,7 @@ fn physical_gpu_fusion_and_resize() -> Result<(), String> {
     cases::parfait_smooth_gap_contract(&device)?;
     cases::parfait_textured_occlusion_contract(&device)?;
     cases::skirt_mass(&device)?;
+    cases::broad_color_spill(&device)?;
     cases::nearby_texture(&device)?;
     cases::backdrop_offset(&device)?;
     cases::competing_contours(&device)?;

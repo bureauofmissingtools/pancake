@@ -1051,3 +1051,100 @@ pub fn asymmetric_ramp(device: &cubecl::Device) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// A colored outline need not form a perfect step. Its clear side should
+/// stay neutral even when many distant planes spread color across it.
+/// # Errors
+/// Returns a failed launch or a contaminated background in either order.
+pub fn broad_color_spill(device: &cubecl::Device) -> Result<(), String> {
+    let backdrop = [0.30_f32, 0.305, 0.32];
+    let profile = |sigma: f32| {
+        (0_u16..512)
+            .map(|x| {
+                let t = (199.5 - f32::from(x)) / (sigma * std::f32::consts::SQRT_2);
+                let alpha = 0.5_f32.mul_add(libm::erff(t), 0.5);
+                [
+                    alpha.mul_add(0.12, backdrop[0]),
+                    alpha.mul_add(-0.05, backdrop[1]),
+                    alpha.mul_add(-0.17, backdrop[2]),
+                ]
+            })
+            .collect::<Vec<_>>()
+            .repeat(9)
+    };
+    let clear = profile(0.85);
+    let diffuse = profile(80.0);
+    for reverse in [false, true] {
+        let mut focus = ParfaitAccumulator::new(device, 512, 9, 3, 524_288)?;
+        let clear_index: usize = if reverse { 24 } else { 0 };
+        for i in 0_usize..=24 {
+            let frame = if i == clear_index { &clear } else { &diffuse };
+            focus.add_frame(frame.as_flattened())?;
+        }
+        let image = focus.finish()?;
+        let row = image
+            .as_chunks::<3>()
+            .0
+            .as_chunks::<512>()
+            .0
+            .get(4)
+            .ok_or("Missing color profile.")?;
+        let spill = row
+            .get(220..270)
+            .ok_or("Missing background.")?
+            .iter()
+            .flat_map(|rgb| rgb.iter().zip(backdrop))
+            .map(|(value, expected)| (value - expected).abs())
+            .fold(0.0_f32, f32::max);
+        if spill > 2.0 / 255.0 {
+            return Err(format!(
+                "Defocused color spilled by {spill} (reverse={reverse})."
+            ));
+        }
+    }
+    // The wider observation may be the only one showing faint background
+    // texture. Preserve the modulation even if its mean is tinted.
+    let mut striped = diffuse;
+    for (x, rgb) in striped.iter_mut().enumerate() {
+        if x % 512 >= 216 {
+            let level = if (x / 2).is_multiple_of(2) { 4.0 } else { -4.0 };
+            for channel in rgb {
+                *channel += level / 255.0;
+            }
+        }
+    }
+    for reverse in [false, true] {
+        let mut focus = ParfaitAccumulator::new(device, 512, 9, 3, 524_288)?;
+        let order = if reverse {
+            [&striped, &clear]
+        } else {
+            [&clear, &striped]
+        };
+        for frame in order {
+            focus.add_frame(frame.as_flattened())?;
+        }
+        let image = focus.finish()?;
+        let row = image
+            .as_chunks::<3>()
+            .0
+            .as_chunks::<512>()
+            .0
+            .get(4)
+            .ok_or("Missing texture profile.")?;
+        let mut contrast = 0.0;
+        for [a, b, c, d] in row
+            .get(232..264)
+            .ok_or("Missing faint stripes.")?
+            .as_chunks::<4>()
+            .0
+        {
+            contrast += a[0] + b[0] - c[0] - d[0];
+        }
+        if contrast / 16.0 < 7.0 / 255.0 {
+            return Err(format!(
+                "Lost faint texture beside a colored edge (reverse={reverse})."
+            ));
+        }
+    }
+    Ok(())
+}
