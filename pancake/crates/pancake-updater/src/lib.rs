@@ -52,6 +52,42 @@ fn directory() -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Retain the installed base for deltas and staged newer releases. Unknown names stay untouched.
+/// # Errors
+/// Returns an unreadable cache directory or removal failure.
+fn prune(dir: &Path, current: &str) -> Result<()> {
+    let installed = Version::parse(current)?;
+    for item in fs::read_dir(dir)? {
+        let entry = item?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let deb = name
+            .strip_prefix("pancake_")
+            .and_then(|v| v.strip_suffix("_amd64.deb"));
+        let archive = name.strip_prefix("pancake-").and_then(|v| {
+            [
+                "-windows-x64-full.nupkg",
+                "-windows-x64-delta.nupkg",
+                "-macos-arm64-full.nupkg",
+                "-macos-arm64-delta.nupkg",
+            ]
+            .into_iter()
+            .find_map(|suffix| v.strip_suffix(suffix))
+        });
+        let Some(version) = deb.or(archive).and_then(|v| Version::parse(v).ok()) else {
+            continue;
+        };
+        if (version < installed || (version == installed && !name.ends_with("-full.nupkg")))
+            && entry.metadata()?.is_file()
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 /// Current Unix timestamp.
 fn now() -> u64 {
     SystemTime::now()
@@ -188,6 +224,22 @@ fn get(path: &str, timeout: u64) -> Result<ureq::Body> {
 }
 
 impl Asset {
+    /// Bind an authenticated record to the installer format on this host.
+    /// # Errors
+    /// Returns a version, platform or file identity mismatch.
+    fn bind(&self, version: &str, target: &str) -> Result<()> {
+        self.validate()?;
+        let name = match target {
+            "linux-amd64" => format!("pancake_{version}_amd64.deb"),
+            "macos-arm64" | "windows-x64" => format!("pancake-{version}-{target}-full.nupkg"),
+            _ => return Err("Unsupported target".into()),
+        };
+        if self.name != name {
+            return Err("Update package does not match the release".into());
+        }
+        Ok(())
+    }
+
     /// Reject path components, unknown digests and unreasonable budgets.
     /// # Errors
     /// Returns a size or path validation failure.
@@ -248,6 +300,10 @@ impl Asset {
     fn verified(&self, dir: &Path) -> Result<PathBuf> {
         self.validate()?;
         let path = dir.join(&self.name);
+        let metadata = path.symlink_metadata()?;
+        if !metadata.is_file() || metadata.len() != self.size {
+            return Err("Invalid cached package".into());
+        }
         self.copy(File::open(&path)?, std::io::sink(), |_| true)?;
         Ok(path)
     }
@@ -304,6 +360,10 @@ fn platform() -> Result<&'static str> {
 /// Returns network, version, platform and signature errors.
 pub fn check(current: &str, preview: bool) -> Result<Option<Release>> {
     let target = platform()?;
+    if let Ok(dir) = directory() {
+        // Cleanup is independent of the network and must not prevent recovery.
+        let _cleanup = prune(&dir, current);
+    }
     let channel = if preview { "preview" } else { "stable" };
     let bytes = get(&format!("updates/{channel}.json"), 12)?
         .with_config()
@@ -313,11 +373,27 @@ pub fn check(current: &str, preview: bool) -> Result<Option<Release>> {
     if !eligible(current, &feed.version, preview)? {
         return Ok(None);
     }
-    let package = feed
+    let mut package = feed
         .packages
         .remove(target)
         .ok_or("No update for this platform")?;
-    package.full.validate()?;
+    package.full.bind(&feed.version, target)?;
+    if let Some(delta) = &package.delta {
+        delta.base.validate()?;
+        delta.patch.validate()?;
+        if target == "linux-amd64"
+            || delta.patch.name != package.full.name.replace("-full.", "-delta.")
+        {
+            return Err("Invalid incremental package".into());
+        }
+    }
+    if package
+        .delta
+        .as_ref()
+        .is_some_and(|delta| delta.base.bind(current, target).is_err())
+    {
+        package.delta = None;
+    }
     Ok(Some(Release {
         version: feed.version,
         notes: feed.notes,
@@ -327,7 +403,7 @@ pub fn check(current: &str, preview: bool) -> Result<Option<Release>> {
 
 /// Installed helper paths for Velopack 1.2.161.
 /// # Errors
-/// Returns a installation layout failure.
+/// Returns an installation layout failure.
 fn helper() -> Result<(PathBuf, PathBuf)> {
     let exe = std::env::current_exe()?;
     let parent = exe.parent().ok_or("Invalid install directory")?;
@@ -364,33 +440,58 @@ impl Session {
         if !DISTRIBUTION {
             return Ok(Self(None));
         }
+        Self::register(&directory()?)
+    }
+
+    /// Each process retains a shared lease until normal shutdown.
+    /// # Errors
+    /// Returns a concurrent installer or inaccessible state file.
+    fn register(dir: &Path) -> Result<Self> {
         let file = File::options()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(directory()?.join("running.lock"))?;
+            .open(dir.join("running.lock"))?;
         file.try_lock_shared()
             .map_err(|_| "Pancake is installing an update.")?;
         Ok(Self(Some(file)))
+    }
+
+    /// Upgrade without blocking other running jobs.
+    /// # Errors
+    /// Returns contention if a second process is using this installation.
+    fn exclusive(self) -> Result<File> {
+        let file = self.0.ok_or("Updates disabled")?;
+        file.unlock()?;
+        file.try_lock()
+            .map_err(|_| "Close other Pancake windows and CLI jobs before updating.")?;
+        Ok(file)
     }
 
     /// Hand off only after all other instances have closed.
     /// # Errors
     /// Returns an active job, authentication or installation failure.
     pub fn install(self, release: &Release, restart: bool) -> Result<()> {
-        let file = self.0.ok_or("Updates disabled")?;
-        file.unlock()?;
-        file.try_lock()
-            .map_err(|_| "Close other Pancake windows and CLI jobs before updating.")?;
+        let file = self.exclusive()?;
         let dir = directory()?;
         if platform()? == "linux-amd64" {
             let path = release.package.full.verified(&dir)?;
+            // The APT backend classifies every local file as untrusted. Only the
+            // package bound above to our public key, version and SHA-256 enters
+            // this transaction. PackageKit still requires system authorization.
             let status = Command::new("/usr/bin/pkcon")
                 .args(["--noninteractive", "--allow-untrusted", "install-local"])
                 .arg(path)
                 .status()?;
-            if !status.success() {
+            let installed = Command::new("/usr/bin/dpkg-query")
+                .args(["-W", "-f=${db:Status-Status} ${Version}", "pancake"])
+                .output()?;
+            let version = release.version.replace("-rc.", "~rc.");
+            if !status.success()
+                || !installed.status.success()
+                || installed.stdout != format!("installed {version}").as_bytes()
+            {
                 return Err(
                     "PackageKit could not install Pancake. Use Software Updater or apt upgrade."
                         .into(),
