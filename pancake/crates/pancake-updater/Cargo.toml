@@ -1,0 +1,25 @@
+[package]
+name = "pancake-updater"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Authenticated native updates for Pancake Stacker"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/tasercake/pancake"
+readme = "../../README.md"
+keywords = ["photography", "update"]
+categories = ["multimedia::images"]
+publish = false
+
+[dependencies]
+dirs = "=6.0.0"
+hex = "=0.4.3"
+ring = "=0.17.14"
+semver = "=1.0.28"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+tempfile = "=3.27.0"
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+
+[lints]
+workspace = true

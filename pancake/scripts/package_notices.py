@@ -169,7 +169,7 @@ def bind_shared_project_license(entries):
     if shared is None:
         return
     for entry in entries:
-        if (entry["name"] in (*ROOTS, *WEB_ROOTS) and entry["source"] is None
+        if (entry["name"] in (*ROOTS, *WEB_ROOTS, "pancake-updater") and entry["source"] is None
                 and entry["declared_license"] == project["declared_license"]):
             entry["shared_project_license"] = shared
             if entry["status"] == "no_notice_in_source":

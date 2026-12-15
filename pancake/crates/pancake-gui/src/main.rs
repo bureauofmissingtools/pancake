@@ -25,6 +25,7 @@ pub mod session;
 pub mod shortcuts;
 pub mod sources;
 pub mod sponsor;
+pub mod updates;
 pub mod wiggle;
 
 #[cfg(test)]
@@ -205,6 +206,24 @@ fn configure_lightroom(window: &ComponentInstance) -> Result<(), Box<dyn Error>>
 ///
 /// Returns renderer, UI compilation, or application startup errors.
 fn main() -> Result<(), Box<dyn Error>> {
+    // Velopack runs these short hooks during setup and replacement on Windows.
+    if pancake_updater::DISTRIBUTION
+        && matches!(
+            std::env::args_os()
+                .nth(1)
+                .as_deref()
+                .and_then(std::ffi::OsStr::to_str),
+            Some(
+                "--veloapp-install"
+                    | "--veloapp-updated"
+                    | "--veloapp-obsolete"
+                    | "--veloapp-uninstall"
+            )
+        )
+    {
+        return Ok(());
+    }
+    let installation = pancake_updater::Session::start().map_err(|e| e.to_string())?;
     let mut options = pancake::job::Options::from_env()?;
     configure_backend(&mut options)?;
     #[cfg(target_os = "linux")]
@@ -229,8 +248,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let edited_renders = args.next_if_eq("--lightroom-renders").is_some();
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
     session::configure(&window, &paths, &profile, options, !edited_renders)?;
+    let updater = updates::Updates::bind(&window)?;
     window.run()?;
     sponsor::Prompt::active(&profile)?.remember_opt_out(&window)?;
+    updater.finish(&window, installation)?;
     Ok(())
 }
 

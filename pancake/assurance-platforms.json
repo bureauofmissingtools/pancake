@@ -11,10 +11,11 @@
     "crates/pancake-cli": "pancake-cli",
     "crates/pancake-gui": "pancake-gui",
     "crates/pancake-ui": "pancake-ui",
+    "crates/pancake-updater": "pancake-updater",
     "crates/pancake-web": "pancake-web",
     "crates/pancake-workspace": "pancake-workspace"
   },
-  "dependency_graph": "e4240f424e8ad455ff7c61d0c4a97ff8507826f850068839dcbeb675a0bbe252",
+  "dependency_graph": "512d71493e4d99963c5ac4a7e26f0eb9dffcb24452c64e53bfa666f43e9d555c",
   "host_selectors": {
     "src/config/paths.rs": {
       "cfg!(windows)": 1

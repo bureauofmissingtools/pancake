@@ -3527,6 +3527,32 @@ export component Workspace inherits Window {
     default-font-size: 13px;
 
     in property <string> app-version;
+    in property <bool> updates-enabled;
+    in-out property <bool> update-notice;
+    in property <bool> update-busy;
+    in property <bool> update-ready;
+    in property <bool> update-available;
+    in property <string> update-status;
+    in property <string> update-notes;
+    in-out property <int> update-mode;
+    in-out property <int> update-channel;
+    in-out property <bool> update-restart;
+    callback update-action(string);
+    public function show-updates() {
+        if root.updates-enabled {
+            root.open-preferences();
+            root.update-action("check");
+        }
+    }
+    public function accept-update() {
+        if root.update-ready && root.can-switch-project && !root.batch-busy && !root.delivery-busy {
+            root.close-preferences();
+            root.update-restart = true;
+            root.close-request();
+        } else if !root.update-ready {
+            root.update-action("download");
+        }
+    }
     in property <string> lightroom-status: "The Lightroom Classic plug-in requires macOS.";
     in property <bool> lightroom-installable;
     in property <bool> lightroom-installed;
@@ -4473,6 +4499,11 @@ export component Workspace inherits Window {
                 title: "Close project tab";
                 enabled: root.can-close-project-tab && root.workspace-shortcuts-active && !root.preferences-open;
                 activated => { root.close-project-tab(); }
+            }
+            MenuItem {
+                title: "Check for Updates…";
+                enabled: root.updates-enabled && !root.update-busy;
+                activated => { root.show-updates(); }
             }
             MenuItem {
                 // The shared shortcut handler routes the key press on every desktop.
@@ -6116,6 +6147,35 @@ export component Workspace inherits Window {
                     }
                 }
             }
+            if root.update-notice && root.updates-enabled: HorizontalLayout {
+                padding: 6px;
+                spacing: 6px;
+                DeskText {
+                    accessible-id: "update.notice";
+                    text: root.update-status;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                ViewCommand {
+                    text: "What's new";
+                    accessible-id: "update.details";
+                    clicked => { root.open-preferences(); }
+                }
+                ViewCommand {
+                    text: root.update-busy ? "Cancel" : root.update-ready ? "Restart and install" : "Download update";
+                    accessible-id: "update.accept";
+                    enabled: !root.update-ready || (root.can-switch-project && !root.batch-busy && !root.delivery-busy);
+                    clicked => {
+                        if root.update-busy { root.update-action("cancel"); }
+                        else { root.accept-update(); }
+                    }
+                }
+                ViewCommand {
+                    text: "Later";
+                    accessible-id: "update.later";
+                    clicked => { root.update-notice = false; }
+                }
+            }
             if root.opening-recent != "" || root.recent-removed != "" || root.history-notice != "": HorizontalLayout {
                 padding: 6px;
                 spacing: 6px;
@@ -6388,6 +6448,57 @@ export component Workspace inherits Window {
                         VerticalLayout {
                             alignment: start;
                             spacing: 12px;
+                            if root.updates-enabled: VerticalLayout {
+                                spacing: 8px;
+                                SectionLabel { text: "Software updates"; }
+                                FlexboxLayout {
+                                    spacing: 8px;
+                                    DeskChoice {
+                                        width: 256px;
+                                        accessible-label: "Update policy";
+                                        accessible-id: "settings.update.policy";
+                                        enabled: !root.update-busy;
+                                        model: ["Notify me", "Download and install on quit", "Check manually"];
+                                        current-index <=> root.update-mode;
+                                        selected(_) => { root.update-action("save"); }
+                                    }
+                                    DeskChoice {
+                                        width: 200px;
+                                        accessible-label: "Release channel";
+                                        accessible-id: "settings.update.channel";
+                                        enabled: !root.update-busy;
+                                        model: ["Stable only", "Include previews"];
+                                        current-index <=> root.update-channel;
+                                        selected(_) => { root.update-action("channel"); }
+                                    }
+                                }
+                                DeskText { text: root.update-status; accessible-id: "settings.update.status"; wrap: word-wrap; }
+                                if root.update-notes != "": DeskText {
+                                    text: root.update-notes;
+                                    wrap: word-wrap;
+                                    font-family: Desk.action-face;
+                                    accessible-id: "settings.update.notes";
+                                }
+                                FlexboxLayout {
+                                    spacing: 8px;
+                                    ViewCommand {
+                                        text: "Check for Updates…";
+                                        enabled: !root.update-busy;
+                                        accessible-id: "settings.update.check";
+                                        clicked => { root.update-action("check"); }
+                                    }
+                                    if root.update-available: ViewCommand {
+                                        text: root.update-busy ? "Cancel download" : root.update-ready ? "Restart and install" : "Download update";
+                                        accessible-id: "settings.update.accept";
+                                        enabled: !root.update-ready || (root.can-switch-project && !root.batch-busy && !root.delivery-busy);
+                                        clicked => {
+                                            if root.update-busy { root.update-action("cancel"); }
+                                            else { root.accept-update(); }
+                                        }
+                                    }
+                                }
+                                Rule {}
+                            }
                             HorizontalLayout {
                                 spacing: 12px;
                                 alignment: start;

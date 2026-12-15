@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path, PurePosixPath
 
 from release_support import VERSION_PATTERN
+from release_updates import mac_metadata
 
 from package_notices import FONT_NOTICE_DIRECTORY, GUI_FONT_NOTICES, file_sha256
 
@@ -205,6 +206,8 @@ def build_package(source, output, identifier, build_number, *, target_dir=None, 
             if file_sha256(staged) != file_sha256(original):
                 raise ValueError(f"Font notice changed while copying {relative.name}")
         _stage_app_icon(source, temporary, resources)
+        if os.environ.get("PANCAKE_NATIVE_DISTRIBUTION"):
+            mac_metadata(contents, os.environ["RELEASE_VERSION"], Path(os.environ["RUNNER_TEMP"]) / "velopack")
         if release_notices is not None:
             shutil.copytree(release_notices, resources / "Notices")
         executables["pancake-cli"]["signature"] = _sign_and_verify(

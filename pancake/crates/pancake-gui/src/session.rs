@@ -1570,6 +1570,7 @@ fn open_sponsor(session: &mut Session, window: &ComponentInstance, _: &[Value]) 
 ///
 /// Returns dynamic binding errors.
 fn cancel_transition(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
+    window.set_property("update-restart", false.into())?;
     let pending = session.pending.take();
     set_prompt(window, "")?;
     if let Some(Transition::CloseProject(Some(previous))) = pending {

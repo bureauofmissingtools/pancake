@@ -11,6 +11,7 @@ Usage: pancake-cli [OPTIONS] --input <PATH>...
        pancake-cli <COMMAND>
 
 Commands:
+  update     Check, download or install an authenticated native update
   retouch    Inspect, edit or render a Pancake project
   project    Manage saved brackets and batch queues
   reference  Print the Markdown command reference generated from this executable
@@ -155,6 +156,30 @@ To stack two images, run
   pancake-cli --input near.tif far.tif --output stacked.tif
 For projects and batch jobs, see pancake-cli project --help.
 For saved edits, see pancake-cli retouch --help.
+```
+
+## `pancake-cli update`
+
+```text
+Check, download or install an authenticated native update
+
+Usage: pancake-cli update [OPTIONS] <--check|--download|--install>
+
+Options:
+      --check
+          Report the newest compatible release without downloading it
+
+      --download
+          Download and verify the release without applying it
+
+      --install
+          Download as needed and install after other Pancake processes close
+
+      --preview
+          Include release candidates for this command only
+
+  -h, --help
+          Print help
 ```
 
 ## `pancake-cli retouch`
