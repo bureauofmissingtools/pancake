@@ -132,6 +132,23 @@ impl State {
         Ok(())
     }
 
+    /// Commit all tab closures together, keeping projects owned by queued jobs.
+    /// # Errors
+    /// Returns a catalog or shutdown failure without leaving a partially closed window.
+    pub(super) fn close_all_and_quit(&mut self) -> UiResult {
+        let mut closed = self.batch.clone();
+        for tab in self.batch.tabs() {
+            closed.close(tab.id)?;
+        }
+        self.write_catalog(&closed)?;
+        if let Err(error) = slint::quit_event_loop() {
+            self.write_catalog(&self.batch)?;
+            return Err(error.into());
+        }
+        self.batch = closed;
+        Ok(())
+    }
+
     /// Allocate a result's editor identity without reusing the standalone workfile sentinel.
     /// # Errors
     /// Returns exhaustion of the result identity space.

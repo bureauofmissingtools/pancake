@@ -284,12 +284,14 @@ type Event = Box<dyn FnOnce() + Send>;
 /// Route Slint's process-wide proxy to the current serialized offscreen test.
 static PREVIEW_EVENTS: Mutex<PreviewEvents> = Mutex::new(PreviewEvents {
     installed: false,
+    quit: false,
     sender: None,
 });
 
 /// Each test owns a separate receiver and Slint context.
 struct PreviewEvents {
     installed: bool,
+    quit: bool,
     sender: Option<Sender<Event>>,
 }
 
@@ -298,6 +300,10 @@ struct Proxy;
 
 impl EventLoopProxy for Proxy {
     fn quit_event_loop(&self) -> Result<(), EventLoopError> {
+        PREVIEW_EVENTS
+            .lock()
+            .map_err(|_| EventLoopError::EventLoopTerminated)?
+            .quit = true;
         Ok(())
     }
 
@@ -343,9 +349,97 @@ fn preview_events(platform: Offscreen) -> Result<Receiver<Event>, Box<dyn Error>
     slint::platform::set_platform(Box::new(PreviewPlatform(platform, install)))?;
     let mut events = PREVIEW_EVENTS.lock()?;
     events.installed = true;
+    events.quit = false;
     events.sender = Some(sender);
     drop(events);
     Ok(receiver)
+}
+
+/// Close one tab directly, then confirm closing the window without losing queued work.
+/// # Errors
+/// Returns a shortcut, project persistence, or window routing regression.
+#[test]
+fn close_shortcuts_target_the_active_tab_and_the_window() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        use pancake::project::{Batch, read_document};
+        use pancake_workspace::shortcuts::{Modifiers, pressed};
+
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let _events = preview_events(Offscreen(Rc::downgrade(&adapter), None))?;
+        let profile = tempfile::tempdir()?;
+        let workspace = open(&adapter, profile.path())?;
+        let state = profile.path().join("stack-session.json");
+        let catalog = || Batch::decode(&read_document(&state)?);
+        let original = catalog()?.active().ok_or("Missing initial project.")?;
+        let command = |action: &str, id: i32| {
+            workspace.invoke(
+                "project-command",
+                &[Value::String(action.into()), id.into()],
+            )
+        };
+        drop(command("new", 0_i32)?);
+        let primary = if cfg!(target_os = "macos") {
+            Modifiers::META
+        } else {
+            Modifiers::CONTROL
+        };
+        if !pressed(&workspace, "w", primary, false, Some(true))
+            || !pressed(&workspace, "w", primary, true, None)
+        {
+            return Err("The project close shortcut did not consume the press and repeat.".into());
+        }
+        let after = catalog()?;
+        if PREVIEW_EVENTS.lock()?.quit
+            || after.active() != Some(original)
+            || after.tabs().len() != 1
+        {
+            return Err("The project close shortcut did not close only the active tab.".into());
+        }
+        drop(command("batch-choose", 0_i32)?);
+        drop(command("batch-toggle", i32::try_from(original)?)?);
+        drop(command("batch-stage", 0_i32)?);
+        drop(command("new", 0_i32)?);
+        let before = catalog()?;
+        if before.jobs().len() != 1 || before.tabs().len() != 2 {
+            return Err("Expected two tabs and a queued stack.".into());
+        }
+        let close = || pressed(&workspace, "W", primary | Modifiers::SHIFT, false, None);
+        if !close()
+            || workspace.get_property("prompt")? != Value::String("close-all".into())
+            || PREVIEW_EVENTS.lock()?.quit
+            || catalog()? != before
+        {
+            return Err(
+                "Closing all tabs must ask before changing the session or quitting.".into(),
+            );
+        }
+        drop(workspace.invoke("cancel-transition", &[])?);
+        if PREVIEW_EVENTS.lock()?.quit || catalog()? != before || !close() {
+            return Err("Cancel must keep both tabs and their selection.".into());
+        }
+        // Block the atomic replacement after the dialog opens.
+        let backup = state.with_extension("backup");
+        std::fs::rename(&state, &backup)?;
+        std::fs::create_dir(&state)?;
+        drop(workspace.invoke("confirm-transition", &[])?);
+        std::fs::remove_dir(&state)?;
+        std::fs::rename(&backup, &state)?;
+        if PREVIEW_EVENTS.lock()?.quit || !close() || catalog()? != before {
+            return Err("A failed session write must leave the window and tabs intact.".into());
+        }
+        drop(workspace.invoke("confirm-transition", &[])?);
+        let closed = catalog()?;
+        if !PREVIEW_EVENTS.lock()?.quit
+            || !closed.tabs().is_empty()
+            || closed.active().is_some()
+            || closed.jobs() != before.jobs()
+            || closed.tab(original)? != before.tab(original)?
+        {
+            return Err("Confirm must close every tab and preserve the queued project.".into());
+        }
+        workspace.hide()?;
+        Ok(())
+    })
 }
 
 /// Keep a pinned source through event-driven stack completion using the same queue.

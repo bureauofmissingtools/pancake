@@ -3696,10 +3696,14 @@ export component Workspace inherits Window {
     private property <bool> confirming-restore-result: root.prompt == "restore-settings";
     private property <bool> confirming-result-action: root.confirming-delete-result || root.confirming-restore-result;
     private property <bool> choosing-stack-scope: root.prompt == "stack-scope";
-    private property <bool> confirming-close: !root.confirming-result-action && !root.choosing-stack-scope;
+    // Save and export operations apply to the selected project only.
+    private property <bool> closing-multiple: root.prompt == "close-all" && root.project-tabs.length > 1;
+    private property <bool> confirming-close: !root.confirming-result-action && !root.choosing-stack-scope && !root.closing-multiple;
     private property <string> transition-title: root.choosing-stack-scope ? "Which frames should Pancake stack?"
         : root.confirming-delete-result ? "Delete \{root.pending-result-label}?"
         : root.confirming-restore-result ? "Restore settings from \{root.pending-result-label}?"
+        : root.closing-multiple ? "Close this window and all \{root.project-tabs.length} project tabs?"
+        : root.prompt == "close-all" ? "Close this window and its project tab?"
         : !root.delivery-enabled ? SharedUi.text-save-workspace
         : root.prompt == "close-project" ? "Close this project tab?"
         : "Close this workspace?";
@@ -3886,6 +3890,7 @@ export component Workspace inherits Window {
     callback cancel();
     callback desktop-action-ready();
     callback close-request();
+    callback close-all-request();
     callback confirm-transition();
     callback cancel-transition();
     callback export-before-transition();
@@ -4096,8 +4101,8 @@ export component Workspace inherits Window {
         { label: root.retouch-target ? "Export all original stacks…" : "Export all results…", identifier: "file.export_all", enabled: !root.pending-edit && root.delivery-available && root.results.length > 1 },
         { label: "Close project tab", identifier: "project.close", shortcut-action: root.browser-host ? "" : "close-project-tab",
             enabled: root.can-close-project-tab, hidden: !root.projects-enabled },
-        { label: "Close window", identifier: "window.close", shortcut-action: "close-request",
-            enabled: root.actions.edit, hidden: root.browser-host },
+        { label: "Close window and all tabs", identifier: "window.close", shortcut-action: "close-all-request",
+            enabled: root.can-switch-project, hidden: root.browser-host },
     ];
 
     property <[string]> themes: ["Light", "Dark"];
@@ -4316,7 +4321,7 @@ export component Workspace inherits Window {
         else if identifier == "file.export" { root.open-export-options-from("file.menu"); }
         else if identifier == "file.export_all" { root.open-result-export(-2, "file.menu"); }
         else if identifier == "project.close" { root.close-project-tab(); }
-        else if identifier == "window.close" { root.close-request(); }
+        else if identifier == "window.close" { root.close-all-request(); }
     }
 
     function save-delivery() {
@@ -4507,8 +4512,9 @@ export component Workspace inherits Window {
             }
             MenuItem {
                 // The shared shortcut handler routes the key press on every desktop.
-                title: "Close window";
-                activated => { root.close-request(); }
+                title: "Close window and all tabs";
+                enabled: root.can-switch-project;
+                activated => { root.close-all-request(); }
             }
         }
     }
@@ -6825,6 +6831,13 @@ export component Workspace inherits Window {
                         color: Desk.secondary;
                         wrap: word-wrap;
                     }
+                    if root.prompt == "close-all": DeskText {
+                        text: root.closing-multiple
+                            ? "Unsaved changes in all tabs will be lost. Choose Keep working to save projects or export results first."
+                            : "This tab won’t reopen next time. Unsaved changes will be lost.";
+                        color: Desk.secondary;
+                        wrap: word-wrap;
+                    }
                     if root.confirming-close && root.delivery-enabled && root.prompt-unsaved-count > 0: DeskText {
                         text: root.prompt-unsaved-count == 1
                             ? "One result has no saved image. Save the project to keep its recipe and links."
@@ -6843,7 +6856,7 @@ export component Workspace inherits Window {
                         alignment: end;
                         spacing: 8px;
                         keep-working := ViewCommand {
-                            text: root.confirming-close ? SharedUi.text-keep-working : "Cancel";
+                            text: root.confirming-close || root.closing-multiple ? SharedUi.text-keep-working : "Cancel";
                             accessible-id: "dialog.cancel";
                             clicked => { root.cancel-confirmation(); }
                         }
@@ -6877,6 +6890,8 @@ export component Workspace inherits Window {
                         if !root.choosing-stack-scope: ViewCommand {
                             text: root.confirming-delete-result ? "Delete"
                                 : root.confirming-restore-result ? "Restore settings"
+                                : root.closing-multiple ? "Close all tabs"
+                                : root.prompt == "close-all" && !root.prompt-has-unsaved ? "Close window"
                                 : SharedUi.text-discard;
                             primary: root.confirming-result-action || (!root.prompt-dirty-retouch
                                 && (!root.prompt-has-unsaved || (root.running && !root.delivery-enabled)));
