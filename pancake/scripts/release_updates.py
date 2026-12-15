@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from release_support import SOURCE, VERSION_PATTERN
@@ -177,10 +177,16 @@ def make_delta(tool_dir, base, full, patch):
     return patch.stat().st_size < full.stat().st_size
 
 
+def archive_request(path):
+    """Identify the publisher to the archive for both metadata and package reads."""
+    agent = 'Pancake-Release/1.0 (+https://github.com/tasercake/pancake)'
+    return Request(f'{ORIGIN}/{path}', headers={'User-Agent': agent})
+
+
 def deltas(payload, pool, channel, tool_dir):
     """Bind an incremental package to its exact signed predecessor."""
     try:
-        with urlopen(f'{ORIGIN}/updates/{channel}.json', timeout=20) as response:
+        with urlopen(archive_request(f'updates/{channel}.json'), timeout=20) as response:
             previous = verify(json.loads(response.read(131072)))
     except HTTPError as error:
         if error.code == 404:
@@ -195,7 +201,7 @@ def deltas(payload, pool, channel, tool_dir):
             raise ValueError('Invalid previous package')
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp) / old['name']
-            with urlopen(f'{ORIGIN}/pool/{base.name}', timeout=300) as src, base.open('wb') as dst:
+            with urlopen(archive_request(f'pool/{base.name}'), timeout=300) as src, base.open('wb') as dst:
                 shutil.copyfileobj(src, dst)
             if asset(base) != old:
                 raise ValueError('Unverified delta base')

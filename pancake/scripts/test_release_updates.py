@@ -2,11 +2,25 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
 
-from release_updates import asset, package_sources, release_payload
+from release_updates import asset, deltas, package_sources, release_payload
 
 
 class UpdateTests(unittest.TestCase):
+    @patch('release_updates.urlopen')
+    def test_publisher_identifies_itself_and_only_accepts_missing_feed(self, fetch):
+        url = 'https://apt.pancake.penukonda.me/updates/stable.json'
+        fetch.side_effect = HTTPError(url, 404, 'Not Found', {}, None)
+        deltas({}, None, 'stable', None)
+        request = fetch.call_args.args[0]
+        self.assertEqual(request.full_url, url)
+        self.assertIn('Pancake-Release/', request.get_header('User-agent'))
+        fetch.side_effect = HTTPError(url, 403, 'Forbidden', {}, None)
+        with self.assertRaises(HTTPError):
+            deltas({}, None, 'stable', None)
+
     def test_archive_bounds(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'pancake.deb'
