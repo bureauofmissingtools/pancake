@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 20,
+  "verdict": "incomplete",
+  "base_git_sha": "5473a3ebc4db13d18d174956823ebd51770a7600",
+  "generator_sha256": "37c8d0993d23ca48ac0d4cb4877979c0be771b4c7c456f278eaf216d96c75a58",
+  "hypothesis": "Layer independent physical markings with correlated pigment, relief and roughness.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "554e918f77b367aa638b79328daf6ad2",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a strip of lace",
+      "seed": 1033979400,
+      "grade": 85,
+      "evidence": "022 is weakest where the minor leaves meet the net on very narrow ties. B and C at 0° show distinctly twisted but extremely smooth, evenly pitched plys with sparse stray fibers. A and D gain believable thread shadows under relighting, with the chart visible in the gaps. B46–47 and D5–6 retain the edge loops and cut ends."
+    },
+    {
+      "position": 2,
+      "archetype": "plants",
+      "prompt": "A 36 mm succulent rosette with overlapping blue-green leaves. The outer leaves have dry brown tips and a fingerprint has rubbed the powdery bloom off one leaf.",
+      "seed": 1986198643,
+      "grade": 50,
+      "evidence": "055 is weakest with near-tiled radial blades and a blunt woody plug. C shows sharply pleated tips. A and C at 0° repeat the same polygonal cell outlines on stem and leaf. D has stepped pigment bands and near-featureless skin. B and D shadows shift convincingly on relight though the leaf faces look uniformly chalky. B0–11 reveals a narrowing gap. C2–3 retains the dry fold."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "a dragonfly",
+      "seed": 1321903167,
+      "grade": 50,
+      "evidence": "055 is weakest with a smooth unsegmented ventral plate, plain tubular legs and knob-like sockets visible in B. A at 0° has broken cross veins within a mechanically regular lattice. B shows stiff short bristles on otherwise smooth shell. A,C,D show very frosted transmission through thin wings despite moving specular streaks. D7–8 and 10–11 preserve the amber edge spot."
+    },
+    {
+      "position": 4,
+      "archetype": "reflection_and_specular",
+      "prompt": "a shiny black hair clip with a gold hinge",
+      "seed": 645917874,
+      "grade": -1,
+      "failure": "Expected exactly ten ranked pairs"
+    },
+    {
+      "position": 5,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 30 mm dried sea urchin shell, pale green with no spines. Five petal-like rows of paired pores run down the dome and there's a round opening in the flattened underside.",
+      "seed": 540829864,
+      "grade": 50,
+      "evidence": "014 is weakest with angular small tubercles and unusually regular collars around pores. B–D at 0° have a pervasive polygonal crack pattern between smooth, concentric bosses instead of porous calcareous texture. A relighting reveals the inner wall and the chart registers through the perforations. B27–29 and D32–46 keep the bosses and pore rims aligned."
+    },
+    {
+      "position": 6,
+      "archetype": "volumetric_media",
+      "prompt": "A 42 mm sealed test tube tilted slightly to the right. Rust-colored sediment has collected in the rounded bottom with a diffuse cloud of fine particles just above it, thinning into clear water.",
+      "seed": 153784660,
+      "grade": 69,
+      "evidence": "035 is weakest. The meniscus stays square to the tilted tube like the sediment boundary, suggesting nonlevel water. A at 0° has fine molded grain and a recessed center. C has some unusually elongated suspended grains. 035 and D show strong cylindrical chart distortion while B retains small bubbles through relighting. B0–44, C9–21 and D0–48 show the softbox reflections traversing intact glass."
+    },
+    {
+      "position": 7,
+      "archetype": "hard_surfaces",
+      "prompt": "a hex nut",
+      "seed": 434744858,
+      "grade": 62,
+      "evidence": "002 is weakest where the inner chamfer in C has short straight facets. D at 0° shows long angular branching grooves stopping together at the bevel despite credible fine metal grain and pitting in A–B. B relighting moves the sheen along thread flanks while the small pits stay registered. D42–43 retains the grooves across the brightness change."
+    },
+    {
+      "position": 8,
+      "archetype": "subsurface_scattering",
+      "prompt": "a single mandarin segment with a little of the membrane torn away",
+      "seed": 1029690568,
+      "grade": 50,
+      "evidence": "035 is weakest with a strongly hooked profile and regular transverse ribs. A and B at 0° show a polygonal cracked film and kinked filaments, C has blunt white stubs. B shows glints moving over the exposed sacs, which look like opaque polished beads even relit. B30–31 preserves the ragged edge and pulp positions."
+    },
+    {
+      "position": 9,
+      "archetype": "fungi",
+      "prompt": "a turkey tail fungus with bands of brown and blue-gray",
+      "seed": 611691039,
+      "grade": 50,
+      "evidence": "055 is weakest with deeply fluted, block-like bark beneath uniformly thin scalloped caps. A shows a regular honeycomb with a dotted seam. C and D show flat stepped stripes with sparse needle-like hairs and faceted skin. A and C darken diffusely under relighting and B has very warm pore interiors. C12–13 and 19–20 preserve the double fold and separating edges."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A hollow glass Christmas ornament with the metal cap missing.",
+      "seed": 885965305,
+      "grade": 62,
+      "evidence": "002 is weakest near the thick, very even rim. A and B at 0° show repeated angular double-line networks across the glass and D has similar fine polygon outlines on the glittered snowflake. B resolves the checker more sharply through the opening. D shows moving softbox reflections behind fixed paint. C0–42 and D47–48 preserve the dots and snowflake attachment."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-20/draw.json",
+    "review": "artifacts/blender-generalization/batch-jsmkeqyg/review.json",
+    "results": "artifacts/blender-generalization/batch-jsmkeqyg/results.json",
+    "log": "artifacts/blender-v3-20.log"
+  }
+}
