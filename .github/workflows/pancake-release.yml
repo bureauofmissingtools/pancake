@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Build packages for review or publish a release
+        description: Build packages, publish a release or check credentials
         type: choice
         default: build-only
         options:
           - build-only
           - prerelease
           - stable
+          - check-secrets
       cold_build:
         description: Bypass the package caches and retain Cargo timings in build-only mode
         type: boolean
@@ -30,7 +31,40 @@ defaults:
     working-directory: pancake
 
 jobs:
+  check-secrets:
+    name: Check production credentials
+    if: inputs.mode == 'check-secrets' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: pancake-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pancake-secrets
+        with:
+          identity-id: ${{ vars.INFISICAL_IDENTITY_ID }}
+      - name: Verify the token and signing keys without publishing
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?}" "${PANCAKE_UPDATE_KEY:?}" "${PANCAKE_APT_KEY:?}"
+          printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+            curl -fsS --header @- https://api.cloudflare.com/client/v4/user/tokens/verify |
+            jq -e '.result.status == "active"' >/dev/null
+          printf '%s' "$PANCAKE_UPDATE_KEY" | openssl pkey -pubout -outform DER |
+            tail -c 32 | xxd -p -c 32 | cmp - crates/pancake-updater/public.hex
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s' "$PANCAKE_APT_KEY" | gpg --batch --import
+          printf 'Pancake signing check' | gpg --batch --clearsign > "$GNUPGHOME/check.asc"
+          gpg --batch --dearmor -o "$GNUPGHOME/public.gpg" scripts/pancake.asc
+          gpgv --keyring "$GNUPGHOME/public.gpg" "$GNUPGHOME/check.asc"
+
   prepare:
+    if: inputs.mode != 'check-secrets'
     name: Plan the release and prepare its source
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -388,7 +422,7 @@ jobs:
     name: Publish the release
     environment: pancake-release
     if: >-
-      always() && !cancelled() && inputs.mode != 'build-only' &&
+      always() && !cancelled() && (inputs.mode == 'stable' || inputs.mode == 'prerelease') &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' &&
       needs.package.result == 'success' && needs.required.result == 'success' &&
@@ -398,6 +432,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/checkout-release-candidate
@@ -414,11 +449,12 @@ jobs:
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends apt-utils dpkg-dev
           fi
+      - uses: ./.github/actions/pancake-secrets
+        with:
+          identity-id: ${{ vars.INFISICAL_IDENTITY_ID }}
       - name: Sign and verify the native feed and APT archive
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          PANCAKE_UPDATE_KEY: ${{ secrets.PANCAKE_UPDATE_KEY }}
-          PANCAKE_APT_KEY: ${{ secrets.PANCAKE_APT_KEY }}
         run: |
           python3 -B scripts/release_updates.py stage "$RUNNER_TEMP/updates"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -457,6 +493,10 @@ jobs:
     if: always() && !cancelled() && needs.publish.result == 'success'
     needs: [prepare, publish]
     environment: pancake-infrastructure
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -467,10 +507,12 @@ jobs:
         with:
           name: signed-native-updates
           path: ${{ runner.temp }}/updates
+      - uses: ./.github/actions/pancake-secrets
+        with:
+          identity-id: ${{ vars.INFISICAL_IDENTITY_ID }}
       - name: Publish packages before signed indexes
         env:
           ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bash scripts/upload_updates.sh "$RUNNER_TEMP/updates"
       - name: Validate public APT resolution and the signed channel
         env:

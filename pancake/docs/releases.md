@@ -29,7 +29,7 @@ Select **prerelease** or **stable**, then click **Run workflow**. Actions assign
 - **Stable** uses `v<version>` and describes all changes since the previous stable release, including changes in intervening prereleases. The first stable release uses the full history.
 - **Build-only** checks and stages the candidate packages as Actions artifacts for review.
 
-Every mode also builds the same candidate for the browser and uploads it as the `pancake-browser` Actions artifact.
+Package builds also upload the browser version of the candidate as the `pancake-browser` Actions artifact.
 
 Release notes start with downloads, matching source, and checksums. The changelog links the complete set of included changes. Git history and conventional commit markers determine the version bump. The workflow reserves a new tag, continues an open release-candidate series, and uses a minor bump for breaking changes during initial `0.x` development. A failed release check stops publication.
 
@@ -47,7 +47,7 @@ gh workflow run pancake-release.yml --ref main -f mode=stable
 
 Only the native package job sets `PANCAKE_NATIVE_DISTRIBUTION`. The browser and ordinary Cargo builds do not contact the release service. Keep the Velopack version, NuGet checksum, license and helper command tests together. [Velopack helper sources](https://github.com/velopack/velopack/tree/92d6a1c91716729d449034df5c50307dcce39493) correspond to the packaged binaries. On macOS the build signs the helper before sealing the app and archives that same bundle. Windows Setup includes the GUI, CLI and notices.
 
-The restricted `pancake-release` environment supplies `PANCAKE_UPDATE_KEY` (Ed25519 private PEM) and `PANCAKE_APT_KEY` (armored OpenPGP signing key). Back them up securely outside Git. The signer verifies both outputs against the public keys in `crates/pancake-updater/public.hex` and `scripts/pancake.asc`. Replacing a public key without first shipping support for it breaks the upgrade path. If a key is compromised, suspend publication, revoke affected credentials and provide a fresh trusted installer.
+The signing command in the restricted `pancake-release` environment reads `PANCAKE_UPDATE_KEY` (Ed25519 private PEM) and `PANCAKE_APT_KEY` (armored OpenPGP signing key) from Infisical. Back them up securely outside Git. The signer verifies both outputs against the public keys in `crates/pancake-updater/public.hex` and `scripts/pancake.asc`. Replacing a public key without first shipping support for it breaks the upgrade path. If a key is compromised, suspend publication, revoke affected credentials and provide a fresh trusted installer.
 
 The `pancake-infrastructure` environment uploads the verified packages and by-hash APT files to the [native R2 bucket](../infra/updates.tf), followed by signed InRelease files and update manifests. Stable advances both `updates/stable.json` and `updates/preview.json`. Release candidates only advance preview. Each feed names immutable files under `https://apt.pancake.penukonda.me/pool/`. Keep old packages and by-hash indexes available. If delivery fails after publication, rerun the failed job using the same artifacts. Correct a bad release with a higher version.
 
@@ -85,6 +85,19 @@ one-year immutable caching. The entry page keeps Pages' default revalidation
 behavior and points to the current bundle. The generated `_headers` supplies a
 preload header for Early Hints alongside the preload in the HTML.
 
+## Manage Actions credentials
+
+The [Pancake project](https://app.infisical.com/organizations/b981c973-f95d-4b10-868f-b988ba5d6fd1/projects/secret-management/e53417c8-e23f-4138-857b-a95f9be8524f/overview) in the **Krishna Penukonda** organization holds the signing keys and Cloudflare token. The [shared action](../../.github/actions/pancake-secrets/action.yml) loads the full production environment from the root of `prod`. The initial `dev` copies contain the same live credentials. Protect both environments equally. Changes in one environment do not update the other.
+
+Set the repository variable `INFISICAL_IDENTITY_ID` to the ID of the **GitHub Actions - tasercake** machine identity. It has the Viewer role on Pancake. [GitHub OIDC](https://infisical.com/docs/documentation/platform/identities/oidc-auth/github) exchanges a GitHub job token for a five-minute Infisical token with audience `https://app.infisical.com`. The identity accepts manual runs on `main` started by `tasercake` in repositories owned by `tasercake`. Treat any matching workflow with OIDC permission as trusted with all Pancake credentials.
+
+Keep the `pancake-release` and `pancake-infrastructure` GitHub environments restricted to `main`. GitHub still supplies its own short-lived `GITHUB_TOKEN` for repository operations. After rotating credentials, check the signing keys against the shipped public keys and verify Cloudflare access without publishing a release or applying infrastructure changes.
+
+```sh
+gh workflow run pancake-release.yml --ref main -f mode=check-secrets
+gh workflow run pancake-infrastructure.yml --ref main -f operation=plan
+```
+
 ## Manage browser infrastructure
 
 Use the [Pancake infrastructure workflow](../../.github/workflows/pancake-infrastructure.yml)
@@ -93,14 +106,13 @@ credentials. Dispatch the workflow on `main` to run `plan`. Review the job log
 before dispatching `apply` on the same revision. The apply run saves a
 fresh plan and applies it in the same job.
 
-Configure the `pancake-infrastructure` GitHub environment with these
-variables and secrets.
+Configure the following account settings in addition to the identity ID above.
 
 | Kind | Name | Value |
 | --- | --- | --- |
-| Variable | `CLOUDFLARE_ACCOUNT_ID` | Account that owns the state bucket and browser resources |
-| Variable | `CLOUDFLARE_ZONE_ID` | ID of the `penukonda.me` zone |
-| Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare user API token with Pages and R2 Storage edit access in the account and DNS and Cache Rules edit access for `penukonda.me` |
+| GitHub environment variable in `pancake-infrastructure` | `CLOUDFLARE_ACCOUNT_ID` | Account that owns the state bucket and browser resources |
+| GitHub environment variable in `pancake-infrastructure` | `CLOUDFLARE_ZONE_ID` | ID of the `penukonda.me` zone |
+| Infisical secret in `prod` | `CLOUDFLARE_API_TOKEN` | Cloudflare user API token with Pages and R2 Storage edit access in the account and DNS and Cache Rules edit access for `penukonda.me` |
 
 The workflow derives its R2 S3 credentials from the same API token.
 All Pancake web-serving resources use `pancake.tfstate` in the
