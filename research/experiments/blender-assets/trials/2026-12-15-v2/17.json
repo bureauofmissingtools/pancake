@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 17,
+  "verdict": "regression",
+  "base_git_sha": "621bf0681ff111a7d8f8d20fc94c68318561be46",
+  "generator_sha256": "5c21ac15aed3301ff59da25fa198cff681e15212922a4816f28f6e8a8c7c095f",
+  "hypothesis": "Support spatially varying radiance inside participating media",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "df547ce35581c508f0a01c41694fb2d6",
+  "scores": {
+    "minimum": 27,
+    "weighted": 43.45,
+    "mean": 50.5
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "hard_surfaces",
+      "prompt": "A white porcelain insulator with a hole running all the way through it.",
+      "seed": 1639381566,
+      "grade": 67,
+      "evidence": "001 and 064 confirm the white spool's open passage. 046 is weakest with parallel ranks of elongated dark pits in the chipped rim."
+    },
+    {
+      "position": 2,
+      "archetype": "reflection_and_specular",
+      "prompt": "a blue morpho butterfly wing showing iridescent blue above and brown eyespots below",
+      "seed": 1701170848,
+      "grade": 33,
+      "evidence": "001 and 064 show an entire butterfly with four wings instead of one wing. 016 is weakest with flat wings and rod-like roots extending over the body at B."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "honeybee",
+      "seed": 1106348299,
+      "grade": 59,
+      "evidence": "005 and 053 show a banded honeybee with six legs, paired antennae and four wings. 053 is weakest with rounded bead-like mouthparts and a sharply circular bald patch at B."
+    },
+    {
+      "position": 4,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a pale blue faceted gemstone with a hole drilled near the narrow end",
+      "seed": 1977837539,
+      "grade": 71,
+      "evidence": "001 and 064 show an open bore near the tapered tip, with pale blue transmission in 035. 001 is weakest with aligned marks across the broad face."
+    },
+    {
+      "position": 5,
+      "archetype": "fungi",
+      "prompt": "A bolete cut in half lengthwise so you can see the yellow tubes under the cap.",
+      "seed": 167825254,
+      "grade": 50,
+      "evidence": "035 shows the requested longitudinal half and exposed yellow tubes. 063 is weakest with polygonal clods and black radial streaks on the stem base."
+    },
+    {
+      "position": 6,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A frayed swatch of black cloth woven with optical fibers that glow turquoise along the weave and end in bright points at the cut edge.",
+      "seed": 509015724,
+      "grade": 59,
+      "evidence": "005 shows frayed black basket weave and 035 resolves bright white points at the cut turquoise ends. 035 is weakest where the tufts narrow abruptly before spreading apart."
+    },
+    {
+      "position": 7,
+      "archetype": "subsurface_scattering",
+      "prompt": "A small silicone night-light shaped like a sleeping rabbit, glowing peach through its milky body with darker, thicker ear tips.",
+      "seed": 967090721,
+      "grade": 29,
+      "evidence": "029 and 055 show closed eyes, tucked paws and a control plate with a recessed port. 035 is weakest with a gray milky body and peach confined mostly to rounded ear tips."
+    },
+    {
+      "position": 8,
+      "archetype": "plants",
+      "prompt": "A tiny brown snail clinging to the underside of a curled green leaf.",
+      "seed": 1864690177,
+      "grade": 50,
+      "evidence": "019 confirms the small brown snail clings underneath the curled green leaf. 042 is weakest at the abrupt junction of a smooth bulging mantle and the tapered foot."
+    },
+    {
+      "position": 9,
+      "archetype": "complex_natural_structures",
+      "prompt": "a piece of honeycomb",
+      "seed": 1371227164,
+      "grade": 60,
+      "evidence": "005 shows a fragment of joined hexagonal cells containing amber honey. Open torn cells at 027 look empty. 027 is weakest with rigid flat wall panels ending in sawtooth tears, especially clear at C 0°."
+    },
+    {
+      "position": 10,
+      "archetype": "volumetric_media",
+      "prompt": "a little puff of milk spreading through water in a glass vial",
+      "seed": 224851153,
+      "grade": 27,
+      "evidence": "019 shows a capped glass vial with a liquid level below the shoulder and a diffuse internal plume. 032 is weakest. The puff looks black and smoky, with no white milk scattering even under both 035 light positions."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-17/draw.json",
+    "review": "artifacts/blender-generalization/batch-7vp_a0xu/review.json",
+    "results": "artifacts/blender-generalization/batch-7vp_a0xu/results.json",
+    "log": "artifacts/blender-v2-17.log"
+  }
+}
