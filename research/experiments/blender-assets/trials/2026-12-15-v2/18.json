@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 18,
+  "verdict": "regression",
+  "base_git_sha": "fd9474e3ce8b992deb148ac93c43a9286bd71a1d",
+  "generator_sha256": "dc0c1934d873476fa6218d712d7cb4d49028b37a94cbe1a53d0c83695f66f5b8",
+  "hypothesis": "Distribute optical extinction between native particles and a continuous volume with direct transmission",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "b2c889ca1e8998bb2ef9cd23908f7b24",
+  "scores": {
+    "minimum": 50,
+    "weighted": 56.72,
+    "mean": 59.6
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 25 mm copper plumbing elbow with a dull oxidized exterior and bright machined rims around both openings. There are short parallel tool marks near the bend.",
+      "seed": 1682025672,
+      "grade": 62,
+      "evidence": "035 is weakest, with six unusually uniform deep cuts at the bend and abrupt groove shoulders. A at +20° and D at −20° show an open passage and continuous inner wall."
+    },
+    {
+      "position": 2,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 30 mm cluster of intergrown violet fluorite cubes on a chalky matrix. Two crystals retain a faint blue afterglow deep inside them. A chipped corner and several clear growth bands interrupt the glowing zones.",
+      "seed": 168686917,
+      "grade": 53,
+      "evidence": "005 shows two intense blue cores with little interruption by clear growth bands. 017 is weakest. A at 0° shows a perfect triangular truncation with a conspicuously regular block grid."
+    },
+    {
+      "position": 3,
+      "archetype": "volumetric_media",
+      "prompt": "a block of aerogel",
+      "seed": 1055052998,
+      "grade": 62,
+      "evidence": "051 is weakest as broad mirrorlike white patches overwhelm the diffuse blue scattering. 035 and A at 0° transmit the shifted checker softly, with a flat blue fissure cutting across the block."
+    },
+    {
+      "position": 4,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 45 mm round navy felt badge embroidered with a crescent moon in silver thread. Five tiny warm-white LEDs sewn into the felt form a constellation above it. Conductive stitches lead to a coin cell in a fabric pocket on the back.",
+      "seed": 301908043,
+      "grade": 58,
+      "evidence": "005 shows a silver crescent and five warm lights while 055 shows a cell and stitched leads entering the pocket. 035 is weakest. C at 0° shows stiff loops spanning square layers with little fabric compression."
+    },
+    {
+      "position": 5,
+      "archetype": "fungi",
+      "prompt": "A 42 mm piece of rotten hardwood split lengthwise. Threads of green foxfire glow in branching channels through the exposed wood, brightest inside a deep crack. Intact bark covers the opposite side.",
+      "seed": 667544556,
+      "grade": 50,
+      "evidence": "035 is weakest. The fractured end forms a broad accordion of parallel extruded fins also visible at B, 0°. C at 0° shows flat gray sidewalls where the jagged ridges end, without corresponding broken fibers."
+    },
+    {
+      "position": 6,
+      "archetype": "subsurface_scattering",
+      "prompt": "a peeled red grape with a strip of skin left on",
+      "seed": 92629730,
+      "grade": 58,
+      "evidence": "035 is weakest with a nearly uniform width ribbon wrapped across an egg-shaped body. C at 0° shows a thick angular lip to the peel with little variation in thickness."
+    },
+    {
+      "position": 7,
+      "archetype": "insects",
+      "prompt": "a stag beetle",
+      "seed": 1436370986,
+      "grade": 58,
+      "evidence": "005 has antler-like mandibles, paired wing cases and comb antennae. 064 weakest, all six legs meet ventral plates at blunt interpenetrating beads with no credible joint recesses."
+    },
+    {
+      "position": 8,
+      "archetype": "hard_surfaces",
+      "prompt": "A 32 mm square green circuit board with four amber surface-mount LEDs in a row. The two middle LEDs are lit. Clear rectangular packages expose the dies and bond wires of the unlit outer pair. A black connector projects from one edge.",
+      "seed": 973907226,
+      "grade": 70,
+      "evidence": "001 shows a square green board, four amber packages, two bright centers and projecting black connector. C and D reveal outer dies and wire loops. 032 weakest, the edge has alternating ruler-straight bands with stretched woodlike grain at B and C 0°."
+    },
+    {
+      "position": 9,
+      "archetype": "plants",
+      "prompt": "A single ripe ear of wheat, 7 cm long without the stalk, bending slightly under its own weight. Staggered golden kernels, papery husks and long fine awns.",
+      "seed": 1926822152,
+      "grade": 57,
+      "evidence": "060 shows slight bend and long fine awns, with kernels shaded pale cream-gold at D 0°. 043 weakest, C ±20° shows a fluted tubular cut and regularly spaced identical teardrop husks."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A clear miniature perfume bottle, 52 mm tall, with a thick square base and a narrow open neck. A little amber perfume remains, just deep enough to cover the bottom.",
+      "seed": 1291373372,
+      "grade": 68,
+      "evidence": "005 and 035 show the 52 mm clear bottle, open narrow neck, thick square base and shallow amber pool. 036 weakest, the liquid looks deep red edge-on but golden from above."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-18/draw.json",
+    "review": "artifacts/blender-generalization/batch-0argnthe/review.json",
+    "results": "artifacts/blender-generalization/batch-0argnthe/results.json",
+    "log": "artifacts/blender-v2-18.log"
+  }
+}
