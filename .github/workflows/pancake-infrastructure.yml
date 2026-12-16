@@ -56,6 +56,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: pancake-infrastructure
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: pancake-infrastructure
       cancel-in-progress: false
@@ -71,11 +74,12 @@ jobs:
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
           tofu_wrapper: false
+      - uses: ./.github/actions/pancake-secrets
+        with:
+          identity-id: ${{ vars.INFISICAL_IDENTITY_ID }}
       - name: Authenticate with Cloudflare
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the GitHub environment}"
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare token in Infisical}"
           access_key_id=$(
             printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
               curl -fsS --header @- https://api.cloudflare.com/client/v4/user/tokens/verify |
@@ -101,10 +105,8 @@ jobs:
       - name: Plan and apply
         env:
           OPERATION: ${{ inputs.operation }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           : "${TF_VAR_zone_id:?Set CLOUDFLARE_ZONE_ID in the GitHub environment}"
-          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the GitHub environment}"
           plan="$RUNNER_TEMP/pancake.tfplan"
           tofu plan -input=false -lock-timeout=1m -no-color -out="$plan"
           if [[ "$OPERATION" == apply ]]; then
