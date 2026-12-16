@@ -41,7 +41,7 @@ sys.path.insert(0, str(HERE.parent / "splat-generation"))
 import review_batch as batch
 from review_batch import review as shared
 
-RUBRIC = "synth-blender-asset-realism-v2"
+RUBRIC = "synth-blender-asset-realism-v3"
 SAMPLES = {"overview": 16, "motion": 32, "probe": 64}
 PROBES = ("base", "relit", "chart1", "chart2")
 DEFAULT_RUN = HERE.parents[2] / "artifacts/blender-generalization"

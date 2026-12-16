@@ -1,6 +1,6 @@
 # BokehForge Synth Blender asset-grading rubric
 
-Rubric version `synth-blender-asset-realism-v2`.
+Rubric version `synth-blender-asset-realism-v3`.
 
 Grade a single asset rendered in Blender Cycles against its original
 generation prompt. A perfect asset could pass for photographs of the same
@@ -108,9 +108,9 @@ orbit and macro sweeps. The studio uses AgX, a fixed seed, adaptive
 sampling and a dark gray background composited after rendering.
 Reflected and transmitted rays see the studio.
 
-V2 uses ordered contact sheets and renders expensive evidence on demand.
-Keep v1 and v2 trials separate. The scoring anchors and blind protocol
-are unchanged. The smaller renders can change targets and diagnostics.
+V3 keeps the v2 evidence, blind protocol and score formula. It changes
+the macro-detail judgment and severity anchors. Keep results from each
+rubric version separate.
 
 | Standard sheet | Evidence in reading order |
 | --- | --- |
@@ -227,9 +227,17 @@ prompt mismatch separately when it violates an explicit requirement.
 | `faithfulness` | Original subject identity, dimensions, counts, defining features, colors, materials, markings and requested condition. |
 | `construction` | Physical possibility, anatomy, working openings, connectivity, assembly and interiors. Could the parts actually fit together? |
 | `geometry` | Proportions, thickness, contours, junctions and three-dimensional relief at every visible scale. |
-| `macro_detail` | Resolution and separation of material-specific structures at 1:1 in the macro views. Check fibers, hairs, pits, machining marks, wear and edge definition. Generic noise earns no credit. A smooth surface can earn 100. |
+| `macro_detail` | Photographic credibility of the underlying surface and fidelity of fine structures at 1:1 in the macro views. Use the weaker judgment. |
 | `optical_behavior` | Material appearance and its response to camera movement, relighting and the shifted chart. Check roughness, reflections, highlights, iridescence, transmission, refraction and scattering where observable. |
 | `consistency` | Persistence, parallax, occlusion, attachment and layer order as the camera moves. Watch for popping, holes and texture sliding. |
+
+While inspecting the same four crops, mentally set aside prominent features
+and attachments. Would the visible surface itself pass for a photograph at
+this magnification? Judge what is present and what is visibly missing using
+your judgment of the subject and scale. Sharpness, complexity and generic
+variation alone earn no credit. Convincingly smooth surfaces can earn 100.
+Assess fine structures independently. Use the worse substantiated anchor
+for the single macro score. Do not infer defects on obscured surfaces.
 
 Track physical marks such as scratches with the surface. Reflections and
 highlights may move. A reflection visibly painted onto a surface is a
@@ -268,18 +276,19 @@ persistence. A single bad direction counts. Never interpolate.
 
 ### Macro and optical examples
 
-Use the same anchors above. These examples clarify severity at the intended
-magnification. Judge the visible extent on the object, since a macro frame
+For macro detail use the specific anchors below at the intended
+magnification, retaining the general anchors for 0, 10, 90 and 98.
+A defect visible only at macro scale can still merit 20 or 35. Judge the visible extent on the object, since a macro frame
 can cover a very small patch. Exclude video compression and camera artifacts.
 
 | Points | Macro detail | Optical behavior |
 | ---: | --- | --- |
-| 20 | Defining fine structures absent or completely fused. | A defining property is absent, such as clear glass appearing opaque. |
-| 35 | Large areas dissolve into blobs, streaks or disconnected fragments. | Painted reflections cover substantial areas. |
-| 50 | Convincing at overview size but a substantial region breaks down close up. | Broad material cues survive but directional response is substantially wrong. |
-| 65 | Clear local smearing or malformed fine features. | Clear local highlight sticking, implausible transmission or directional discontinuities. |
-| 75 | Several definite defects visible only at macro scale. | Several subtle but definite errors during movement. |
-| 85 | One isolated artificial fine feature. | One isolated subtle discontinuity or implausible response. |
+| 20 | Defining surface characteristics are absent or fundamentally implausible across most of the subject, or defining fine structures are absent or fused. | A defining property is absent, such as clear glass appearing opaque. |
+| 35 | A major surface is unmistakably synthetic even if sharp and coherent, or large areas of fine detail break down. | Painted reflections cover substantial areas. |
+| 50 | A substantial region retains convincing surface characteristics alongside conspicuous synthetic deficiencies. | Broad material cues survive but directional response is substantially wrong. |
+| 65 | Generally credible appearance with a clear local failure. | Clear local highlight sticking, implausible transmission or directional discontinuities. |
+| 75 | Several minor but definite synthetic cues under close inspection. | Several subtle but definite errors during movement. |
+| 85 | One isolated, subtle synthetic cue. | One isolated subtle discontinuity or implausible response. |
 | 95 | One minor discrepancy remains physically plausible. | One minor optical discrepancy remains physically plausible. |
 | 100 | Material-appropriate detail survives all supplied magnifications. | All observable optical behavior remains physically convincing throughout movement. |
 
@@ -309,8 +318,10 @@ several visibly fused claws at native scale or 85 for one isolated fused tip.
 Submit one compact JSON object per asset. The point order is faithfulness,
 construction, geometry, macro detail, optical behavior, consistency.
 Use up to five short observations with view numbers or region IDs and
-angles. Keep a concrete observation on detail and one on optical behavior
-even if they pass. Use `checked` only for additional evidence actually
+angles. Keep one observation each on macro detail and optical behavior
+even if they pass. In the macro observation cite the strongest visible
+evidence for the underlying surface judgment. Include fine structures
+in that observation when they determine the grade. Use `checked` only for additional evidence actually
 inspected. It accepts three-digit views, `detail:A` through `detail:D`,
 `transition:A` through `transition:D`, `motion:A` through `motion:D`,
 `probe:035`, `probe:A` through `probe:D` or

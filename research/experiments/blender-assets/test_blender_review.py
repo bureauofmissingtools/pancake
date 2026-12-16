@@ -337,3 +337,11 @@ def test_submit_cli_returns_only_next_inspection(tmp_path, packet, monkeypatch, 
     assert result["locked"] == 1
     assert result["next"]["position"] == 2 and result["next"]["prompt"] == "A sphere"
     assert packet["prompt"] not in json.dumps(result)
+
+
+def test_surface_rubric_matches_instructions_and_rejects_v2(tmp_path):
+    instructions = Path(__file__).resolve().parents[3] / "bokehforge/docs/research/synth-blender-asset-grading.md"
+    assert f"Rubric version `{review.RUBRIC}`" in instructions.read_text()
+    batch.publish(tmp_path / "batch.json", dict(rubric="synth-blender-asset-realism-v2", packets=[]))
+    with pytest.raises(ValueError, match="Mismatched review protocol"):
+        review.next_inspection(tmp_path, 1)
