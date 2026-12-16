@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 8,
+  "verdict": "incomplete",
+  "base_git_sha": "7e51536fa555714b12aebc84fe9cd68742521435",
+  "generator_sha256": "32f725674d91a833503317aed81668d30e1a108a689cd72ef93438e012261c0a",
+  "hypothesis": "Refine curvature with protected edge creases and match viewport and render detail",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "035dd1d7781fea5f84f1df7cc0b130da",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "insects",
+      "prompt": "A swallowtail butterfly with a 9 cm wingspan, wings open flat. Yellow with black bands, blue crescents near the two hindwing tails and a small nick in the right forewing.",
+      "seed": 1349930138,
+      "grade": 59,
+      "evidence": "001 shows the right nick and both tails, with a cream cast to the yellow. 001 and C 0° show a simplified vein network with abrupt angular crosslinks and ruler-straight spokes."
+    },
+    {
+      "position": 2,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 24 mm miniature reflector lamp with a silvered parabolic bowl and a clear front lens. A white-hot coil is suspended between two dark supports at the focus. A narrow crescent of missing silver exposes the glass at the rim.",
+      "seed": 309611450,
+      "grade": 70,
+      "evidence": "001 and 012 show the clear face and central white coil, 037–039 show the narrow irregular gap in the silver at the rim. A −20° to +20° shows both supports connected with very regular, somewhat bulky turns."
+    },
+    {
+      "position": 3,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A transparent acrylic light pipe bent through a right angle, fed by a blue LED at one end. Its other end is frosted and shines blue.",
+      "seed": 881759080,
+      "grade": 65,
+      "evidence": "035 and 055 show the right-angle acrylic guide and two-pin blue LED, though the output glow is weak. B +15° to +20° frost grain pinches into a conspicuous radial point in the end face."
+    },
+    {
+      "position": 4,
+      "archetype": "complex_natural_structures",
+      "prompt": "a milkweed pod splitting open with silky tufts spilling out",
+      "seed": 1919684316,
+      "grade": 58,
+      "evidence": "046 shows a split pod with silk spilling from ranks of nearly identical thin folded seeds. D 0° shows fibers cutting through some packed seed faces and rows of sharp faceted hooks along the shell."
+    },
+    {
+      "position": 5,
+      "archetype": "subsurface_scattering",
+      "prompt": "a gummy bear",
+      "seed": 935717683,
+      "grade": 76,
+      "evidence": "019 resolves a single molded gummy bear, with a slightly sharp, thin ridge along its smile. A and D at 0° show unusually uniform fine grain and similar rounded pits, with bubbles discernible at different depths."
+    },
+    {
+      "position": 6,
+      "archetype": "fungi",
+      "prompt": "A bird's nest fungus about 17 mm wide. Its brown cup is fluted inside and shaggy outside, with four flattened gray egg-like bodies nestled at the bottom.",
+      "seed": 992127515,
+      "grade": 60,
+      "evidence": "005 shows four flattened gray bodies in a near-square nestled in a brown fluted cup. C at 0° shows an unusually uniform rolled lip and sharply regular corrugations."
+    },
+    {
+      "position": 7,
+      "archetype": "hard_surfaces",
+      "prompt": "A black wireless earbud charging case half open, with one earbud docked and three of its four tiny white charge indicators lit.",
+      "seed": 1088871048,
+      "grade": 76,
+      "evidence": "019 shows the docked bud and three white lights out of four with tiny regular divots around them. 008 shows a broad round well around the bud and 037 shows blocky hinge tabs on the half-open case."
+    },
+    {
+      "position": 8,
+      "archetype": "plants",
+      "prompt": "a dandelion puff",
+      "seed": 1054280919,
+      "grade": 59,
+      "evidence": "055 and 035 show radial tufts lining up in conspicuously regular scallops. A at 0° shows grooved seeds meeting neat tubular sockets."
+    },
+    {
+      "position": 9,
+      "archetype": "volumetric_media",
+      "prompt": "a clear resin cube with a branching plume of blue ink inside",
+      "seed": 1642731202,
+      "grade": 73,
+      "evidence": "032 shows a branching plume inside a clear cube. The ink appears black even across the light squares in both 035 charts. A and D at 0° resolve small rounded bubbles at different depths and fine surface texture."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A frayed swatch of black cloth woven with optical fibers that glow turquoise along the weave and end in bright points at the cut edge.",
+      "seed": 1988052965,
+      "grade": -1,
+      "failure": "Blind trial failed or timed out. Do not resubmit. The isolated selector reported that seven images were discarded by the viewer. No ranking or retry."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-08/draw.json",
+    "review": "artifacts/blender-generalization/batch-46966tug/review.json",
+    "results": "artifacts/blender-generalization/batch-46966tug/results.json",
+    "log": "artifacts/blender-v2-08.log"
+  }
+}

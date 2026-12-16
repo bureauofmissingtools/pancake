@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 6,
+  "verdict": "regression",
+  "base_git_sha": "86e93b9db4f3685bb8cfe50b460358676dda5c03",
+  "generator_sha256": "7751e68fe0dfb9963e01c558ebe8c272512114fc78ba1c81aab1b113134a8a61",
+  "hypothesis": "Obtain intrinsic surface observations in a job-local atlas and use normalized bands for triplanar pigment, bump and roughness.",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "8972bf3d6ee0c1e349ae5bce619f1a73",
+  "scores": {
+    "minimum": 31,
+    "weighted": 52.21,
+    "mean": 61.3
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "hard_surfaces",
+      "prompt": "A 32 mm square green circuit board with four amber surface-mount LEDs in a row. The two middle LEDs are lit. Clear rectangular packages expose the dies and bond wires of the unlit outer pair. A black connector projects from one edge.",
+      "seed": 1517091947,
+      "grade": 67,
+      "evidence": "005 shows four aligned LEDs, the middle two lit amber and the black header projecting. 064 is weakest. Four rear traces stop before the connector without vias or pads."
+    },
+    {
+      "position": 2,
+      "archetype": "plants",
+      "prompt": "A 65 mm miniature evergreen in a terracotta pot. One strand of fine green wire winds twice around the branches. Six tiny amber bulbs are lit, including one partly hidden behind the lowest needles.",
+      "seed": 1444341392,
+      "grade": 75,
+      "evidence": "026–035 reveal two turns with amber bulbs including one obscured by lower branches. 030 is weakest. Upper wire bows out in a perfect open arc between evenly stacked tiers."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "dragonfly perched on a twig with a little leaf on the end of it",
+      "seed": 1604000429,
+      "grade": 50,
+      "evidence": "005 and 052 show four wings and a single small terminal leaf. 052 is weakest. A spherical head, egg torso and telescoping cylindrical abdomen look assembled from primitives."
+    },
+    {
+      "position": 4,
+      "archetype": "volumetric_media",
+      "prompt": "a little puff of milk spreading through water in a glass vial",
+      "seed": 1270617983,
+      "grade": 31,
+      "evidence": "035 is weakest. The spreading tuft at the bottom appears black like ink under both light rigs. 035 shifted chart bends strongly but stays crisp across the tuft, with no evident milky scattering."
+    },
+    {
+      "position": 5,
+      "archetype": "fungi",
+      "prompt": "A 5 cm earthstar with a round tan spore sac, a small pore at the top and six thick rays curling back under it. The tips are dark and cracked.",
+      "seed": 1536553074,
+      "grade": 50,
+      "evidence": "005 has a round tan sac with a pore. Span is 48.8 mm. 055 is weakest with six evenly curled blunt strap shapes joined to a neat disk."
+    },
+    {
+      "position": 6,
+      "archetype": "subsurface_scattering",
+      "prompt": "a single mandarin segment with a little of the membrane torn away",
+      "seed": 1272733869,
+      "grade": 64,
+      "evidence": "019 has a single segment with a narrow split and a fan of seed-shaped vesicles. B raw shows tear flaps crossing the vesicle ends in sharp triangular slivers."
+    },
+    {
+      "position": 7,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A 55 mm length of clear glass tubing bent into a U. Both open ends point upward, the walls are evenly thick and one rim has a small chip.",
+      "seed": 285542279,
+      "grade": 78,
+      "evidence": "001 shows matching open annuli, with the folded extent compatible with 55 mm of tubing. 005 is weakest. The single chip on the right rim has an unusually rounded scoop profile."
+    },
+    {
+      "position": 8,
+      "archetype": "reflection_and_specular",
+      "prompt": "a silver spoon",
+      "seed": 303377945,
+      "grade": 78,
+      "evidence": "010 is weakest, with a slight pinch where the fan folds join the handle border. B 0° raw shows regularly rippling edges along the inner shell ribs."
+    },
+    {
+      "position": 9,
+      "archetype": "complex_natural_structures",
+      "prompt": "a small hermit crab peeking out of a striped spiral shell",
+      "seed": 498250046,
+      "grade": 50,
+      "evidence": "019 shows the little crab peeking out with a smooth ball head, bead eyes on straight posts and oval claws. 046 is weakest. The underside is stacked slabs on an inflated oval without convincing segment junctions."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a round paintbrush head with the damp bristles separating into little clumps",
+      "seed": 690644346,
+      "grade": 70,
+      "evidence": "035 shows separate damp clumps inside a round ferrule. C has a small dark gap around the roots. B 0° has several equally swept S curves with conspicuously even filament spacing."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-06/draw.json",
+    "review": "artifacts/blender-generalization/batch-f3v9c9rg/review.json",
+    "results": "artifacts/blender-generalization/batch-f3v9c9rg/results.json",
+    "log": "artifacts/blender-v2-06.log"
+  }
+}

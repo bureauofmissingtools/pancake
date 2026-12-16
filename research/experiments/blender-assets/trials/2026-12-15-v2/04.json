@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 4,
+  "verdict": "regression",
+  "base_git_sha": "7738846eb107de29c8083e592cf98a2814fc3fcf",
+  "generator_sha256": "221065886e0911a479e6897fb0a478182bd06b63448ece544e495520aab74323",
+  "hypothesis": "Interpolate intrinsic color over surfaces and refine swept paths to reduce polygonal wear and joint artifacts.",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "4c84a93105ca4bd88872d19fc19284b8",
+  "scores": {
+    "minimum": 23,
+    "weighted": 49.25,
+    "mean": 60.5
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "hard_surfaces",
+      "prompt": "A green plastic building brick 32 mm long with two rows of four round studs and three hollow tubes underneath. Slightly rounded corners and a thin mold line along the bottom edge.",
+      "seed": 573780622,
+      "grade": 78,
+      "evidence": "005 and 064 show eight round studs and three braced open tubes on a 32 mm green brick. 035 shows the thin bottom seam and eased corners."
+    },
+    {
+      "position": 2,
+      "archetype": "reflection_and_specular",
+      "prompt": "a polished chrome penlight switched on",
+      "seed": 1399594909,
+      "grade": 71,
+      "evidence": "029 is weakest. The chrome penlight's emitter remains dark throughout A −20° to +20°, contrary to switched on. 035 and B at 0° show separate knurl peaks beside a sharply squared clip mount."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "a paper wasp in flight, legs dangling",
+      "seed": 1355294896,
+      "grade": 58,
+      "evidence": "019 shows the narrow waist, flight and dangling legs. Weakest 005 has a bead-like head with little mouth anatomy. A and C at 0° show vein stubs ending mid-cell and long looping cross-veins."
+    },
+    {
+      "position": 4,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a short glowing blue electroluminescent shoelace",
+      "seed": 60795389,
+      "grade": 53,
+      "evidence": "035 is weakest. The short agleted blue lace has an electronic module but little visible glow in shadow. C and D at 0° show repeated pillowed tiles with pinched joints in place of fine braid strands."
+    },
+    {
+      "position": 5,
+      "archetype": "complex_natural_structures",
+      "prompt": "a seashell",
+      "seed": 1613832107,
+      "grade": 67,
+      "evidence": "035 and 005 show a ridged spiral seashell with a flaring pink aperture. Weakest 047 shows a ruler-straight inner lip with an abrupt corner at the body. D near −20° shows its rod-like profile."
+    },
+    {
+      "position": 6,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A hollow glass Christmas ornament with the metal cap missing.",
+      "seed": 881049330,
+      "grade": 69,
+      "evidence": "001, 005 and B at 0° show a capless, open glass ornament with a thin rippled lip and visible inner wall. Weakest 064 reduces the opposite neck to a tiny spot. A near −7° shows rings spreading around it."
+    },
+    {
+      "position": 7,
+      "archetype": "subsurface_scattering",
+      "prompt": "A milky jade ring with an inside diameter of 18 mm and a smoothly rounded band. Moss-green veins run through the stone and show faintly on the inner surface.",
+      "seed": 1021645172,
+      "grade": 61,
+      "evidence": "001 and 055 show a smooth milky band with a bore consistent with 18 mm at the reported outer size, pale green veins inside and out. Weakest 047 shows intense rust-red shadow on the white jade."
+    },
+    {
+      "position": 8,
+      "archetype": "fungi",
+      "prompt": "an orange cup fungus with a split in the rim",
+      "seed": 460709120,
+      "grade": 61,
+      "evidence": "005 shows a pale orange cup fungus split at the rim. Weakest 035 shows a straight symmetrical V notch through a very regular bowl and a flat-ended foot."
+    },
+    {
+      "position": 9,
+      "archetype": "volumetric_media",
+      "prompt": "A sealed clear glass ampoule, 5 cm long, holding a twisting ribbon of dark smoke. The smoke forms a tight curl at one end and spreads into a soft gray haze at the other.",
+      "seed": 207112580,
+      "grade": 23,
+      "evidence": "005 and C show a 50 mm sealed ampoule with clear tapered glass. Weakest 026 shows a curled end but a solid zigzag leading into an opaque mass, without the gray haze."
+    },
+    {
+      "position": 10,
+      "archetype": "plants",
+      "prompt": "a softly glowing white Firefly petunia bloom",
+      "seed": 1535611311,
+      "grade": 64,
+      "evidence": "005 shows a single white funnel bloom with faintly luminous petals, though shaded tissue gives little indication of the Firefly glow. Weakest 016 shows very regular radial pleats and a rounded five-lobed outline."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-04/draw.json",
+    "review": "artifacts/blender-generalization/batch-9aicbrgq/review.json",
+    "results": "artifacts/blender-generalization/batch-9aicbrgq/results.json",
+    "log": "artifacts/blender-v2-04.log"
+  }
+}

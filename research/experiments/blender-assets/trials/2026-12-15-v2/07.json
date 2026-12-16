@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 7,
+  "verdict": "regression",
+  "base_git_sha": "3e534cecaff8914b0873129f8db0995a1f0797bc",
+  "generator_sha256": "529a166c0a5fa2ae8d2c979a39ac9d77a0ef2508245e5c83f77cf1458b8c759a",
+  "hypothesis": "Estimate direct light transmission across clear interfaces",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "4c5de5a3e24d56605c742c8164477a4a",
+  "scores": {
+    "minimum": 53,
+    "weighted": 62.66,
+    "mean": 66.8
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "hard_surfaces",
+      "prompt": "a short piece of ribbed gray plastic conduit cut cleanly at both ends",
+      "seed": 698726116,
+      "grade": 74,
+      "evidence": "029 is weakest with an exceptionally even rim, yet the ribbed bore runs clear between clean cuts. A and C 0° show precise, nearly identical fine crest lines. D relit reveals fine cut grain."
+    },
+    {
+      "position": 2,
+      "archetype": "complex_natural_structures",
+      "prompt": "A glowing ember of split charcoal with deep orange fissures under curling flakes of pale gray ash.",
+      "seed": 1253539456,
+      "grade": 57,
+      "evidence": "027 is weakest. Wide fissures in B read as pale salmon at the core with orange edges. A and C at 0° show thick curled ash plates with an unnaturally regular polygonal relief."
+    },
+    {
+      "position": 3,
+      "archetype": "fungi",
+      "prompt": "a red toadstool with white spots, still mostly closed",
+      "seed": 1928417261,
+      "grade": 53,
+      "evidence": "055 is weakest. The red spotted dome remains rounded but the skirt has fully separated and the gills are exposed all around. A and C 0° show angular crystal-like white spots, B similarly faceted soil, and D rigid blade-like gills."
+    },
+    {
+      "position": 4,
+      "archetype": "volumetric_media",
+      "prompt": "a snow globe",
+      "seed": 1034359508,
+      "grade": 75,
+      "evidence": "052 is weakest with stiff needle clusters and blocky snow clumps in C 0°, still plausible for a miniature. B at 0° shows subtly faceted edges on the curved gold bead trim. D resolves fine scratches in the base."
+    },
+    {
+      "position": 5,
+      "archetype": "plants",
+      "prompt": "A 36 mm succulent rosette with overlapping blue-green leaves. The outer leaves have dry brown tips and a fingerprint has rubbed the powdery bloom off one leaf.",
+      "seed": 312461738,
+      "grade": 59,
+      "evidence": "020 confirms one fingerprint, overlapping blue-green foliage and dry brown outer tips at roughly 36 mm. 064 is weakest with a nearly radial fan of identical paddles and a scalloped stem disc."
+    },
+    {
+      "position": 6,
+      "archetype": "subsurface_scattering",
+      "prompt": "A 48 mm hollow sphere of thin white porcelain on a shallow unglazed foot. A warm bulb inside shines through a carved pattern of overlapping leaves. The thin veins glow brightest and the thick foot stays dim.",
+      "seed": 1315117801,
+      "grade": 57,
+      "evidence": "056 is weakest. A bright red band rims the shallow foot, though the bottom remains unlit and 035 shows luminous veins. C 0° shows deep block-like terraces where leaves meet, cutting into the sphere's silhouette."
+    },
+    {
+      "position": 7,
+      "archetype": "reflection_and_specular",
+      "prompt": "A miniature car hood, 4 cm wide, with a raised central crease. Deep burgundy paint with fine metallic flakes under a glossy clear coat and a tiny chip exposing metal on the leading edge.",
+      "seed": 40660363,
+      "grade": 71,
+      "evidence": "001, 019 and 020 confirm one small bright metal chip wrapped around the leading edge, with little visible depth. 063 is weakest. B and D raw and relit views confirm regular sawtooth highlights along several underside ribs."
+    },
+    {
+      "position": 8,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a clear green keycap with a hollow underside",
+      "seed": 1342073793,
+      "grade": 79,
+      "evidence": "035 is weakest, with a broad milky reflection masking the post. Relighting reveals the hollow green shell and ribs. A at 0° resolves rounded corners inside the cross socket. C retains a continuous rim at 4–6 and 43–44."
+    },
+    {
+      "position": 9,
+      "archetype": "insects",
+      "prompt": "A 19 mm female European glow-worm curled into a loose C. The broad, overlapping brown plates on her back are dark. Two pale green bands shine on the underside near the tail, with a smaller pair of glowing dots at the tip.",
+      "seed": 998547946,
+      "grade": 59,
+      "evidence": "035 is weakest. A grid of facets covers multiple overlapping plates and breaks the moving highlight in A. 055 shows two ventral bands and two dots. C at 0° retains unnaturally flat luminous insets with hard double outlines after relighting."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a strip of lace",
+      "seed": 699882729,
+      "grade": 84,
+      "evidence": "032 is weakest. The long edge looks rigid but thickness varies with the raised embroidery. A and B at 0° show unnaturally smooth petal threads with abrupt merged ends at the ring and identical kinks across adjacent ribs."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-07/draw.json",
+    "review": "artifacts/blender-generalization/batch-jj6d3pfm/review.json",
+    "results": "artifacts/blender-generalization/batch-jj6d3pfm/results.json",
+    "log": "artifacts/blender-v2-07.log"
+  }
+}

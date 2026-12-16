@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 15,
+  "verdict": "regression",
+  "base_git_sha": "3c576aafb6c0de117be9fbd758de558d1f44b3e7",
+  "generator_sha256": "b78097926f69b6abc8fb00dd86ffa1778c502344d8eb4665d8f35a2d5c96ee58",
+  "hypothesis": "Model direct and diffuse transmission, irregular films and correlated porous relief",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "55ac1017c1326cee523951558fc0abde",
+  "scores": {
+    "minimum": 30,
+    "weighted": 52.68,
+    "mean": 62.4
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "hard_surfaces",
+      "prompt": "A 25 mm black binder clip gripping the folded edge of a scrap of yellow paper. Leave one silver wire handle raised and the other folded flat against the paper, with a faint crease under it.",
+      "seed": 77778314,
+      "grade": 30,
+      "evidence": "035 (weakest), 046 and 064 show the raised wire hinged on the spine and a flat plate behind the paper. The opposed pivoting jaws needed for a binder clip are missing. 001 and 005 show the two silver loops and yellow scrap, with little discernible crease below the flat one."
+    },
+    {
+      "position": 2,
+      "archetype": "subsurface_scattering",
+      "prompt": "A 48 mm hollow sphere of thin white porcelain on a shallow unglazed foot. A warm bulb inside shines through a carved pattern of overlapping leaves. The thin veins glow brightest and the thick foot stays dim.",
+      "seed": 77937379,
+      "grade": 52,
+      "evidence": "035 (weakest) shows a warm bulb and dim foot but most veins register as dark scores across brighter panels, despite a few bright hairlines in D. 035 and B at 0° show sharp polygonal leaf edges and abrupt changes in thickness around the gaps."
+    },
+    {
+      "position": 3,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 20 mm tapered titanium spacer standing on its wider end. The heat tint runs from violet at the base to gold at the narrow rim, with fine concentric lathe marks across the end faces.",
+      "seed": 1591067297,
+      "grade": 74,
+      "evidence": "035 and 064 show a through bore and axial length compatible with 20 mm given the 36 mm wide base. 020 shows an unusually straight scratch. B +15° to +20° shows a tiny sharply rectangular gray patch on the violet bevel."
+    },
+    {
+      "position": 4,
+      "archetype": "volumetric_media",
+      "prompt": "a sealed glass capsule of green liquid with gold flakes suspended in it",
+      "seed": 1082545946,
+      "grade": 89,
+      "evidence": "046 shows dark flecks stretched across green liquid by the glass. 035 and 064 confirm a closed tip and rounded opposite end. A at 0° shows a short run of polygonal bends in the reflected arcs below the two gold flakes, retained in raw and relit views."
+    },
+    {
+      "position": 5,
+      "archetype": "plants",
+      "prompt": "A small holly sprig with three red berries and a single lit warm-white fairy light wound around the stem on fine copper wire.",
+      "seed": 1020117364,
+      "grade": 60,
+      "evidence": "035 confirms three red berries and one lit warm-white bulb on a double copper winding. In C 0° the strands nearly merge. 026 shows smooth repetitive scallops and flat undersides. A and D reveal identical conical spines with abrupt, wide bases."
+    },
+    {
+      "position": 6,
+      "archetype": "fungi",
+      "prompt": "lion's mane fungus",
+      "seed": 1870077985,
+      "grade": 60,
+      "evidence": "005 and 019 show a lobed cream fungus. In 046 and 064 the spines stop abruptly around bare bulbous lobes. B −20° to 0° reveals several blunt spine roots ending short of the body in the cleft."
+    },
+    {
+      "position": 7,
+      "archetype": "complex_natural_structures",
+      "prompt": "a dried lotus seed pod with a few seeds still in the holes",
+      "seed": 1757138744,
+      "grade": 59,
+      "evidence": "001 and 005 show three seated brown seeds. The other openings have conspicuously smooth, rounded triangular walls. B 0° shows a single large hollow through the cut stem and two unusually regular rings of identical scales at the junction."
+    },
+    {
+      "position": 8,
+      "archetype": "insects",
+      "prompt": "A red seven-spotted ladybird, about 7 mm long, just taking off. Both black-spotted wing covers are raised and the translucent flight wings are spread underneath.",
+      "seed": 1867158797,
+      "grade": 60,
+      "evidence": "001 and 013 show three spots per raised red cover and a split basal spot. Spread wings spanning 16 mm suit a 7 mm body. Weakest 063 shows ball joints spanning abdominal seams and rigid rails between plates. D 0° has raised button-like facial markings."
+    },
+    {
+      "position": 9,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a feather",
+      "seed": 927788090,
+      "grade": 71,
+      "evidence": "005 and 055 show one feather with a tapered shaft, parted vanes and down. Weakest 029 exposes an unusually even, round tube end. B 0° shows basal barbs entering the shaft like straight pins, D 0° shows a line of nearly identical sawtooth junctions."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A 35 mm keyboard keycap with a dark opaque skirt and a translucent mint-green star inset flush with the top. A lit white LED sits beneath the star inside the hollow keycap, visible from below beside the cross-shaped switch socket.",
+      "seed": 2064346698,
+      "grade": 69,
+      "evidence": "001, 005 and 035 show a flush mint insert and opaque skirt at 35 mm. A shows diffuse green transmission when the chart is added. Weakest 055 shows the LED on a plain board. 064 places its dome just beyond the star tip on two narrow ribs beside the cross socket."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-15/draw.json",
+    "review": "artifacts/blender-generalization/batch-n50kf7nx/review.json",
+    "results": "artifacts/blender-generalization/batch-n50kf7nx/results.json",
+    "log": "artifacts/blender-v2-15.log"
+  }
+}

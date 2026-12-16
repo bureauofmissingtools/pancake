@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 12,
+  "verdict": "regression",
+  "base_git_sha": "c91cd96abaccdabd5643c7960afbff2f0fb8570e",
+  "generator_sha256": "ccf7082f89f87f23436a6a05d82e7d9598c10bc1beabc37b6ecfcb1a3fb8c61d",
+  "hypothesis": "Feed measured bounds and nearest material contacts into the correction pass",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "9221f12fb9797de4a3a61e1e7fa136cd",
+  "scores": {
+    "minimum": 50,
+    "weighted": 60.22,
+    "mean": 64.6
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a pale blue faceted gemstone with a hole drilled near the narrow end",
+      "seed": 228759716,
+      "grade": 75,
+      "evidence": "001 and 064 show a faceted pear with an open bore by the tip. A and D charts show pale blue transmission. 060 is weakest. B at 0° resolves short straight segments on the circular bore lip."
+    },
+    {
+      "position": 2,
+      "archetype": "subsurface_scattering",
+      "prompt": "A small silicone night-light shaped like a sleeping rabbit, glowing peach through its milky body with darker, thicker ear tips.",
+      "seed": 1389030504,
+      "grade": 67,
+      "evidence": "029 shows a sleeping rabbit with shut eyes and a warm peach glow. 005 shows rounded darker tips. 005 is weakest. Stair-stepped rings persist on both tips in B and D raw centers and on the cheek under the paw in C."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "an ivory ceramic terminal block with four recessed screws",
+      "seed": 1354344789,
+      "grade": 76,
+      "evidence": "005 shows four recessed cross-head screws in ivory ceramic. 032 shows thread ends in two open contact channels. 064 is weakest with unusually broad rectangular openings exposing the undersides of the contacts."
+    },
+    {
+      "position": 4,
+      "archetype": "plants",
+      "prompt": "a Venus flytrap with its trap half closed",
+      "seed": 694987125,
+      "grade": 58,
+      "evidence": "035 is weakest. The paired green lobes and red inner faces are partly closed, with a rigid lattice at each end. B and D have uniformly tapered cilia with distinct collars where the bases sit on the rim."
+    },
+    {
+      "position": 5,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 30 mm cluster of intergrown violet fluorite cubes on a chalky matrix. Two crystals retain a faint blue afterglow deep inside them. A chipped corner and several clear growth bands interrupt the glowing zones.",
+      "seed": 1944509685,
+      "grade": 65,
+      "evidence": "005 shows faint blue inside two violet cubes on a 30 mm cluster. 035 shows growth bands and a corner chip, though its interruption of the glow is slight. 055 is weakest. The chalk forms a conspicuously regular oval mound."
+    },
+    {
+      "position": 6,
+      "archetype": "insects",
+      "prompt": "A red seven-spotted ladybird, about 7 mm long, just taking off. Both black-spotted wing covers are raised and the translucent flight wings are spread underneath.",
+      "seed": 887887488,
+      "grade": 61,
+      "evidence": "005 and D together show three spots per raised cover and one split basal spot. Translucent wings extend below. 064 is weakest. A at 0° shows the hind leg sockets straddling a seam between abdominal plates. 018 shows peg-like cover hinges."
+    },
+    {
+      "position": 7,
+      "archetype": "volumetric_media",
+      "prompt": "smoky quartz",
+      "seed": 2140742275,
+      "grade": 50,
+      "evidence": "005 shows smoky brown prismatic points embedded in pale stone. 064 is weakest. A at 0° stretches an extensive patch of matrix into triangular streaks meeting at a single point, confirmed in the raw view."
+    },
+    {
+      "position": 8,
+      "archetype": "reflection_and_specular",
+      "prompt": "an open ball bearing with polished steel balls",
+      "seed": 2007857277,
+      "grade": 74,
+      "evidence": "032 shows nine exposed polished balls in riveted pockets between concentric races. 001 is weakest. A small pointed pinch appears in the broad outer wall reflection, also visible in 064."
+    },
+    {
+      "position": 9,
+      "archetype": "fungi",
+      "prompt": "a clump of bioluminescent mushrooms",
+      "seed": 741415620,
+      "grade": 59,
+      "evidence": "035 shows a clump of blue caps and luminous green gills and stems. 064 is weakest. A shows a conspicuous wheel of furrows centered on the underside of the soil."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a sewing needle threaded with red cotton",
+      "seed": 1355811028,
+      "grade": 61,
+      "evidence": "035 is weakest. Red twisted thread passes through the needle's open eye. A and B show an extremely regular scalloped profile on both thread tails and a sharp kink by the eye."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-12/draw.json",
+    "review": "artifacts/blender-generalization/batch-5ugxnnk7/review.json",
+    "results": "artifacts/blender-generalization/batch-5ugxnnk7/results.json",
+    "log": "artifacts/blender-v2-12.log"
+  }
+}

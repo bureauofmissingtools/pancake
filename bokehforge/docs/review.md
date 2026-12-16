@@ -197,14 +197,15 @@ In the **Generate** sidebar, choose **Gaussian splat** (the default) or
 **Blender object** under **Asset type**. Enter a description or pick an
 example to fill the prompt, then click **Generate**. Include the subject's longest dimension in the
 prompt to set its physical size. For example, describe a green jewel beetle
-that is 32 mm long. Stackroom uses 25 mm when the prompt omits a size.
+that is 32 mm long. When you omit the size,
+Blender estimates the dimensions and Gaussian splats default to 25 mm.
 
 Open **Advanced settings** to change the **OpenAI base URL**. The default
 `http://localhost:8317` refers to the Stackroom host. A server root uses
 `/v1` automatically. Enter a path to use a different API prefix. The setting
 applies to the next submission and leaves queued jobs unchanged.
 
-Use an endpoint you trust. Both formats request one studio image from
+Use an endpoint you trust. Both formats request one image from
 `gpt-image-2.6` using your prompt. Gaussian splats also request eight
 image edits using the studio image and rendered pose guides. Remote services may
 charge for these requests. For the OpenAI API, enter `https://api.openai.com/v1`
@@ -213,19 +214,30 @@ authenticated service, also set `OPENAI_BASE_URL` on the host to the same
 endpoint. Stackroom only forwards the host key to its configured endpoint.
 The default local service can run without a key.
 
-**Blender object** requires Blender on the host. See [Blender Cycles](#blender-cycles)
-for setup. Stackroom reconstructs a 3D surface locally with TripoSplat,
-refines it against the studio image and converts it into an editable quad
-mesh at the requested scale. It stores color and roughness on the mesh and
-builds a Principled BSDF material using cues from the prompt. The `.blend`
-contains a single asset with no external texture dependencies. Use
-**Open latest** to inspect it under studio lighting or **Save .blend** to
-append the object to your own scene and light it there.
+**Blender object** requires [Blender](#blender-cycles) on the Linux host
+and an endpoint that provides both Images and Responses. Stackroom requests
+four views together in one image. It sends that image, your prompt and the
+seed to `gpt-6.3-astra` to design a single assembly. Before export, the host renders four
+sharp views of that geometry in memory using Cycles. The planner receives
+the views and draft to check placement and suggest local corrections.
+Stackroom validates the edits before applying them. If a construction
+plan fails validation, the service may receive the draft and a diagnostic
+for correction. The planner has no tools. A local QuickJS process evaluates
+the geometry math without host callbacks. Only geometry and material data
+pass to Blender. The first job installs the OpenAI client and pinned
+QuickJS runtime automatically. New Blender jobs need no local CUDA models.
 
-This first version estimates a dominant material for the whole object.
-Mixed materials, transparent interiors, thin structures and unseen surfaces
-can be inaccurate. Highlights from the generated image can remain in the color
-data. Check all sides and any important openings before use.
+Use **Open latest** to inspect the result under studio lighting. Choose
+**Save .blend**, then use Blender’s **File → Append → Collection** to bring
+the whole subject into another scene. The collection contains editable
+meshes and, where needed, native strands. A varying density field can use
+a packed texture for absorption and scattering. Emissive surfaces can
+illuminate nearby objects. Materials respond to your scene’s
+lights and camera. The saved file needs no scripts or external textures.
+Check dimensions, contacts, thin edges and interior surfaces before use.
+The generated views can disagree and the constructed parts can intersect
+or miss one another. Older jobs with saved reconstruction checkpoints
+continue using the original TripoSplat workflow.
 
 **Gaussian splat** reconstructs the subject on the host GPU, fits geometry and color
 across the generated views and saves a standalone PLY in metres. It uses
@@ -238,14 +250,15 @@ detail. **Spark (client)** previews the first three degrees and leaves the
 downloadable PLY unchanged.
 
 Leave **Seed** blank to choose a random reconstruction
-seed. Image generation can vary even with the same seed. Stackroom records
+seed. Images and construction plans can vary even with the same seed. Stackroom records
 the seed, model revisions and image hashes alongside the asset.
 [Pinned CUDA model setup](../../research/experiments/splat-generation/README.md)
 
-The first click on **Generate** queues the prompt and sets up missing
-model files and the pinned CUDA environment on the host. Setup progress appears
+The first click on **Generate** queues the prompt and installs missing
+dependencies on the host. For Gaussian splats this includes model files
+and the pinned CUDA environment. Setup progress appears
 in the job list while the files install. The job starts as soon as setup
-finishes. Later jobs reuse the installed environment and models. Initial setup
+finishes. Later jobs reuse the installed environment and models. Initial CUDA setup
 needs a working NVIDIA driver, build tools and internet access on the Linux
 x86-64 host. Stackroom installs its own copy of uv when the host lacks one.
 TripoSplat and Marigold weights use the host’s shared Hugging Face Hub
@@ -254,13 +267,11 @@ reuse those files. Set `HF_HOME` or `HF_HUB_CACHE` before starting Stackroom
 to change the cache location.
 
 Each prompt generates one asset. Up to three Blender jobs can be active
-together. One can request a studio image while another reconstructs on
-the GPU and a third exports its mesh. Consecutive Blender jobs reuse loaded
-model weights. Each retains its own prompt, seed, files and progress.
+together. They plan independently and take turns exporting in Blender.
+Each retains its own prompt, seed, files and progress.
 Cancelling one leaves the others running. Gaussian splat jobs run alone.
 
-Stackroom tries model setup,
-the studio photo and 3D reconstruction up to three times each, waiting
+Stackroom tries setup and planning up to three times each, waiting
 one then two seconds between attempts. The same applies to the additional
 pose photos, surface fitting and calibration for splats. If a
 stage still fails, Stackroom retries the pipeline once. Open **Log** to see

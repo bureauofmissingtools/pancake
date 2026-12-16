@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 11,
+  "verdict": "regression",
+  "base_git_sha": "6d3f4d5ec303a8141153e61a7d1aa49617ec8881",
+  "generator_sha256": "5cdbd31abd06fc52eca4552d7e7aac2e40e232168963b6d9123800115f184548",
+  "hypothesis": "Resolve physical identity and build constraints before acquiring observations",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "9f82244ae876e9f83be84f26f980ba09",
+  "scores": {
+    "minimum": 35,
+    "weighted": 49.98,
+    "mean": 56.4
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "complex_natural_structures",
+      "prompt": "a translucent comb jelly emitting blue light",
+      "seed": 1190511435,
+      "grade": 50,
+      "evidence": "055 shows a rigid circular lip and an empty cup-like cavity without recognizable feeding anatomy. 035 has a perfectly symmetrical, smoothly truncated shell."
+    },
+    {
+      "position": 2,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 45 mm round navy felt badge embroidered with a crescent moon in silver thread. Five tiny warm-white LEDs sewn into the felt form a constellation above it. Conductive stitches lead to a coin cell in a fabric pocket on the back.",
+      "seed": 877379893,
+      "grade": 54,
+      "evidence": "005 has all five warm LEDs and a silver crescent, but the LED attachments in C look like bare terminals. 055 shows stitched pocket edges, but its conductors appear as uninterrupted straight wires from the lights."
+    },
+    {
+      "position": 3,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A 35 mm keyboard keycap with a dark opaque skirt and a translucent mint-green star inset flush with the top. A lit white LED sits beneath the star inside the hollow keycap, visible from below beside the cross-shaped switch socket.",
+      "seed": 1367143952,
+      "grade": 64,
+      "evidence": "005 shows a flush mint star in the dark skirt and 055 shows the offset LED and open cross socket. 055 and B relit show two parallel bars ending inside clear resin beside the glowing block, visibly separated from it."
+    },
+    {
+      "position": 4,
+      "archetype": "insects",
+      "prompt": "a dragonfly",
+      "seed": 2063163715,
+      "grade": 50,
+      "evidence": "041 has a neck like a spacer and simplified ball hinges between legs and torso. C at 0° shows rodlike legs with ball knees and only a few pegs for mouthparts."
+    },
+    {
+      "position": 5,
+      "archetype": "fungi",
+      "prompt": "lion's mane fungus",
+      "seed": 774003521,
+      "grade": 59,
+      "evidence": "032 has a perfectly circular button for a base with a sharp collar of blunt root ends in A. B at 0° shows thick spines passing through one another along the lobe crease."
+    },
+    {
+      "position": 6,
+      "archetype": "hard_surfaces",
+      "prompt": "A 25 mm black binder clip gripping the folded edge of a scrap of yellow paper. Leave one silver wire handle raised and the other folded flat against the paper, with a faint crease under it.",
+      "seed": 356485883,
+      "grade": 71,
+      "evidence": "005 and 055 show both handle positions and the folded scrap. A reveals a slight crease. 031 confirms that the jaws close on the paper. D at 0° shows very little clearance between the tight wire bend and the tube."
+    },
+    {
+      "position": 7,
+      "archetype": "volumetric_media",
+      "prompt": "a block of aerogel",
+      "seed": 1102762062,
+      "grade": 59,
+      "evidence": "005 and 035 show a coherent translucent block. C reveals a slightly wavy rounded corner on otherwise extremely straight edges. C charts resolve two pinpoints on the near edge, while A and C at 0° have an almost perfectly uniform skin."
+    },
+    {
+      "position": 8,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 25 mm copper plumbing elbow with a dull oxidized exterior and bright machined rims around both openings. There are short parallel tool marks near the bend.",
+      "seed": 691623535,
+      "grade": 62,
+      "evidence": "047 best exposes the speckling below the bright open collar. 055 shows short parallel marks on the inside of the bend."
+    },
+    {
+      "position": 9,
+      "archetype": "subsurface_scattering",
+      "prompt": "A small wedge of aged cheese, 35 mm along its longest edge. Pale yellow paste, a darker wax rind on the curved side and a few irregular cavities cut open on one face.",
+      "seed": 1000941404,
+      "grade": 60,
+      "evidence": "001 exposes the almost featureless pale cut surface and constant-width rind. 046 shows three irregular openings restricted to one face."
+    },
+    {
+      "position": 10,
+      "archetype": "plants",
+      "prompt": "A tiny brown snail clinging to the underside of a curled green leaf.",
+      "seed": 937628872,
+      "grade": 35,
+      "evidence": "035 and 036 show the snail against the curled underside but the exposed shell mouth is almost empty. A at −20° to 0° shows the neck cutting through the shell lip with a large unoccupied cavity behind it."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-11/draw.json",
+    "review": "artifacts/blender-generalization/batch-s7_e_2ak/review.json",
+    "results": "artifacts/blender-generalization/batch-s7_e_2ak/results.json",
+    "log": "artifacts/blender-v2-11.log"
+  }
+}

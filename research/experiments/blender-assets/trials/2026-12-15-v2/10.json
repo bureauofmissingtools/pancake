@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v2",
+  "trial": 10,
+  "verdict": "regression",
+  "base_git_sha": "a39215c1152208e93c8bf7fd020169336d2a6fcf",
+  "generator_sha256": "8a5dd4eea7a8256986616b20d4df05c3b15b1eb27f93e1b0bfb007f65406b316",
+  "hypothesis": "Add signed-distance surfaces for flowing joins and erosion",
+  "rubric": "synth-blender-asset-realism-v2",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "bd69dd6bb8ab9c6df4ad6e9a5300df1c",
+  "scores": {
+    "minimum": 43,
+    "weighted": 53.64,
+    "mean": 58.2
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A honey-colored amber cabochon, 20 mm long, flat underneath and polished to a high dome. A tiny fern fragment sits just below the surface with two air bubbles deeper inside.",
+      "seed": 244886219,
+      "grade": 71,
+      "evidence": "005 is weakest. The fern branches make very regular opposed rows on an almost straight stem, above two deeper bubbles. 035 shows the rounded shoulder ending at a plane."
+    },
+    {
+      "position": 2,
+      "archetype": "plants",
+      "prompt": "a pine cone",
+      "seed": 227584023,
+      "grade": 64,
+      "evidence": "035 shows staggered open scales attached around a coherent axis. 064 is weakest. A at 0° shows a faceted star pole surrounded by flat-sided, block-like scales."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "a gear",
+      "seed": 958621720,
+      "grade": 60,
+      "evidence": "005 is weakest. Every tooth end has paired broken seams. C at 0° shows the edge pinching at those seams. D at 0° shows a keyed through-bore and circular face grooves but the orange flecks have hard polygonal boundaries."
+    },
+    {
+      "position": 4,
+      "archetype": "subsurface_scattering",
+      "prompt": "A 32 mm ivory beeswax candle stub with a blackened wick bent to one side. The wax has melted into a deep hollow, leaving a thin translucent rim and a solid drip down the front.",
+      "seed": 1436702601,
+      "grade": 60,
+      "evidence": "019 shows an ivory stub with a deep hollow, thin rim and bent blackened wick. 047 is weakest. The attached drip has a tubular middle and almost spherical button at the bottom."
+    },
+    {
+      "position": 5,
+      "archetype": "reflection_and_specular",
+      "prompt": "a blue morpho butterfly wing showing iridescent blue above and brown eyespots below",
+      "seed": 1863264629,
+      "grade": 57,
+      "evidence": "005 is weakest. Blue bands end at a conspicuously straight break near the tip. 055 has four brown ventral eyespots. A and C at 0° show smooth cylindrical veins raised like wire across the scales."
+    },
+    {
+      "position": 6,
+      "archetype": "volumetric_media",
+      "prompt": "an opalescent glass orb with wisps of white haze trapped inside",
+      "seed": 651409759,
+      "grade": 50,
+      "evidence": "035 is weakest. Wisps are dark smoke-colored folds under both lights, without visible white haze. A and D at 0° resolve individual minute bubbles within smooth glass."
+    },
+    {
+      "position": 7,
+      "archetype": "insects",
+      "prompt": "A 45 mm pale green praying mantis nymph. Have it turn its triangular head to the left with both spiny forelegs folded against its chest.",
+      "seed": 334699774,
+      "grade": 58,
+      "evidence": "001 confirms the left head turn, and 055 shows both folded forelegs. The antennae extend the overall bounding box. 016 is weakest. D at 0° shows rudimentary overlapping mouth plates meeting the eyes like applied strips."
+    },
+    {
+      "position": 8,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 45 mm miniature red knitted sock lying on its side. Give it a ribbed cuff with a hollow opening, a shaped heel and a pale repair stitched across the toe.",
+      "seed": 211257957,
+      "grade": 58,
+      "evidence": "005 shows red ribbing, rounded heel and pale repair. 035 shows an open cuff. Overall extent is 46.3 mm. 001 shows a stiff tube bending at a right angle with little flattening."
+    },
+    {
+      "position": 9,
+      "archetype": "fungi",
+      "prompt": "A small orange jack-o-lantern mushroom with faintly glowing green gills under its cap. The stem and cap surface are dark.",
+      "seed": 493527263,
+      "grade": 43,
+      "evidence": "019 is weakest. Orange is largely confined to an unrequested carved pumpkin face on the brown cap. 055 shows gills terminating abruptly at the stem like inserted fins."
+    },
+    {
+      "position": 10,
+      "archetype": "complex_natural_structures",
+      "prompt": "a piece of honeycomb",
+      "seed": 1629589118,
+      "grade": 61,
+      "evidence": "005 shows open hexagonal cells filled to varying levels. 055 is weakest. The exposed reverse is an unusually exact array of sharp rhombic planes, entirely clean beside torn edges."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-10/draw.json",
+    "review": "artifacts/blender-generalization/batch-30xuijdu/review.json",
+    "results": "artifacts/blender-generalization/batch-30xuijdu/results.json",
+    "log": "artifacts/blender-v2-10.log"
+  }
+}

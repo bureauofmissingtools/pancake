@@ -419,6 +419,24 @@ def generate(runtime, request, *, studio_only=False):
     )
     api_env = client_environment(os.environ, endpoint)
 
+    if blender_job and (payload.get("construction") or not payload.get("completed_steps")):
+        from bokehforge.review.splat_models import assembly
+
+        if not payload.get("construction"):
+            runtime.archive.mkdir(parents=True, exist_ok=True)
+            # Different jobs may start simultaneously on the first click. Use
+            # a blocking OS lock for setup only, leaving each plan independent.
+            import fcntl
+            with (runtime.archive / ".stackroom-construction.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                python = retry("construction setup", lambda: assembly.prepare(runtime, install_client, package_installer))
+            api_env.update(PYTHONUNBUFFERED="1", PYTHONPATH="", PYTHONDONTWRITEBYTECODE="1")
+            assembly.construct(request, payload, runtime, python, api_env)
+            assembly.inspect_geometry(request, payload, runtime, python, api_env, executable)
+        if not studio_only:
+            assembly.pack(request.parent, payload, executable)
+        return 0
+
     def prepare_job():
         ensure_setup(runtime)
         return runtime.job_settings()
