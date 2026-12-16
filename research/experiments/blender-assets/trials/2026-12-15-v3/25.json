@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 25,
+  "verdict": "incomplete",
+  "base_git_sha": "9259cb21f0242e5416fd4063f802d05fa04ddf9e",
+  "generator_sha256": "a4da239f981a68cb33902d72329161f2bff9151b0aa98196dfb05aaf974cc411",
+  "hypothesis": "Interpret three full views and a grazing close-up with extended planning and explicit identity checks.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "14f090c9b44b7693e8e9d2425a204279",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "plants",
+      "prompt": "An open passionflower about 4 cm across, with white petals and a striped purple and white fringe. Five yellow anthers sit below three dark-tipped stigmas.",
+      "seed": 139649166,
+      "grade": 50,
+      "evidence": "055 and A 0° show hard inset stem and angular overlaps at petal roots. D 0° has evenly piped cylindrical filaments and nearly planar petals. B–D 0° show granular pollen but flat paint-like spot edges and abrupt repeated bands on smooth tubing. A and D relit show broad plastic sheen with little organic diffusion. A 0–1 and 30–31 retain attachment."
+    },
+    {
+      "position": 2,
+      "archetype": "volumetric_media",
+      "prompt": "a snow globe",
+      "seed": 1488531105,
+      "grade": 62,
+      "evidence": "D 0° shows distinctly segmented pillow shapes on chimney and eaves. A 0° shows isolated curls above an implausibly uniform fine-grained felt ground. D retains brick variation. B and D highlights shift with relighting and C compresses the moving chart near the rim. D 32–33 maintains chimney and fir occlusion."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "a red seven-segment display showing 4",
+      "seed": 1738211428,
+      "grade": 71,
+      "evidence": "005 and D 0° have a very reflective smooth back shared by ten neatly collared pins, with little separation around each collar. B and D 0° show broad blurred parallel streaks repeated along pristine pin shafts. A has fine hairline wear. A +20° has an angular nested glint pattern inside the red segment. B and D show shifting metal highlights. B 40–42 shows alignment by occlusion. C 21–22 and D 12–13 stay continuous."
+    },
+    {
+      "position": 4,
+      "archetype": "fungi",
+      "prompt": "A 5 cm earthstar with a round tan spore sac, a small pore at the top and six thick rays curling back under it. The tips are dark and cracked.",
+      "seed": 900261505,
+      "grade": 50,
+      "evidence": "035 shows alike blunt paddle ends, with a sharp sawtooth boundary along the section in B 0°. A 0° shows a radial brush of rigid spikes with angular grit. D 0° has tile-like smooth plates divided by uniform cuts. B and C shadows change naturally with relighting, D 0° has an unusually matte, even finish. The sac stays seated across D 37–38."
+    },
+    {
+      "position": 5,
+      "archetype": "transmission_and_refraction",
+      "prompt": "an ice cube",
+      "seed": 929316837,
+      "grade": -1,
+      "failure": "Expected exactly ten ranked pairs"
+    },
+    {
+      "position": 6,
+      "archetype": "complex_natural_structures",
+      "prompt": "a small hermit crab peeking out of a striped spiral shell",
+      "seed": 538185693,
+      "grade": 50,
+      "evidence": "055 reveals a simplified abdomen built from intersecting smooth lobes with abrupt seams at the leg roots. C 0° shows repeated tapered sleeves ending in abrupt conical points. A and D 0° show jagged triangular pigment chips and stair-stepped boundaries all across the shell. A and B highlights move under relighting, but C bead and leg reflections look uniformly plastic."
+    },
+    {
+      "position": 7,
+      "archetype": "reflection_and_specular",
+      "prompt": "a silver spoon",
+      "seed": 1954885800,
+      "grade": 61,
+      "evidence": "B 0° shows ridges terminating abruptly and unevenly around the handle relief. A and D 0° show uniform granular brushing and smooth-edged islands of tarnish with little transition or wear variation. A and D broad highlights shift but show a subtle grid of bands. B 38–40 and 44–45 keep the relief registered."
+    },
+    {
+      "position": 8,
+      "archetype": "subsurface_scattering",
+      "prompt": "a garlic clove",
+      "seed": 1694301001,
+      "grade": 50,
+      "evidence": "C 0° shows an abrupt skin junction with angular, ribbon-like root remnants. A and B 0° have smooth washed bands with a triangular lattice in the purple skin and sharp white filament lines. D relit shows a very even satin gradient while C has minimal separation of the dry root and skin sheen. A 2–12 and B 37–48 preserve the longitudinal marks as the contour moves."
+    },
+    {
+      "position": 9,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A hand-felted gray wool star about an inch across, with five slightly rounded points. One point is bent forward and a few long pale fibers stick out beyond the dense felt.",
+      "seed": 2059531074,
+      "grade": 50,
+      "evidence": "A and D 0° show a conspicuously open wire-like tangle over patches of smooth core. B shows sharply angular, blunt fiber ends. B and C relit reveal stark contrast and solid opaque strands with little woolly light diffusion. B 18–19 preserves fiber overlap."
+    },
+    {
+      "position": 10,
+      "archetype": "insects",
+      "prompt": "A swallowtail butterfly with a 9 cm wingspan, wings open flat. Yellow with black bands, blue crescents near the two hindwing tails and a small nick in the right forewing.",
+      "seed": 2060117754,
+      "grade": 35,
+      "evidence": "C 0° shows fine straight raised veins with abrupt branch junctions. B and D 0° show coarse triangular shards across the membrane without the overlapping rows of butterfly scales. B blue markings and D pale bands respond almost like flat printed color under relighting. A through D maintain pattern registration from −20° through +20°."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-25/draw.json",
+    "review": "artifacts/blender-generalization/batch-7h0adb_w/review.json",
+    "results": "artifacts/blender-generalization/batch-7h0adb_w/results.json",
+    "log": "artifacts/blender-v3-25.log"
+  }
+}
