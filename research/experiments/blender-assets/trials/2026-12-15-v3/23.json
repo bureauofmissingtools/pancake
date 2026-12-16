@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 23,
+  "verdict": "regression",
+  "base_git_sha": "da741d99a0488a2f92def9b5ae7972e96f01ba69",
+  "generator_sha256": "a80c8c130ed242f2dac987279d7d842d3d363219e799d743513ba4e972fac6e1",
+  "hypothesis": "Combine layered surface marks with native filament bundles around transported frames.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "078bf51814f6691ec08a083be43018ea",
+  "scores": {
+    "minimum": 35,
+    "weighted": 50.47,
+    "mean": 57.1
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "volumetric_media",
+      "prompt": "A 16 mm neon indicator lamp with a clear glass envelope, a pinched glass foot and two straight leads. A thin orange discharge surrounds just one of the two parallel electrodes, leaving the space between them mostly dark.",
+      "seed": 1000084391,
+      "grade": 62,
+      "evidence": "055 leads have very regular rounded cuts. A–D centers show continuous smooth glass, fine grain on cut wire B and slightly uniform mottling along D's unlit metal. D ±20° and 035 show a uniformly sharp, flat orange rim lacking gas-like falloff. C refracts the chart convincingly. C 1–5 and D 17–18 retain continuous forms."
+    },
+    {
+      "position": 2,
+      "archetype": "reflection_and_specular",
+      "prompt": "A miniature car hood, 4 cm wide, with a raised central crease. Deep burgundy paint with fine metallic flakes under a glossy clear coat and a tiny chip exposing metal on the leading edge.",
+      "seed": 1396582997,
+      "grade": 71,
+      "evidence": "B +10° shows a very tight hinge junction, with substantial but plausible lug thickness. A 0° shows varied metallic flecks. D 0° shows credible pebbled paint but repeated stair steps on the circular impression and rib in both raw and native views. B and C through +20° show continuous highlights crossing the paint and hinge while the holes occlude smoothly."
+    },
+    {
+      "position": 3,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 45 mm miniature red knitted sock lying on its side. Give it a ribbed cuff with a hollow opening, a shaped heel and a pale repair stitched across the toe.",
+      "seed": 1831163142,
+      "grade": 50,
+      "evidence": "035 and 055 show a rigid, inflated bend with rows stretched around the heel. A–D at 0° show solid ribbon-like twists with sparse wiry hairs and no convincing fiber bundles. C and D ±20° show waxy edge sheen and hard dark interstices despite changing highlights. A 25–26 and C 29–32 keep loop order."
+    },
+    {
+      "position": 4,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a lit red LED in a clear dome",
+      "seed": 1068250531,
+      "grade": 76,
+      "evidence": "035 and 055 show neatly beveled, unusually pristine square leads with distinct lengths. B–D 0° show longitudinal metal grain and small pits, with a slightly coarse cut face and very even reflector texture. A ±20° maintains emission beneath moving glints. D warps the chart around the opaque reflector."
+    },
+    {
+      "position": 5,
+      "archetype": "insects",
+      "prompt": "A dark brown click beetle with two lime-green luminous spots on the back of its thorax.",
+      "seed": 26735179,
+      "grade": 50,
+      "evidence": "D 0° shows spherical knees. C 0° has radial pleats pinched into one point beside a rear slit. A–D 0° show pitted cuticle with conspicuously uniform short gold bristles largely independent of the pits. B ±20° and relit maintain two luminous lime spots but their flat light and crisp reflective rims look like inset plastic lenses. B 9–11, 28–29 and D 42–43 preserve attachments and surface markings."
+    },
+    {
+      "position": 6,
+      "archetype": "plants",
+      "prompt": "a fiddlehead fern just starting to uncurl",
+      "seed": 814756046,
+      "grade": 61,
+      "evidence": "A and C 0° show flat oval bases distinct from the papery scales. D shows rigidly straight stalks under the leaflets. C 0° has convincing fine skin grain interrupted by clusters of wiry, blunt pale hairs. D has repetitive flat leaflet edges. B ±20° shows shifting gloss on waxy skin, slightly strong in the inner curl. D 20–21 keeps leaf layers intact. 060 shows a starkly flat cut end with a regular circle of faint dots."
+    },
+    {
+      "position": 7,
+      "archetype": "subsurface_scattering",
+      "prompt": "a slice of watermelon",
+      "seed": 1084394949,
+      "grade": 50,
+      "evidence": "A–D 0° show a regular polygon web across the flesh and rind with discrete color terraces in the pith. C relit and 005 show a strong, nearly continuous white sheen on a cut face. A shows a shifting seed glint. B 23–24, C 0–1, 5–6 and 36–38 and D 0–1 maintain edges and layer order."
+    },
+    {
+      "position": 8,
+      "archetype": "hard_surfaces",
+      "prompt": "a gear",
+      "seed": 1751006769,
+      "grade": 71,
+      "evidence": "C 0° raw shows tooling rings pinching and branching at each tooth root. D relit shows matching straight seams cutting across the grain inside two bores. B shows fine axial scratches and unusually round pits. B ±20° and D 0–42 show smooth changes in the reflected softboxes as pits and fine scratches stay in place. 035 shows even tooth spacing and nearly perfect edge rounding."
+    },
+    {
+      "position": 9,
+      "archetype": "complex_natural_structures",
+      "prompt": "half a walnut shell",
+      "seed": 587901262,
+      "grade": 35,
+      "evidence": "A–D 0° show the same straight-edged polygon tiles blanketing inner wall, broken edge and exterior instead of woody grain or fibers. B and C 0° show waxy edge highlights. Shadows respond to relighting in 035 and D. C 12–13 keeps the lifted ridge and surface marks in place."
+    },
+    {
+      "position": 10,
+      "archetype": "fungi",
+      "prompt": "a red toadstool with white spots, still mostly closed",
+      "seed": 1579726849,
+      "grade": 45,
+      "evidence": "A and C 0° show a conspicuous angular polygon network crossing the red skin and white spots, also stretched along B's stem. D 0° shows blocky soil chunks. 055 shows mechanically straight gills, and 035 shows a sharp circumferential join between the stem and flared skirt. A and C relit show sliding reflections with an unusually plastic gloss. D 2–5 shows red edges around clods. A 2–6 and C 3–4 show no jump in the cap markings."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-23/draw.json",
+    "review": "artifacts/blender-generalization/batch-xaabjone/review.json",
+    "results": "artifacts/blender-generalization/batch-xaabjone/results.json",
+    "log": "artifacts/blender-v3-23.log"
+  }
+}
