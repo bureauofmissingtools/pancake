@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 19,
+  "verdict": "best",
+  "base_git_sha": "f40db209954a12742f19406fb1b62fe85612880d",
+  "generator_sha256": "418c1285fe254d9df31f6d71ad1b364e4d84874a0d1110ad3ef0663c75849088",
+  "hypothesis": "Measure the previous winner with independent surface judgment under v3.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "6b121c970851ac1466a263d35caa2d29",
+  "scores": {
+    "minimum": 50,
+    "weighted": 57.77,
+    "mean": 61.1
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a blue shoelace tied in a loose knot",
+      "seed": 506394843,
+      "grade": 50,
+      "evidence": "C and D at 0° show smooth extruded strips with identical raised rails and little visible filament structure across the braid. B and C at 0° show hard edge glints and flat satin faces with little textile sheen variation, though shadows shift correctly. B 26–27 reveals the rear strand through normal parallax."
+    },
+    {
+      "position": 2,
+      "archetype": "volumetric_media",
+      "prompt": "A sealed clear glass ampoule, 5 cm long, holding a twisting ribbon of dark smoke. The smoke forms a tight curl at one end and spreads into a soft gray haze at the other.",
+      "seed": 1473646146,
+      "grade": 60,
+      "evidence": "C 0° glass looks smooth and clear, while the smoke shows broad gradients without much fine wispy structure. B at +10° shows sawtooth highlights and C at 0° has repeated ripples in transmitted checks. D at +13° to +18° glints taper continuously."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "A green plastic building brick 32 mm long with two rows of four round studs and three hollow tubes underneath. Slightly rounded corners and a thin mold line along the bottom edge.",
+      "seed": 202150893,
+      "grade": 86,
+      "evidence": "A and B at 0° show a fine, unusually even molded grain on the tube rim and top. D −20° to +20° shows continuous plastic highlights across the stud walls and A relights deep into the bore. 063 and A +20° show triangular facets at the end rib. Thin wedge-shaped creases also join stud bases in 001, 005 and D 0°."
+    },
+    {
+      "position": 4,
+      "archetype": "insects",
+      "prompt": "A 45 mm pale green praying mantis nymph. Have it turn its triangular head to the left with both spiny forelegs folded against its chest.",
+      "seed": 1839622702,
+      "grade": 50,
+      "evidence": "B and D joints have simple ball caps, with straight tubular limbs and little articulation detail. A–C 0° show broad waxy, near-featureless plates with sparse painted-looking spots and little cuticle detail. A −20° to +20° shows moving highlights but a uniformly plastic gloss across plates and joints, even when relit. D 35–36 shows normal occlusion."
+    },
+    {
+      "position": 5,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A 55 mm length of clear glass tubing bent into a U. Both open ends point upward, the walls are evenly thick and one rim has a small chip.",
+      "seed": 1915167042,
+      "grade": 71,
+      "evidence": "B at 0° shows softly pebbled glass and a very crisp dark rim. C +10° to +20° and D 0° show repeated sharp sawtooth breaks in moving highlights, with fine regular ripples in A transmitted checks."
+    },
+    {
+      "position": 6,
+      "archetype": "subsurface_scattering",
+      "prompt": "A small wedge of aged cheese, 35 mm along its longest edge. Pale yellow paste, a darker wax rind on the curved side and a few irregular cavities cut open on one face.",
+      "seed": 1234503763,
+      "grade": 50,
+      "evidence": "A–D 0° have smooth softly mottled paste and sharply polygonal specks resting on it without convincing curd texture. B 0° cavity walls glow nearly uniform orange with weak shadow definition, while the wax highlight in 035 moves on relight. A–C −20° to +20° show the bright flecks are persistent particles with distinct faces, including at C 11–18."
+    },
+    {
+      "position": 7,
+      "archetype": "fungi",
+      "prompt": "a clump of bioluminescent mushrooms",
+      "seed": 1211092817,
+      "grade": 50,
+      "evidence": "A and C at 0° show concentric sawtooth bands across the cap skin with beadlike flecks. D shows smeared bark grooves. B shows nearly flat mint light across gills under both lighting directions, while cap reflections look ceramic. A 2–8 shows smooth parallax and stable flecks."
+    },
+    {
+      "position": 8,
+      "archetype": "reflection_and_specular",
+      "prompt": "A brushed steel watch with luminous blue hour markers and two glowing hands under a slightly domed crystal. The seconds hand is plain red.",
+      "seed": 916184103,
+      "grade": 74,
+      "evidence": "001 shows unusually exposed spring bars and an hour hand almost at four despite the minute hand nearing forty. The links and clasp close in 035. B–D at 0° have directional brushing over smooth grain. A has an unusually uniform glowing insert. 012 shows curved softbox glare on the shallow dome. B 23–35 follows the case behind links with moving highlights, particularly clean on the edges."
+    },
+    {
+      "position": 9,
+      "archetype": "plants",
+      "prompt": "a dandelion puff",
+      "seed": 958382125,
+      "grade": 60,
+      "evidence": "A at 0° shows mottled bracts with identical smooth notches and a flat cut. C and D resolve individual fine but exceptionally straight spokes. B relit shows the stem changing brightness while hairs stay nearly white on both sides. Charts remain visible between them. D 29–30 maintains individual seed connections."
+    },
+    {
+      "position": 10,
+      "archetype": "complex_natural_structures",
+      "prompt": "a milkweed pod splitting open with silky tufts spilling out",
+      "seed": 1793732070,
+      "grade": 60,
+      "evidence": "C and D at 0° show abrupt comb-like ends of silk against central seeds and repeated plug-like attachments. A at 0° shows tiny hairs and mottling but the underlying skin is smooth with polygonal freckles. Seeds share a uniform granular finish. A relit shifts shadows across the ridges. B shows very little lustre variation across either bundle, even as the seed darkens. B 6–7 shows stable overlapping strands."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-19/draw.json",
+    "review": "artifacts/blender-generalization/batch-i2jke181/review.json",
+    "results": "artifacts/blender-generalization/batch-i2jke181/results.json",
+    "log": "artifacts/blender-v3-19.log"
+  }
+}
