@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 33,
+  "verdict": "best",
+  "base_git_sha": "f5880c8bde8c7f9e81c4150892fa3fde59713502",
+  "generator_sha256": "80a55712e2552bcfe588b49cc96e48dee978491b75643a218b8fce57c709682f",
+  "hypothesis": "Bake dense surface fields per vertex for large meshes to preserve detail within the isolated memory budget.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "a500ca157999655bcfd2ab9485e7ebab",
+  "scores": {
+    "minimum": 50,
+    "weighted": 61.9,
+    "mean": 67
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "plants",
+      "prompt": "A 36 mm succulent rosette with overlapping blue-green leaves. The outer leaves have dry brown tips and a fingerprint has rubbed the powdery bloom off one leaf.",
+      "seed": 1328530335,
+      "grade": 69,
+      "evidence": "055 is weakest for a near regular wheel of thick leaves with conspicuously repeated pinched pleats. B/D 0° show convincing mottled bloom but uniform chalky breakup over smooth green patches. A 0° has sawtooth cut edges and a radial texture pinch. C −20° to +20° shows stable occlusion even in the flagged pairs. 035 and A–D relight softly across the matte surfaces with little sheen on exposed green patches."
+    },
+    {
+      "position": 2,
+      "archetype": "volumetric_media",
+      "prompt": "a sealed glass capsule of green liquid with gold flakes suspended in it",
+      "seed": 747446990,
+      "grade": 77,
+      "evidence": "055 is weakest for the uniform barrel, though the round end joins smoothly. A–D 0° show clean glass and thin torn edges but some flakes show similar rounded dimpling and broad soft folds. 035 and B–D show displaced checkers contracting toward the edges and mobile glints. A relit shows a small radial pinch in the transmitted light. A −20° to +20° shows large but progressive refractive shifts of flakes near the end."
+    },
+    {
+      "position": 3,
+      "archetype": "subsurface_scattering",
+      "prompt": "A 32 mm ivory beeswax candle stub with a blackened wick bent to one side. The wax has melted into a deep hollow, leaving a thin translucent rim and a solid drip down the front.",
+      "seed": 1586409115,
+      "grade": 70,
+      "evidence": "035 is weakest for the very smooth teardrop end and abrupt shoulder at the drip. D 0° shows wax texture stretching into radial streaks from the wick. B/D fibers have chunky angular edges despite A's fine wax grain. B–D relight with moving glints, though the wax looks exceptionally glossy in the hollow. C −20° to +20° maintains the thin edge across the flagged pairs."
+    },
+    {
+      "position": 4,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a magnifying lens",
+      "seed": 2024763729,
+      "grade": 71,
+      "evidence": "027 is weakest for the conspicuous pattern of short scratches. C 0° shows convincing fine lacquer grain but repeated isolated dashes with blunt ends. B shows similar flecks on the brass. A shows smooth enlargement of the shifted checkerboard. D −20° to +20° shows a moving softbox reflection and strong edge distortion. A/B flagged pairs retain the glass and collar in place."
+    },
+    {
+      "position": 5,
+      "archetype": "complex_natural_structures",
+      "prompt": "a seashell",
+      "seed": 1665485440,
+      "grade": 61,
+      "evidence": "055 is weakest for the regular pleats and a nearly tubular curled lip. C 0° has angular steps along the edge. A/C/D 0° show fine chalky striation but conspicuously crosshatched pigment, stretched stripes at the lip and a serrated color boundary deep inside B. 035 and B/D show brighter moving reflections along the very polished inner lip against a matte exterior. B–D maintain overlap through the flagged transitions."
+    },
+    {
+      "position": 6,
+      "archetype": "reflection_and_specular",
+      "prompt": "a silver spoon",
+      "seed": 600486133,
+      "grade": 72,
+      "evidence": "022 is weakest for the abrupt decorative notches at the handle end. A/B/D 0° show fine mottled tarnish but conspicuously similar randomly oriented straight scratch clusters and soft-edged round black flecks across bowl and handle. A relit shifts the broad silver highlight toward the neck while C's rim responds sharply. B frames 33–36 retain the rim as the rear edge disappears."
+    },
+    {
+      "position": 7,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A frayed swatch of black cloth woven with optical fibers that glow turquoise along the weave and end in bright points at the cut edge.",
+      "seed": 846820777,
+      "grade": 50,
+      "evidence": "064 is weakest. A 0° shows cyan rods cutting abruptly through the backs of entire rows of unsplit black bundles. 005/055 have conspicuously identical, bulky arched bundles in a rigid grid. A/B/D 0° have broad fused ridged strips across the yarn, despite credible flyaways at C. A/C −20° to +20° maintain a turquoise glow as reflections move, though the tips fade to white in unusually broad gradients. A–C crossings persist across flags."
+    },
+    {
+      "position": 8,
+      "archetype": "fungi",
+      "prompt": "A bolete cut in half lengthwise so you can see the yellow tubes under the cap.",
+      "seed": 931632450,
+      "grade": 61,
+      "evidence": "063 is weakest for angular polyhedral clumps of soil along the base. A 0° has convincing mottled cap nap. B/C show cut flesh with repeated pointed gouges and long, unusually straight striations. D tubes have overly crisp uniform walls. A relit moves the soft sheen across the cap. C/D show subdued, almost dry highlights on the cut. B/C flagged pairs show continuous occlusion of the tubes by the stem."
+    },
+    {
+      "position": 9,
+      "archetype": "hard_surfaces",
+      "prompt": "a gear",
+      "seed": 292013618,
+      "grade": 78,
+      "evidence": "047 is weakest for pale face contrast, but the turning marks survive at native resolution. A/D 0° show concentric turning marks and B shows crisp scratches. C rust specks look slightly flat and D has unusually regular burrs along the hub bevel. A and B relit reverse highlights across the boss and tooth flanks while the scratches stay put. A 19–22 shows expected bore occlusion and D 7–9 retains the same marks."
+    },
+    {
+      "position": 10,
+      "archetype": "insects",
+      "prompt": "a stag beetle",
+      "seed": 1342713211,
+      "grade": 61,
+      "evidence": "064 is weakest. Middle and hind leg bases sink into overlapping plates with no clear sockets. C 0° shows a fringe of detached abdominal hairs against both charts. 055 and D show nearly cylindrical femora meeting ball-like joints, with unusually simple abdominal contours. A/B 0° have finely pitted but wood-grained elytra. D repeats the same pits on the abdomen and joints, C shows stiff straw-like setae. A/B relit move broad glossy highlights across the ridges. D articulation remains stable over ±20°."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-33/draw.json",
+    "review": "artifacts/blender-generalization/batch-es0q6c4i/review.json",
+    "results": "artifacts/blender-generalization/batch-es0q6c4i/results.json",
+    "log": "artifacts/blender-native-33.log"
+  }
+}

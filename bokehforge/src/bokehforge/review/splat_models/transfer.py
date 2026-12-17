@@ -16,7 +16,7 @@ def amount(mat):
     return min(.25, max(0., float(mat.get("relief_mm", default)))) * .001
 
 
-def material(mat, image):
+def material(mat, image, dense):
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     pos = bsdf.location
@@ -37,19 +37,24 @@ def material(mat, image):
                 s.default_value = value
         return m.outputs[0]
 
-    total = (.502, .502, .502, 1)
-    for i in range(4):
-        y = -1000 - 530*i
-        coords = node("UVMap", -2000, y)
-        coords.uv_map = PREFIX + str(i)
-        tex = node("TexImage", -1780, y)
-        tex.image = image
-        links.new(coords.outputs[0], tex.inputs[0])
-        weight = node("Attribute", -1780, y-300)
-        weight.attribute_name = PREFIX + "Weight" + str(i)
-        residual = mix(tex.outputs[0], (.502,.502,.502,1), "SUBTRACT", -1450, y)
-        scaled = mix(residual, weight.outputs["Fac"], "MULTIPLY", -1230, y)
-        total = mix(total, scaled, "ADD", -1010, y)
+    if dense:
+        attr = node("Attribute", -1010, -1250)
+        attr.attribute_name = PREFIX + "Intrinsic"
+        total = attr.outputs["Vector"]
+    else:
+        total = (.502, .502, .502, 1)
+        for i in range(4):
+            y = -1000 - 530*i
+            coords = node("UVMap", -2000, y)
+            coords.uv_map = PREFIX + str(i)
+            tex = node("TexImage", -1780, y)
+            tex.image = image
+            links.new(coords.outputs[0], tex.inputs[0])
+            weight = node("Attribute", -1780, y-300)
+            weight.attribute_name = PREFIX + "Weight" + str(i)
+            residual = mix(tex.outputs[0], (.502,.502,.502,1), "SUBTRACT", -1450, y)
+            scaled = mix(residual, weight.outputs["Fac"], "MULTIPLY", -1230, y)
+            total = mix(total, scaled, "ADD", -1010, y)
     separate = node("SeparateXYZ", -780, -1250)
     links.new(total, separate.inputs[0])
 
@@ -97,8 +102,10 @@ def project(collection, frames):
     objects = [o for o in collection.objects if o.type == "MESH" and o.data.vertices]
     image = bpy.data.images.load("/input/maps.png")
     image.colorspace_settings.name = "Non-Color"
-    image.pack()
-    image.filepath_raw = "//surface-fields.png"
+    dense = sum(len(o.data.loops) for o in objects) > 4000000
+    if not dense:
+        image.pack()
+        image.filepath_raw = "//surface-fields.png"
     pixels = np.empty((2048,2048,4), dtype='f')
     image.pixels.foreach_get(pixels.ravel())
     low = pixels[:,:,1].reshape(512,4,512,4).mean(axis=(1,3)) - .502
@@ -118,11 +125,11 @@ def project(collection, frames):
             q,x,y = coordinates(points, view)
             np.maximum.at(depth[i], (y,x), q[:,2])
     used = set()
-    stats = dict(projected_meshes=0, displaced_vertices=0, mapped_materials=0)
+    stats = dict(vertex_fields=dense, projected_meshes=0, displaced_vertices=0, mapped_materials=0)
     for o in objects:
         mesh = o.data
         amp = np.array([amount(m) for m in mesh.materials], dtype='f')
-        if not amp.any() or len(mesh.uv_layers)>4:
+        if not amp.any() or (not dense and len(mesh.uv_layers)>4):
             continue
         points = geometry(o)
         inv = np.linalg.pinv(np.array(o.matrix_world.to_3x3(), dtype='f'))
@@ -135,6 +142,8 @@ def project(collection, frames):
         weights = np.empty((4,len(points)), 'f')
         heights = np.empty_like(weights)
         active = mesh.uv_layers.active_index
+        if dense:
+            samples = np.zeros_like(points)
         for i, view in enumerate(views):
             q,x,y = coordinates(points, view)
             visibility = np.clip(1 - (depth[i,y,x]-q[:,2])*180, 0, 1)
@@ -142,13 +151,22 @@ def project(collection, frames):
             uv = np.clip(q[:,:2] + .5, .002, .998)
             uv = (uv + np.array([i%2, 1-i//2], 'f')) * .5
             heights[i] = low[(uv[:,1]*512).astype(int),(uv[:,0]*512).astype(int)]
-            layer = mesh.uv_layers.new(name=PREFIX+str(i), do_init=False)
-            layer.data.foreach_set("uv", uv[loops].ravel())
-        mesh.uv_layers.active_index = max(0, active)
-        weights /= np.maximum(.035, weights.sum(0))
-        for i, w in enumerate(weights):
-            attr = mesh.attributes.new(PREFIX+"Weight"+str(i), "FLOAT", "POINT")
-            attr.data.foreach_set("value", w)
+            if dense:
+                u, v = (uv * 2048).astype(np.int32).T
+                samples += (pixels[v,u,:3] - .502) * weights[i,:,None]
+            else:
+                layer = mesh.uv_layers.new(name=PREFIX+str(i), do_init=False)
+                layer.data.foreach_set("uv", uv[loops].ravel())
+        norm = np.maximum(.035, weights.sum(0))
+        weights /= norm
+        if dense:
+            attr = mesh.attributes.new(PREFIX + "Intrinsic", "FLOAT_VECTOR", "POINT")
+            attr.data.foreach_set("vector", (.502 + samples / norm[:,None]).ravel())
+        else:
+            mesh.uv_layers.active_index = max(0, active)
+            for i, w in enumerate(weights):
+                attr = mesh.attributes.new(PREFIX+"Weight"+str(i), "FLOAT", "POINT")
+                attr.data.foreach_set("value", w)
         # Do not move open borders or material transitions.
         indices = np.empty(len(mesh.polygons), np.int32)
         counts = np.empty_like(indices)
@@ -177,6 +195,8 @@ def project(collection, frames):
         stats["projected_meshes"] += 1
         used.update(m for m in mesh.materials if amount(m))
     for mat in sorted(used, key=lambda m: m.name):
-        material(mat,image)
+        material(mat, image, dense)
+    if dense or not used:
+        bpy.data.images.remove(image)
     stats["mapped_materials"] = len(used)
     return stats
