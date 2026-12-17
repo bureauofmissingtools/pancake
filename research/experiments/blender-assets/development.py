@@ -9,6 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CASES = {
+    "thread": ("A frayed teal cotton cord tied in a compact overhand knot, 32 mm across", 4673),
     "shell": ("A single dark bronze violet ground beetle with fine gold ridges on its elytra, 22 mm long", 1729),
     "crumb": ("A torn wedge of dark rye bread with a flour-dusted blistered crust and irregular open crumb, 45 mm wide", 2243),
     "optics": ("A clear square glass perfume stopper with a ribbed cobalt knob and a frosted taper", 3359),
