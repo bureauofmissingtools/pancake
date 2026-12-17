@@ -228,15 +228,18 @@ seed to `gpt-6.3-astra`. The agent writes native Blender Python and can
 use bpy, bmesh, mathutils and NumPy. It receives Cycles proofs, close-ups,
 scene inventory and its own code to revise the same asset. Further calls
 can include failed scripts and bounded diagnostics. A geometry-guided
-image edit supplies registered surface variation. Stackroom projects
-detail into fixed mesh coordinates and verifies the packed result under
-different light. The recovered fields approximate material properties.
-Alignment errors, repeated patterns and inaccurate relief remain possible.
+image edit supplies surface variation from four views. Stackroom projects
+this detail onto the mesh and adjusts color, roughness, bump and actual
+geometry where appropriate. Above four million mesh corners, it stores
+the projected detail at vertices to reduce memory use. Fine marks then
+depend on local vertex density. The agent inspects the result under
+different light and edits the same scene again before export. Check
+for alignment errors, repeated patterns and inaccurate relief.
 
 Generated code runs in a fresh CPU-only sandbox without the SDK,
 credentials, network, project tree or host home directory. Each invocation
 has six CPU equivalents, 6 GiB of memory, 192 tasks, 1 GiB of scratch
-space, 384 MiB per output and a five-minute wall limit for artist code
+space, 384 MiB per file and a five-minute wall limit for artist code
 (eight minutes for inspection). A separate isolated Blender process
 evaluates geometry and rebuilds the scene before publication. If isolation
 fails, generation stops. Use trusted Blender builds and endpoints. OS
@@ -245,7 +248,8 @@ isolation does not protect against all kernel or file parser defects.
 Use **Open latest** to inspect the result under studio lighting. Choose
 **Save .blend**, then use Blender’s **File → Append → Collection** to bring
 the whole subject into another scene. The collection contains editable
-meshes and, where needed, native strands. A varying density field can use
+meshes and, where needed, native strands. Inspect fibers at close range
+for detached ends and fused bundles. A varying density field can use
 a packed texture for absorption and scattering. Emissive surfaces can
 illuminate nearby objects. Materials respond to your scene’s
 lights and camera. The saved file needs no scripts or external textures.
