@@ -419,20 +419,25 @@ def generate(runtime, request, *, studio_only=False):
     )
     api_env = client_environment(os.environ, endpoint)
 
-    if blender_job and (payload.get("construction") or not payload.get("completed_steps")):
-        from bokehforge.review.splat_models import assembly
+    if blender_job and (payload.get("studio_digest") or not payload.get("completed_steps")):
+        import fcntl
+        from bokehforge.review.splat_models import native_job
 
-        if not payload.get("construction"):
+        if not payload.get("studio_digest"):
             runtime.archive.mkdir(parents=True, exist_ok=True)
-            # Different jobs may start simultaneously on the first click. Use
-            # a blocking OS lock for setup only, leaving each plan independent.
-            import fcntl
             with (runtime.archive / ".stackroom-construction.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                python = retry("construction setup", lambda: assembly.prepare(runtime, install_client, package_installer))
+                if not runtime.client_ready():
+                    retry("Blender client setup", lambda: install_client(runtime))
             api_env.update(PYTHONUNBUFFERED="1", PYTHONPATH="", PYTHONDONTWRITEBYTECODE="1")
-            assembly.construct(request, payload, runtime, python, api_env)
-            assembly.inspect_geometry(request, payload, runtime, python, api_env, executable)
+            native_job.generate(runtime, request, payload, executable, api_env)
+        if not studio_only:
+            native_job.publish(request.parent, payload)
+        return 0
+
+    if blender_job and payload.get("construction"):
+        # Resume previously validated array checkpoints without executing any old plan.
+        from bokehforge.review.splat_models import assembly
         if not studio_only:
             assembly.pack(request.parent, payload, executable)
         return 0
