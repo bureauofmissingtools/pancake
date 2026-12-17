@@ -40,7 +40,10 @@ rendered directions and two enlarged details. Compare proportions, interfaces, s
 credibility and optical response. Write a Python continuation to correct the most consequential
 visible departures. Inspect bpy.data and modify this same asset directly, add missing geometry,
 rework local materials or use bmesh freely. Previous Python locals do not persist, use only
-the current bpy scene. Names and dimensions are in the inventory. No commentary."""
+the current bpy scene. The world coordinates of the initial construction are preserved.
+Modifiers are evaluated and parent transforms flattened. For every addition, find its support
+in the actual mesh with a BVH or closest_point_on_mesh, transforming between local and world
+space. Confirm contacts numerically and inspect for unintended gaps and intersections. Names and dimensions are in the inventory. No commentary."""
 PHOTO = "gpt-image-2.6"
 
 

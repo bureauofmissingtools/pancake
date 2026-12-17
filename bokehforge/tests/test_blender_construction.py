@@ -101,7 +101,7 @@ except PermissionError:
     pass
 else:
     raise AssertionError('network available')
-bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=.01)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=.01, location=(.08,0,-.2))
 m=bpy.data.materials.new("Test finish")
 m["relief_mm"]=.005
 bpy.context.object.data.materials.append(m)
@@ -116,6 +116,9 @@ bpy.context.object.data.materials.append(m)
     source = tmp_path / "source.blend"
     receipt = json.loads((tmp_path / "generation.json").read_text())
     assert receipt["dimensions_m"] == pytest.approx([.02,.02,.015], abs=.0001)
+    draft = json.loads((tmp_path / "draft-inventory.json").read_text())
+    assert draft["center_m"] == pytest.approx([.08,0,-.2], abs=1e-6)
+    assert receipt["center_m"] == pytest.approx([0,0,.0075], abs=.0001)
     assert receipt["mapped_materials"] == 1
     assert receipt["displaced_vertices"] > 0
     assert sha256(source) == receipt["blend_sha256"]

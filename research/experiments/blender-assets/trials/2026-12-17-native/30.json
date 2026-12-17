@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 30,
+  "verdict": "best",
+  "base_git_sha": "077d0782abdcd04168c7e28558116a3b77eb46c6",
+  "generator_sha256": "917b65be75ff4abf520bfc7e8b034e846e9cafab7f6bda6feb591ffe67c2ca90",
+  "hypothesis": "Preserve world coordinates through revision and check physical attachments before grounding.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "b0cc2e4eb805d09a534318b95b89e4eb",
+  "scores": {
+    "minimum": 49,
+    "weighted": 56.91,
+    "mean": 60.3
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "plants",
+      "prompt": "a softly glowing white Firefly petunia bloom",
+      "seed": 1296097637,
+      "grade": 49,
+      "evidence": "B 0° to +20° shows a blunt cylindrical end protruding through the side of the floral tube. 055 and C 0° show regularly spaced raised leaf ribs and a bulbous cut stem. A and D 0° show smooth streaks over the petals and unbranched stamped veins on uniformly mottled leaf surfaces. In A and B shadows change, yet both faces emit discrete neon points implausibly concentrated for living tissue. D 7–8 is ordinary occlusion."
+    },
+    {
+      "position": 2,
+      "archetype": "complex_natural_structures",
+      "prompt": "a broken piece of coral covered in tiny star-shaped cups",
+      "seed": 997203576,
+      "grade": 50,
+      "evidence": "055 exposes a strikingly regular fluted shelf where the cups meet the core. A and D 0° raw confirm square and triangular holes in softly granular chalk and widespread pinched, serrated folds joining adjacent cups. A and B relight with diffuse shadows inside cavities, opaque against both charts. A 12–14 and B 42–43 preserve pore and cup positions."
+    },
+    {
+      "position": 3,
+      "archetype": "fungi",
+      "prompt": "A bird's nest fungus about 17 mm wide. Its brown cup is fluted inside and shaggy outside, with four flattened gray egg-like bodies nestled at the bottom.",
+      "seed": 421771933,
+      "grade": 50,
+      "evidence": "001 shows a conspicuously square layout of the four bodies and almost evenly corrugated rim. A 0° shows stone-like cloudy grain. C 0° exposes broad angular blades among hairs and D polygonal soil grains. A relighting moves shadows under the mottling. C fibers are slightly flat but the chart appears through gaps. D frames 1–2 maintain the same contacts between hairs and soil."
+    },
+    {
+      "position": 4,
+      "archetype": "subsurface_scattering",
+      "prompt": "a single mandarin segment with a little of the membrane torn away",
+      "seed": 2056979564,
+      "grade": 50,
+      "evidence": "035 and 055 show inflated sides and an unusually straight white seam. A, B and D 0° show angular wire-like pith against a smooth stippled skin with barely any sac boundaries. B and D relight with mobile broad varnish-like reflections and little depth in the orange flesh. A 4–8, 20–21 and B 3–5, 40–46 show stable fibers and progressive exposure of the torn edge."
+    },
+    {
+      "position": 5,
+      "archetype": "volumetric_media",
+      "prompt": "A sealed clear glass ampoule, 5 cm long, holding a twisting ribbon of dark smoke. The smoke forms a tight curl at one end and spreads into a soft gray haze at the other.",
+      "seed": 2093505895,
+      "grade": 50,
+      "evidence": "045 shows a regular sinusoidal trajectory and a tight, almost circular coil. A and C 0° show smooth glass but B and C raw confirm large angular sheets and pointed cutoffs in the smoke. A–D show moving softbox reflections and curved, displaced checks through the glass. B 32–39 and C 38–48 show continuous reflections around the smoke and seal."
+    },
+    {
+      "position": 6,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 24 mm miniature reflector lamp with a silvered parabolic bowl and a clear front lens. A white-hot coil is suspended between two dark supports at the focus. A narrow crescent of missing silver exposes the glass at the rim.",
+      "seed": 1546434266,
+      "grade": 74,
+      "evidence": "023 shows a broad triangular patch of missing silver rather than a narrow crescent. B and D raw show slightly uniform pebbling on both bowl and pin mount. C 0° has an unusually sharp coating boundary. C refracts the checks only slightly through the rounded rim. B reflections travel across the bowl and A retains its glow. 001 and 064 show an abrupt shoulder at the base. D 0–1 preserves the pin positions."
+    },
+    {
+      "position": 7,
+      "archetype": "insects",
+      "prompt": "honeybee",
+      "seed": 1355538673,
+      "grade": 61,
+      "evidence": "001 shows near-elliptical wings with mechanically parallel veins. C raw confirms the gap in the marginal vein and blunt loose ends. A has fine cuticular pits, but D 0° shows an abrupt straight seam across the abdominal plates, clipped bristle rows and chunky hooked toes. B eye highlights shift across fixed facets. C transmits the checks with slight haze and turns very reflective at glancing angles. B 0–1 is continuous through the eye and leg joint."
+    },
+    {
+      "position": 8,
+      "archetype": "transmission_and_refraction",
+      "prompt": "an ice cube",
+      "seed": 537243275,
+      "grade": 80,
+      "evidence": "A and D 0° show fine rippled surfaces and dense small inclusions. D has a slightly regular streak pattern. 035 and C distort the checks differently at face and edge. B reflections move across the ripples. D 5–6 preserves inclusion positions as the highlight shifts."
+    },
+    {
+      "position": 9,
+      "archetype": "hard_surfaces",
+      "prompt": "a red C-clamp with its screw halfway in",
+      "seed": 2076604088,
+      "grade": 77,
+      "evidence": "019/064 the handle hub would meet the boss before the pad reached the anvil, limiting thin stock. Both jaws align. A/C raw show cast texture through irregular edge chips. Wear tracks ridges unusually evenly. B/D machining lines stay distinct. B 28–31 highlight broadens across the end face, relighting changes steel and paint reflections and charts remain outside opaque parts. A–D ±20° show stable chip locations and smooth screw occlusion."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 45 mm round navy felt badge embroidered with a crescent moon in silver thread. Five tiny warm-white LEDs sewn into the felt form a constellation above it. Conductive stitches lead to a coin cell in a fabric pocket on the back.",
+      "seed": 1622525842,
+      "grade": 62,
+      "evidence": "029 weakest. Rim stitching follows the curve with little tension or indentation. A/D angular loose fibers lie over a smooth solid backing. B/C twists look like molded ropes with few filaments. B glints on silver stitches and D cell brightness change with angle and relighting, with no chart bleed. B 26–39 hides a lamp and reveals the rear edge gradually. D 5–6 keeps the contact in place."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-30/draw.json",
+    "review": "artifacts/blender-generalization/batch-32d2niu4/review.json",
+    "results": "artifacts/blender-generalization/batch-32d2niu4/results.json",
+    "log": "artifacts/blender-native-30.log"
+  }
+}

@@ -177,14 +177,17 @@ def finish():
         collection = freeze()
         stats = {}
     center, size = bounds(collection)
-    delta = Vector((-center[0], -center[1], size[2]/2-center[2]))
-    for obj in collection.objects:
-        obj.location += delta
-    center, size = bounds(collection)
+    # Revisions use functions from the initial program in its original frame.
+    # Move the assembled object only after registering all surface observations.
+    if mode == "final":
+        delta = Vector((-center[0], -center[1], size[2]/2-center[2]))
+        for obj in collection.objects:
+            obj.location += delta
+        center, size = bounds(collection)
     collection["prompt"] = job["prompt"]
     collection["seed"] = str(job["seed"])
     meshes = [o for o in collection.objects if o.type == "MESH"]
-    stats.update(dimensions_m=size.tolist(), vertices=sum(len(o.data.vertices) for o in meshes),
+    stats.update(center_m=center.tolist(), dimensions_m=size.tolist(), vertices=sum(len(o.data.vertices) for o in meshes),
                  polygons=sum(len(o.data.polygons) for o in meshes), materials=len(bpy.data.materials),
                  strands=sum(len(o.data.curves) for o in collection.objects if o.type == "CURVES"),
                  objects=len(collection.objects), names=[o.name for o in collection.objects][:80],
