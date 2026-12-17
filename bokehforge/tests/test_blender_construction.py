@@ -47,7 +47,7 @@ def test_pack_recovery_does_not_need_temporary_arrays(tmp_path, monkeypatch):
 def test_publication_checks_hash_before_releasing_asset(tmp_path):
     from bokehforge.review.splat_models import native_job
 
-    (tmp_path / "final.blend").write_bytes(b"changed")
+    (tmp_path / "polished.blend").write_bytes(b"changed")
     with pytest.raises(ValueError, match="changed"):
         native_job.publish(tmp_path, {"studio_digest": "expected"})
     assert not (tmp_path / "source.blend").exists()
@@ -106,7 +106,7 @@ m=bpy.data.materials.new("Test finish")
 m["relief_mm"]=.005
 bpy.context.object.data.materials.append(m)
 """
-    for step, body in [("build", code), ("revise", "import bpy\nnext(iter(bpy.context.scene.objects)).scale.z=.75")]:
+    for step, body in [("build", code), ("polish", "import bpy; bpy.data.objects[0].name = 'Rechecked'"), ("revise", "import bpy\nnext(iter(bpy.context.scene.objects)).scale.z=.75")]:
         atomic_json(tmp_path / f"{step}.json", dict(**job, code=body))
     Image.new("RGB", (128,128)).save(tmp_path / "studio.png")
     Image.effect_noise((256,256), 15).convert("RGB").save(tmp_path / "paint.png")
@@ -119,6 +119,7 @@ bpy.context.object.data.materials.append(m)
     draft = json.loads((tmp_path / "draft-inventory.json").read_text())
     assert draft["center_m"] == pytest.approx([.08,0,-.2], abs=1e-6)
     assert receipt["center_m"] == pytest.approx([0,0,.0075], abs=.0001)
+    assert receipt["names"] == ["Rechecked"]
     assert receipt["mapped_materials"] == 1
     assert receipt["displaced_vertices"] > 0
     assert sha256(source) == receipt["blend_sha256"]

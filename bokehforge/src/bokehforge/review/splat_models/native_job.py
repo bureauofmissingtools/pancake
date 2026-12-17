@@ -34,7 +34,7 @@ def inspect(executable, folder, raw, mode, job):
     inputs = {"raw.blend": raw, "info.json": info}
     if mode == "final":
         inputs.update({"transfer.py": HERE / "transfer.py", "maps.png": folder / "maps.png"})
-    indices = {"draft": range(6), "guide": range(4), "final": range(4,6)}[mode]
+    indices = {"draft": range(6), "guide": range(4), "final": range(4,6), "polished": range(4,6)}[mode]
     with TemporaryDirectory(dir=folder) as scratch:
         tmp = Path(scratch)
         files = {f"{i}.png": tmp / f"{i}.png" for i in indices}
@@ -43,10 +43,10 @@ def inspect(executable, folder, raw, mode, job):
         isolation.run(executable, HERE / "finish_scene.py", inputs,
                       {"clean.blend": tmp / "clean.blend", "inventory.json": tmp / "inventory.json", **files},
                       timeout=480)
-        if mode != "final":
+        if mode in ("draft", "guide"):
             sheet(list(files.values())[:4], folder / f"{mode}.png")
         if mode != "guide":
-            sheet(list(files.values())[-2:], folder / ("detail.png" if mode == "draft" else "verified.png"))
+            sheet(list(files.values())[-2:], folder / ("detail.png" if mode == "draft" else "verified.png" if mode == "final" else "polished.png"))
         data = json.loads((tmp / "inventory.json").read_text())
         atomic_json(inventory, data)
         (tmp / "clean.blend").replace(clean)
@@ -110,6 +110,9 @@ def generate(runtime, request, payload, executable, api_env):
     final = folder / "final.blend"
     if not final.exists():
         inspect(executable, folder, folder / "guide.blend", "final", dict(job, frames=guide["frames"]))
+    stage("Comparing the projected result under new lighting and refining the same scene")
+    execute("polish", "polished", "final.blend")
+    final = folder / "polished.blend"
     payload.update(completed_steps=2, studio_digest=sha256(final))
     atomic_json(request, payload)
 
@@ -120,17 +123,19 @@ def publish(folder, payload):
     digest = payload["studio_digest"]
     if source.exists() and receipt.exists() and sha256(source) == digest:
         return
-    final = folder / "final.blend"
-    if sha256(final) != digest:
+    final = folder / "polished.blend"
+    if not final.is_file() or sha256(final) != digest:
         raise ValueError("Studio export changed after inspection")
     report = json.loads((folder / "final-inventory.json").read_text())
+    fresh = json.loads((folder / "polished-inventory.json").read_text())
+    report.update(fresh)
     report.pop("frames")
     job = payload["job"]
     atomic_json(receipt, dict(**report, prompt=job["prompt"], seed=job["seed"], extent_m=job["extent_m"],
                               method=METHOD, model="Text-to-Blender", planner="gpt-6.3-astra",
                               label=" ".join(job["prompt"].split())[:140], checked=True, revised=True,
                               blend_sha256=digest, source_photo_sha256=sha256(folder / "studio.png"),
-                              scripts={k: sha256(folder / f"{k}.json") for k in ("build", "revise")}))
+                              scripts={k: sha256(folder / f"{k}.json") for k in ("build", "revise", "polish")}))
     final.replace(source)
-    for name in ("draft.blend", "guide.blend"):
+    for name in ("draft.blend", "guide.blend", "final.blend"):
         (folder / name).unlink(missing_ok=True)

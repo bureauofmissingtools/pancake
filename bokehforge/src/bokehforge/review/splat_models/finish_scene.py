@@ -136,7 +136,7 @@ def render(center, extent, mode):
     frames = []
     for i, v in enumerate(((.6,-1,.65),(-1,.7,.65),(-.6,-1,-.85),(1,.8,-.6),
                             (.4,-1,.5),(-1,.5,-.6))):
-        if mode == "final" and i < 4 or mode == "guide" and i >= 4:
+        if mode in {"final", "polished"} and i < 4 or mode == "guide" and i >= 4:
             continue
         n = 608 if mode == "guide" else 384
         scene.render.resolution_x = scene.render.resolution_y = n
@@ -179,7 +179,7 @@ def finish():
     center, size = bounds(collection)
     # Revisions use functions from the initial program in its original frame.
     # Move the assembled object only after registering all surface observations.
-    if mode == "final":
+    if mode in {"final", "polished"}:
         delta = Vector((-center[0], -center[1], size[2]/2-center[2]))
         for obj in collection.objects:
             obj.location += delta
@@ -202,7 +202,7 @@ def finish():
                 space.shading.color_type = "MATERIAL"
     bpy.ops.wm.save_as_mainfile(filepath="/tmp/clean.blend", compress=True, check_existing=False)
     shutil.copyfile("/tmp/clean.blend", OUT / "clean.blend")
-    if mode == "final":
+    if mode in {"final", "polished"}:
         # Read back the exact export in a clean process context before release.
         bpy.ops.wm.open_mainfile(filepath="/tmp/clean.blend", load_ui=False, use_scripts=False)
         if len(bpy.data.collections) != 1 or bpy.data.texts or bpy.data.libraries:

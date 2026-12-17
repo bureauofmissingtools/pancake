@@ -80,13 +80,28 @@ def request(client, folder, mode, dest):
         context.update(build=json.loads((folder / "build.json").read_text())["code"],
                        inventory=json.loads((folder / "draft-inventory.json").read_text()))
         images.extend([image(folder / "draft.png"), image(folder / "detail.png")])
+    extra = ""
+    if mode == "polish":
+        context.update(revision=json.loads((folder / "revise.json").read_text())["code"],
+                       inventory=json.loads((folder / "final-inventory.json").read_text()))
+        images.extend([image(folder / k) for k in ("guide.png", "paint.png", "verified.png")])
+        extra = """
+This is the final refinement of the same existing asset. The last three photos show
+revised geometry, a guide to desired surface appearance and two CURRENT extreme close-ups
+under rotated lighting. Review the current bare surfaces for missing structure, exaggerated
+regularity, coarse facets and wrong gloss. Resolve the worst discrepancy now, wherever it
+occurs, with localized mesh, shader or curve edits. Preserve the existing UV maps, weight
+attributes and packed images. Do not duplicate the scene. The inventory uses final world
+coordinates after centering XY and grounding Z. The surface shader now includes an additional
+image-driven bump and pigment stage. Preserve it. Prefer a precise, small correction, max
+5000 characters. If no correction is warranted return pass."""
     feedback = dest.with_suffix(".error")
     if feedback.exists():
         context["repair"] = json.loads(feedback.read_text())
     content = [dict(type="input_text", text=json.dumps(context)), *images]
     response = client.responses.create(
         model=MODEL, tools=[], store=False, reasoning={"effort": "medium"},
-        instructions=BRIEF + (REVISION if mode != "build" else "") +
+        instructions=BRIEF + (REVISION if mode != "build" else "") + extra +
         "\nIf the input includes a failed script, correct the reported error and return the entire "
         "corrected script for this step. The failed step was rolled back.",
         input=[dict(role="user", content=content)])
