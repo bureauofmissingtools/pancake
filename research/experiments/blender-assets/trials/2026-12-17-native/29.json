@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 29,
+  "verdict": "best",
+  "base_git_sha": "d081f5c83912ee80e935452290b371a9895b5a2b",
+  "generator_sha256": "bed1a2210c3605965d7aa52cd6bd2d6556448a821282277c833b7f962d545cb9",
+  "hypothesis": "Native sandboxed Blender Python, direct scene revision and registered multiview relief.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "59e435e47559162b6ba58fcc0beafa34",
+  "scores": {
+    "minimum": 35,
+    "weighted": 52.01,
+    "mean": 59.3
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "plants",
+      "prompt": "a Venus flytrap with its trap half closed",
+      "seed": 1243294019,
+      "grade": 35,
+      "evidence": "035 shows a petiole shaped like an even bent ribbon with a square cut end. A and B at 0° show smeared red mottling and an abrupt change to featureless red beside the rib. 035 and B show shifting sheen and fixed pigmentation under relighting, with unusually broad white gloss. C and D from −20° to +20° show coherent parallax of the separate layers."
+    },
+    {
+      "position": 2,
+      "archetype": "hard_surfaces",
+      "prompt": "a hex nut",
+      "seed": 472726812,
+      "grade": 62,
+      "evidence": "046 shows a slightly swollen corner where the rolled edges meet. A and B at 0° show convincing metal grain but identical clusters of pits and crossed scratches repeat on every thread flank, even in the raw centers. 035 and C reverse their bright faces when relit. B and D show highlights passing across stationary wear and opaque metal. A and B across ±20° retain thread spacing and continuous occlusion."
+    },
+    {
+      "position": 3,
+      "archetype": "volumetric_media",
+      "prompt": "A 16 mm neon indicator lamp with a clear glass envelope, a pinched glass foot and two straight leads. A thin orange discharge surrounds just one of the two parallel electrodes, leaving the space between them mostly dark.",
+      "seed": 1223266179,
+      "grade": 75,
+      "evidence": "005 shows exceptionally regular rounded rod tips. B and D at 0° show stretched bands in the mottled metal grain near the joint and along the lead. A and D show abrupt concentric color steps on the discharge like a hard sleeve. The glass bends the shifted checker as expected at C. D from +9° to +18° preserves the electrode overlap and reflections."
+    },
+    {
+      "position": 4,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a short glowing blue electroluminescent shoelace",
+      "seed": 1671773643,
+      "grade": 50,
+      "evidence": "B and D at 0° show open wire-like arcs crossing over the woven strip and cutting through its retaining stitches. 055 shows the cord bulging abruptly at straight cylindrical ends. B–D at 0° show uniformly grooved glossy bundles and a separate web of nearly identical thin loops around the weave. B and D show moving gloss on the casing and tips but stray threads appear as bright as the core with little falloff."
+    },
+    {
+      "position": 5,
+      "archetype": "subsurface_scattering",
+      "prompt": "a slice of watermelon",
+      "seed": 977084588,
+      "grade": 50,
+      "evidence": "055 has a sharply bounded radial rind pattern converging on a flat central disc. A and C at 0° show broadly smeared, ridged pulp with comb-like cuts, and B has almost featureless pith. 005 and D show hard white ribbons of reflection blanketing the flesh at grazing angles, with little sense of juicy translucence. B from −20° to −8° shows a seed leaving the frame naturally."
+    },
+    {
+      "position": 6,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A hollow glass Christmas ornament with the metal cap missing.",
+      "seed": 2113614336,
+      "grade": 67,
+      "evidence": "035 and B at −20° and +20° show a halo of disconnected reflective beads well outside the glass around the neck. C and B at 0° show smooth walls with fine waviness, faint grazes and slightly uniform grain near the rim. 035 refracts the checks and glints shift under relighting, but C and D split transmitted edges into conspicuous parallel spikes. A through +13° shows the neck moving coherently behind the wall."
+    },
+    {
+      "position": 7,
+      "archetype": "complex_natural_structures",
+      "prompt": "a dried lotus seed pod with a few seeds still in the holes",
+      "seed": 665574236,
+      "grade": 61,
+      "evidence": "052 and C show a single large round bore in the cut stalk with no smaller air channels. 035 and C at −20° show unusually regular straight flutes ending in a gear-shaped rim. B at 0° has porous walls, but C and D show stretched brown mottling between sparse wiry fibers. A at −20° shows a slightly pearly seed. Light rotation changes cavity shadows while the porous lips stay matte."
+    },
+    {
+      "position": 8,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 25 mm copper plumbing elbow with a dull oxidized exterior and bright machined rims around both openings. There are short parallel tool marks near the bend.",
+      "seed": 914974775,
+      "grade": 62,
+      "evidence": "023 is weakest. The dark line through the passage in 023 and 055 coincides with a change in surface grain in D at +20°. B at 0° shows a slight angular change in the silhouette of the otherwise smooth lip. B and D at 0° have broad, featureless ribbons of color between unbroken machining lines, unlike the fine grain and oxidation flecks in A. 035 and B show metallic highlights moving across fixed lines when relit. The interior has an unusually strong orange cast."
+    },
+    {
+      "position": 9,
+      "archetype": "insects",
+      "prompt": "A red seven-spotted ladybird, about 7 mm long, just taking off. Both black-spotted wing covers are raised and the translucent flight wings are spread underneath.",
+      "seed": 1541616421,
+      "grade": 62,
+      "evidence": "056 is weakest. The six legs have conspicuously bulbous sockets and bead-like joints. D at −20° shows identical radial pinches beneath the head and thorax. A and B at 0° show short brown pegs cutting through both covers at their hinges. B and C at 0° show convincing cuticle pits and bristles. C shows blunt tubular veins ending abruptly at a hooked tip in the rippled membrane. C transmits the moving chart with reduced contrast. The glint crosses the fixed black spot in B from −20° to +20° and moves off it when relit."
+    },
+    {
+      "position": 10,
+      "archetype": "fungi",
+      "prompt": "an orange cup fungus with a split in the rim",
+      "seed": 519806029,
+      "grade": 69,
+      "evidence": "062 is weakest. The soil at the base forms a conspicuous cluster of faceted lumps. A twig in B at 0° goes directly into one lump. A at 0° shows fine grain and mottling over radial folds. C has a sugar-like crust of angular beads. B and D have squared-off twigs and sharply kinked fibers. D at −20° to +20° shows pale grains fixed to the surface. Relighting changes their shading, shifts shadows under the soil, and draws a narrow glint along C."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-29/draw.json",
+    "review": "artifacts/blender-generalization/batch-rj5200lu/review.json",
+    "results": "artifacts/blender-generalization/batch-rj5200lu/results.json",
+    "log": "artifacts/blender-native-29.log"
+  }
+}
