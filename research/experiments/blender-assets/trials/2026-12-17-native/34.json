@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 34,
+  "verdict": "tie",
+  "base_git_sha": "d6127807cab8c5aaaf5a15f6539d536778efaa16",
+  "generator_sha256": "b55609bc125b954c8f8fb404d6bfb691335a83d3ed666444f71b071cc0430721",
+  "hypothesis": "Resolve continuous load-bearing paths and check crossings, fiber packing and measured extents.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "c31978c560bae0aeb41b5f9ca6ef0c82",
+  "scores": {
+    "minimum": 50,
+    "weighted": 61.9,
+    "mean": 67
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A 55 mm length of clear glass tubing bent into a U. Both open ends point upward, the walls are evenly thick and one rim has a small chip.",
+      "seed": 1713820873,
+      "grade": 71,
+      "evidence": "Weakest 019 shows a very regular V notch, though D 0° resolves small breakup at its edges. A and C 0° have unusually uniform isolated needle scratches and evenly scattered dots across the otherwise smooth glass. 035 and A–D refract the shifted chart strongly near edges as reflections move independently of scratches under relighting. A 4–5, B 46–47 and D 11–13 maintain coherent occlusion and parallax."
+    },
+    {
+      "position": 2,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a torn piece of denim with white threads hanging off one edge",
+      "seed": 1505772240,
+      "grade": 62,
+      "evidence": "A and D 0° resolve individual spun strands, but the regular block-like crossings and evenly separated smooth cords look conspicuously artificial for denim. D 0° lightens diffusely under relighting. B fringe is slightly flat in tone, with chart shifts visible between fibers. B 46–48 maintains individual thread paths across the edge."
+    },
+    {
+      "position": 3,
+      "archetype": "insects",
+      "prompt": "A black ant carrying a torn piece of green leaf in its jaws.",
+      "seed": 1897885124,
+      "grade": 61,
+      "evidence": "Weakest 052 and D 0° have a continuous ventral bar replacing articulated thoracic plates, with ball-like leg sockets and abrupt cylindrical joints. A–B 0° have convincing dimpled cuticle but stiff, uniformly straw-colored bristles. C 0° shows kinked disconnected veinlets. A glints shift across the abdomen under relighting. C leaf has slightly flat diffuse response. D 7–8 keeps the limb bases attached."
+    },
+    {
+      "position": 4,
+      "archetype": "hard_surfaces",
+      "prompt": "an ivory ceramic terminal block with four recessed screws",
+      "seed": 1785640377,
+      "grade": 72,
+      "evidence": "Weakest 001 has tapered grooves where the screw rims meet the border. C 0° has a faceted corner and D a triangular pinch on the recess wall. A and B 0° show plausible glaze grain but an unusually even polygonal network of fine cracks across the edges. B and C 0° respond to relighting with moving highlights. The body remains opaque to both charts. A 1–2 and 31–32, B 22–24 and C 2–3,4–5,8–9 retain the edges and recesses."
+    },
+    {
+      "position": 5,
+      "archetype": "volumetric_media",
+      "prompt": "a glowing green glow stick",
+      "seed": 433964968,
+      "grade": 60,
+      "evidence": "A 0° has a credible molded cap. B–D show conspicuously even straight white scratches across smooth plastic. B 0° shows straight, aligned checks even at the thick curved tube edges. C and D bubbles remain flat dark rings as highlights roll past. B 0–2 keeps the liquid edge and seal in place."
+    },
+    {
+      "position": 6,
+      "archetype": "complex_natural_structures",
+      "prompt": "A dried star anise pod about 36 mm across. Eight woody chambers fan out from the center, three split wide enough to see glossy brown seeds inside.",
+      "seed": 185804547,
+      "grade": 61,
+      "evidence": "001 and 064 show unusually regular spacing and near-identical plump pointed lobes. A and C 0° have coarse dried ridges but the underlying fine grain looks soft and marbled. B has a sharply angular lip. B and D glints move on slightly glassy seeds while the husk remains diffuse. C 44–45 and D 18–23,24–25,26–27 preserve overlap."
+    },
+    {
+      "position": 7,
+      "archetype": "plants",
+      "prompt": "A tiny brown snail clinging to the underside of a curled green leaf.",
+      "seed": 276206038,
+      "grade": 68,
+      "evidence": "C 0° shows a blunt petiole overlapping a narrower midrib. B has rigid straight tentacles with beadlike tips. A and C 0° show smooth blurred vein networks under scattered bright bent hairs. D has plausible ridges but blurry markings. B and D have moving wet highlights under relighting. C shows quite strong gloss on the stem. B 37–38,41–42,44–45,46–48 and C 20–27 maintain contact and occlusion."
+    },
+    {
+      "position": 8,
+      "archetype": "fungi",
+      "prompt": "A 42 mm piece of rotten hardwood split lengthwise. Threads of green foxfire glow in branching channels through the exposed wood, brightest inside a deep crack. Intact bark covers the opposite side.",
+      "seed": 1907715310,
+      "grade": 50,
+      "evidence": "B and D 0° show several abrupt thread endings and disconnected-looking loose lengths. 005 and C show the exposed ends tapering into repeated needle points. A 0° has lumpy rounded bark, B–D show smeared melted-looking wood under fine wiry splinters. D 0–1 retains occlusion. Green light persists under relighting with a broad, nearly uniform luminous patch while B shadows move."
+    },
+    {
+      "position": 9,
+      "archetype": "subsurface_scattering",
+      "prompt": "a gummy bear",
+      "seed": 318028651,
+      "grade": 89,
+      "evidence": "025 and 064 show a plausible flat rear face and molded base. B and D 0° confirm the same unusually even orange-peel grain on paws and muzzle, contrasting with the smoother speckled base at A. C and D broad white edge and bright mouth shift on relighting. Color stays dense through the chart test. A 0–5,46–47 B 0–2,30–31,46–47 C 38–39 D 0–3,47–48 have no loss of continuity."
+    },
+    {
+      "position": 10,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 20 mm tapered titanium spacer standing on its wider end. The heat tint runs from violet at the base to gold at the narrow rim, with fine concentric lathe marks across the end faces.",
+      "seed": 1436299320,
+      "grade": 76,
+      "evidence": "001 and 064 show a clear bore and concentric tool marks on both ends. 054 weakest near the sharp inner edge. A–D 0° show very regular fine grooves, slightly soft on the bore and remarkably clean on the exterior. A, B and D highlights move independently of the rings. C has a strikingly even tint gradient. B 22–23 and 31–32 and D 27–28 show smooth occlusion and stable marks."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-34/draw.json",
+    "review": "artifacts/blender-generalization/batch-oag1n_ju/review.json",
+    "results": "artifacts/blender-generalization/batch-oag1n_ju/results.json",
+    "log": "artifacts/blender-native-34.log"
+  }
+}

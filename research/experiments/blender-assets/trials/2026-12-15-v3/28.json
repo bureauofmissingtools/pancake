@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 28,
+  "verdict": "incomplete confirmation",
+  "base_git_sha": "6fdf6923afd13fabff611e9fae71ab3f8a15283f",
+  "generator_sha256": "418c1285fe254d9df31f6d71ad1b364e4d84874a0d1110ad3ef0663c75849088",
+  "hypothesis": "Fresh confirmation of trial 19 at f40db20, identical generator digest.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "b0e39dbce005483a0d89dbc4e17504fb",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "plants",
+      "prompt": "A small holly sprig with three red berries and a single lit warm-white fairy light wound around the stem on fine copper wire.",
+      "seed": 1573092940,
+      "grade": 50,
+      "evidence": "A 0° shows even stippling with sparse wire-like veins ending in hooks, C shows smooth streaked bark with isolated ovals. B and D ±20° show mobile gloss over fixed skin marks, brighter leaf faces than backs. 032 confirms three berries and one warm light on copper wire winding around the stem. C at 0° shows a slightly strong satin sheen on the bark."
+    },
+    {
+      "position": 2,
+      "archetype": "fungi",
+      "prompt": "A small orange jack-o-lantern mushroom with faintly glowing green gills under its cap. The stem and cap surface are dark.",
+      "seed": 1035977006,
+      "grade": 29,
+      "evidence": "055 and D 0° show rigid vanes ending abruptly in the stem. A and C 0° show blocky rectangular pigment tiles and B shows serrated facets through stalk fibers. D 0° shows sharply bounded lime panels rather than diffuse faint gill light. C 40–48 shows progressive underside reveal."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "a short piece of ribbed gray plastic conduit cut cleanly at both ends",
+      "seed": 1212410616,
+      "grade": 75,
+      "evidence": "A and C 0° have faint scuffs on exceptionally even satin skin. B ±20° has very bright interior reflections fading naturally on relight. 029 and 036 show an open passage. A, C and D maintain rib order across flagged pairs."
+    },
+    {
+      "position": 4,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a lit red LED in a clear dome",
+      "seed": 1133769076,
+      "grade": -1,
+      "failure": "Expected exactly ten ranked pairs"
+    },
+    {
+      "position": 5,
+      "archetype": "insects",
+      "prompt": "A dark brown click beetle with two lime-green luminous spots on the back of its thorax.",
+      "seed": 923718797,
+      "grade": 50,
+      "evidence": "016 shows raised discs on a rounded shield. D 0° has cone-like mandibles and repeated bead shapes. A 0° shows sharply incised parallel lines on even dimpled skin with scattered straw-like hairs crossing them. B ±20° spots have hard flat luminous edges with little spill onto adjacent hairs as the shell highlight moves. A 4–8 and B 6–9 keep joints and hairs registered."
+    },
+    {
+      "position": 6,
+      "archetype": "volumetric_media",
+      "prompt": "a clear resin cube with a branching plume of blue ink inside",
+      "seed": 53815320,
+      "grade": 58,
+      "evidence": "B 0° and D relit show repeated geometric facets on nominally flat faces. B frames 24–36 break the softbox into a grid of triangular highlights while the chart refracts across the edges. A and D 0° show fine resin grain but widely spaced blue flecks take the place of the finest ink filaments. C 30–32 follows the side face going edge-on and D 39–42 shows an entering reflection."
+    },
+    {
+      "position": 7,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a strip of lace",
+      "seed": 1943220262,
+      "grade": 50,
+      "evidence": "012 and D 0° show abrupt open-ended cords stopping just short of a flower without a securing stitch. A and B 0° have smooth, solid, pipe-like thread surfaces with little sign of fibre structure and angular wraps. B 34–36 keeps the net behind the embroidery. A–D 0° preserve open chart gaps and matte cream shading, with unusually little sheen across the threads."
+    },
+    {
+      "position": 8,
+      "archetype": "subsurface_scattering",
+      "prompt": "a peeled red grape with a strip of skin left on",
+      "seed": 502523708,
+      "grade": 50,
+      "evidence": "C 0° has a uniform pulpy surface with very sparse straight filament lines. A and D show a smooth rolled edge without convincing torn cells. 035 and C 0° have broad, waxy gloss with little apparent depth in the exposed flesh. B 14–20 and D 11–12, 41–42 show persistent droplets under moving highlights."
+    },
+    {
+      "position": 9,
+      "archetype": "reflection_and_specular",
+      "prompt": "a polished chrome penlight switched on",
+      "seed": 1924688610,
+      "grade": 79,
+      "evidence": "006 shows a very square clip attachment and sharply regular knurl. A 0° has fine pebbled rubber against the unusually pristine polish of B and D. B ±20° shows the long chrome highlight traveling separately from the clip reflection. A 7–8 maintains continuous switch and collar geometry."
+    },
+    {
+      "position": 10,
+      "archetype": "complex_natural_structures",
+      "prompt": "a small hermit crab peeking out of a striped spiral shell",
+      "seed": 1484705469,
+      "grade": 50,
+      "evidence": "035 shows stalks and pincers peeking from a striped whorl, but B 0° shows pinched intersecting shell folds. C 0° has smooth chalky limbs with angular raised flecks and bent wire hairs. D shows stepped pigment contours. A and D ±20° show mobile shell glints but unnaturally even waxy response across the underside and appendages. C 27–28 and 44–45 show progressive shell occlusion."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-28/draw.json",
+    "review": "artifacts/blender-generalization/batch-tssxp2rr/review.json",
+    "results": "artifacts/blender-generalization/batch-tssxp2rr/results.json",
+    "log": "artifacts/blender-v3-28.log"
+  }
+}

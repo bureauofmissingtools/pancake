@@ -214,23 +214,42 @@ authenticated service, also set `OPENAI_BASE_URL` on the host to the same
 endpoint. Stackroom only forwards the host key to its configured endpoint.
 The default local service can run without a key.
 
-**Blender object** requires [Blender](#blender-cycles) on the Linux host
-and an endpoint that provides both Images and Responses. Stackroom requests
-four views together in one image. It sends that image, your prompt and the
-seed to `gpt-6.3-astra` to design a single assembly. Before export, the host renders four
-sharp views of that geometry in memory using Cycles. The planner receives
-the views and draft to check placement and suggest local corrections.
-Stackroom validates the edits before applying them. If a construction
-plan fails validation, the service may receive the draft and a diagnostic
-for correction. The planner has no tools. A local QuickJS process evaluates
-the geometry math without host callbacks. Only geometry and material data
-pass to Blender. The first job installs the OpenAI client and pinned
-QuickJS runtime automatically. New Blender jobs need no local CUDA models.
+**Blender object** needs an x86-64 Linux host with a standalone
+[Blender](#blender-cycles) distribution (tested with the 5.3 Snap), a user
+systemd session with CPU, memory and PID controllers, unprivileged user
+namespaces, Bubblewrap, libseccomp and prlimit. These host isolation
+facilities must already work. On Ubuntu the relevant packages are
+`bubblewrap`, `libseccomp2` and `util-linux`. Stackroom installs the
+isolated API client on demand. Use an endpoint with Images, image edits
+and Responses. New Blender jobs need no local CUDA models.
+
+Stackroom requests a sheet of observations and sends it, the prompt and
+seed to `gpt-6.3-astra`. The agent writes native Blender Python and can
+use bpy, bmesh, mathutils and NumPy. It receives Cycles proofs, close-ups,
+scene inventory and its own code to revise the same asset. Further calls
+can include failed scripts and bounded diagnostics. A geometry-guided
+image edit supplies surface variation from four views. Stackroom projects
+this detail onto the mesh and adjusts color, roughness, bump and actual
+geometry where appropriate. Above four million mesh corners, it stores
+the projected detail at vertices to reduce memory use. Fine marks then
+depend on local vertex density. The agent inspects the result under
+different light and edits the same scene again before export. Check
+for alignment errors, repeated patterns and inaccurate relief.
+
+Generated code runs in a fresh CPU-only sandbox without the SDK,
+credentials, network, project tree or host home directory. Each invocation
+has six CPU equivalents, 6 GiB of memory, 192 tasks, 1 GiB of scratch
+space, 384 MiB per file and a five-minute wall limit for artist code
+(eight minutes for inspection). A separate isolated Blender process
+evaluates geometry and rebuilds the scene before publication. If isolation
+fails, generation stops. Use trusted Blender builds and endpoints. OS
+isolation does not protect against all kernel or file parser defects.
 
 Use **Open latest** to inspect the result under studio lighting. Choose
 **Save .blend**, then use Blender’s **File → Append → Collection** to bring
 the whole subject into another scene. The collection contains editable
-meshes and, where needed, native strands. A varying density field can use
+meshes and, where needed, native strands. Inspect fibers at close range
+for detached ends and fused bundles. A varying density field can use
 a packed texture for absorption and scattering. Emissive surfaces can
 illuminate nearby objects. Materials respond to your scene’s
 lights and camera. The saved file needs no scripts or external textures.

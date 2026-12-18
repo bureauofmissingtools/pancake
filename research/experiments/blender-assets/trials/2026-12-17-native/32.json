@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 32,
+  "verdict": "incomplete",
+  "base_git_sha": "39753b83dbaf8d84c0d93a975e11533f4a515dc4",
+  "generator_sha256": "f30f7a692e4817062a5ae40948c365161ff523070129d81b547becc2e2bf9b0a",
+  "hypothesis": "Carry fine paths through bends and build exposed fiber bundles from native curves at measured scale.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "607d48cbfec18a22d7fd4b5c7020a0a5",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "subsurface_scattering",
+      "prompt": "a glowing ivory wax tealight with an LED inside",
+      "seed": 1528440292,
+      "grade": 72,
+      "evidence": "Weakest 064 has razor-straight door cuts and slightly blocky screw recesses visible at B 0°. A at 0° has almost no plastic grain. B and D at 0° show wax pores alongside a uniform rippled grain. 035 and C show traveling specular bands, slightly glassy on the wax. D at 0° retains the warm tip under relighting. B frames 10–17 preserve screw contact throughout."
+    },
+    {
+      "position": 2,
+      "archetype": "plants",
+      "prompt": "An open passionflower about 4 cm across, with white petals and a striped purple and white fringe. Five yellow anthers sit below three dark-tipped stigmas.",
+      "seed": 647459256,
+      "grade": 61,
+      "evidence": "Weakest 055 has a round hub and abrupt stem junction. A white petal cuts into the lower right sepal. C at 0° shows purple filaments merging in a Y on the white petal. D styles end abruptly against the ovary. B–D at 0° combine fine mottling and pollen with overly smooth tube surfaces and a mechanically repeated inner fringe. A has a ring of polygonal red beads. B and D show moving gloss under relighting. The white petals in C remain unusually dense but the chart is clear between filaments."
+    },
+    {
+      "position": 3,
+      "archetype": "reflection_and_specular",
+      "prompt": "a ball of aluminum foil",
+      "seed": 917253484,
+      "grade": 50,
+      "evidence": "Weakest 055 shows spikes on broad slabs. B and C show corners meeting like a solid mass with little readable thin folded edge. B and D at 0° have cloudy hammered patches with abrupt polygonal steps in place of crisp secondary creases. 035 and A–D relighting moves the silver highlights strongly. No chart shows through the metal. C at 0° to +20° shows continuous emergence of a bright edge."
+    },
+    {
+      "position": 4,
+      "archetype": "hard_surfaces",
+      "prompt": "A white porcelain insulator with a hole running all the way through it.",
+      "seed": 1334087011,
+      "grade": 77,
+      "evidence": "Weakest 055 has a very even band of wear around the foot. A and D at 0° show slightly similar round speckles on both glossy and rougher ceramic. B captures fine glaze rippling. 035 and B show shifting softbox highlights while specks stay put. The chart remains occluded by the ceramic. C frames 32–33 show the front rim covering the rear rim continuously."
+    },
+    {
+      "position": 5,
+      "archetype": "insects",
+      "prompt": "a firefly with a glowing abdomen",
+      "seed": 324824776,
+      "grade": 68,
+      "evidence": "Weakest 064 shows repeated smooth abdominal plates and knob-like leg sockets. C shows a squared-off elytron edge above the leg. A and D at 0° show convincing cuticle texture but conspicuously straight short golden bristles. B at 0° has very regular beadlike eye facets and antenna joints. B and D highlights travel under relighting. The tip remains luminous in both 035 probes. B frames 24–25 and D frames 24–26 keep antenna, shield and eye correctly ordered."
+    },
+    {
+      "position": 6,
+      "archetype": "complex_natural_structures",
+      "prompt": "A glowing ember of split charcoal with deep orange fissures under curling flakes of pale gray ash.",
+      "seed": 1285304289,
+      "grade": -1,
+      "failure": "00:10.468  system.path      | WARNING Could not get a list of mounted file-systems"
+    },
+    {
+      "position": 7,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A clear miniature perfume bottle, 52 mm tall, with a thick square base and a narrow open neck. A little amber perfume remains, just deep enough to cover the bottom.",
+      "seed": 123523502,
+      "grade": 76,
+      "evidence": "Weakest 035 has an unusually regular inner floor edge where the shallow liquid meets the wall. A and C at 0° show slightly coarse rippling on otherwise smooth glass. B resolves the curved thread ridges. A and B at 0° preserve a shifted amber chart through the bottom. C bends the checks around the corner. D at frames 0–1 keeps both bright bands and the corner aligned."
+    },
+    {
+      "position": 8,
+      "archetype": "volumetric_media",
+      "prompt": "smoky quartz",
+      "seed": 219487194,
+      "grade": 61,
+      "evidence": "Weakest 055 shows a rounded matrix densely studded with similarly angular chunks. A and B at 0° combine fine striations with conspicuously uniform triangular gravel surfaces. B +17.5° and +20° show several grains suspended above the silhouette. C and D at 0° show internal haze with little visible chart transmission. Reflections switch facets in D with the light. A frames 0–1 and B 19–24 retain the surface grains."
+    },
+    {
+      "position": 9,
+      "archetype": "fungi",
+      "prompt": "Three overlapping oyster mushrooms growing from the broken edge of a palm-sized piece of bark. The largest cap is 45 mm wide, with pale gills running down the short stem. The two smaller caps tuck underneath it.",
+      "seed": 1498969864,
+      "grade": 50,
+      "evidence": "Weakest 063 shows the planar back of the bark with jagged projections. D at 0° shows angular gill ends and abrupt changes in thickness. A at 0° shows stretched grain broken by numerous triangular black slivers. C and D preserve fine cap fibers but B has very plain gill faces. B and 035 show soft gill shadows shifting under relighting. A changes little outside its crevices. C frames 8–18 show the cap covering the bark continuously."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a round paintbrush head with the damp bristles separating into little clumps",
+      "seed": 1523858593,
+      "grade": -1,
+      "failure": "Expected exactly ten ranked pairs"
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-32/draw.json",
+    "review": "artifacts/blender-generalization/batch-v21f6gug/review.json",
+    "results": "artifacts/blender-generalization/batch-v21f6gug/results.json",
+    "log": "artifacts/blender-native-32.log"
+  }
+}

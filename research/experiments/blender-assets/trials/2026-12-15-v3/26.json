@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 26,
+  "verdict": "regression",
+  "base_git_sha": "9f22eb9695c05f41a4e16f17c2a629604bda5191",
+  "generator_sha256": "e3fa6305228cfe43e1be063a397c4d588d1267bb638a31fcdbad28221147a8a7",
+  "hypothesis": "Analyze region-specific construction, real scales and material interfaces before programming geometry.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "6869e1399260b5ac7f1102a66d91b0f9",
+  "scores": {
+    "minimum": 50,
+    "weighted": 56.93,
+    "mean": 59.9
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "insects",
+      "prompt": "A 19 mm female European glow-worm curled into a loose C. The broad, overlapping brown plates on her back are dark. Two pale green bands shine on the underside near the tail, with a smaller pair of glowing dots at the tip.",
+      "seed": 574239631,
+      "grade": 58,
+      "evidence": "B at 0° shows pale body patches breaking through successive back plates. C at 0° has raised cylindrical buttons for light organs and sharply cut belly panels. A and C at 0° have uniform peach stippling and sparse strokes despite convincing hairy plate grain in B. B and D highlights move but the C dots look like uniformly lit solid lamps without tissue diffusion."
+    },
+    {
+      "position": 2,
+      "archetype": "volumetric_media",
+      "prompt": "an opalescent glass orb with wisps of white haze trapped inside",
+      "seed": 1858103057,
+      "grade": 55,
+      "evidence": "A and D at 0° show abruptly ending bundles of parallel hairlike lines inside otherwise clean smooth glass. 035 and C compress the chart strongly toward the edge. B and D highlights change on relighting. A 2–3, B 18–19 and D 0–1 retain internal layering."
+    },
+    {
+      "position": 3,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a drop of water hanging from a loop of copper wire",
+      "seed": 1832951557,
+      "grade": 75,
+      "evidence": "C at 0° shows slight ridges in the neck and D an unusually crisp circular cut. B and D at 0° have fine drawn lines across slightly even pebbled grain. A is smooth. A chart distortion follows the drop, and D copper glints roll during relighting."
+    },
+    {
+      "position": 4,
+      "archetype": "hard_surfaces",
+      "prompt": "A black wireless earbud charging case half open, with one earbud docked and three of its four tiny white charge indicators lit.",
+      "seed": 157647626,
+      "grade": 75,
+      "evidence": "B at 0° shows a sharply pinched divider between sockets. A and D have convincing molded grain but very straight isolated scratches. B relighting shifts the well highlight and D 44–47 shows the light entering smoothly."
+    },
+    {
+      "position": 5,
+      "archetype": "reflection_and_specular",
+      "prompt": "A 24 mm miniature reflector lamp with a silvered parabolic bowl and a clear front lens. A white-hot coil is suspended between two dark supports at the focus. A narrow crescent of missing silver exposes the glass at the rim.",
+      "seed": 596333236,
+      "grade": 77,
+      "evidence": "C at 0° shows repeated tick-like rim marks, while B and D show uneven, textured glass beside the base. A 28–29 shows steady coil illumination while C 1–9 shows the reflection crossing the rim. 035 chart shifts behind the lens and the bowl shows a pronounced rippled reflection."
+    },
+    {
+      "position": 6,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a round paintbrush head with the damp bristles separating into little clumps",
+      "seed": 176068088,
+      "grade": 59,
+      "evidence": "B at 0° has repeated wedge gaps extending right to the ferrule and rigidly grouped strands. A and C at 0° switch from speckled end grain to ruler-straight parallel strokes. D has convincing metal texture but angular paint flecks. B turns nearly solid white over most strands at once, returning to brown under relighting. C and D retain specks as reflections move."
+    },
+    {
+      "position": 7,
+      "archetype": "fungi",
+      "prompt": "Three overlapping oyster mushrooms growing from the broken edge of a palm-sized piece of bark. The largest cap is 45 mm wide, with pale gills running down the short stem. The two smaller caps tuck underneath it.",
+      "seed": 1016569233,
+      "grade": 50,
+      "evidence": "055 shows a slab with a perfectly extruded edge and a layer of blocklike scales. A at 0° shows straight radial strokes on a featureless cap. C and D have smooth claylike bark with rows of triangular sprigs. B gills look like opaque sheets even at thin edges as illumination changes. A remains chalky across the sweep. B at 0° shows a squared-off stem base entering a crack like a cut plug."
+    },
+    {
+      "position": 8,
+      "archetype": "plants",
+      "prompt": "a Venus flytrap with its trap half closed",
+      "seed": 1447415503,
+      "grade": 50,
+      "evidence": "C at 0° has a sharply polygonal cut stalk. D shows repeated angular flares where the teeth join the rim. A and B at 0° contain extensive triangular black facets and patchwork squares across leaf and teeth. C has a blank cut face. B teeth have abrupt bands of gloss across otherwise smooth shafts as the illumination changes. C looks uniformly waxy."
+    },
+    {
+      "position": 9,
+      "archetype": "subsurface_scattering",
+      "prompt": "A thin diagonal slice of scallion, pale green fading to white.",
+      "seed": 625199657,
+      "grade": 50,
+      "evidence": "A and D at 0° show blocky, radially stretched flecks instead of cut cells. C shows prominent whiskers. 035 shows a stark metallic stripe on the outer skin under base light. B shows unobstructed chart through the opening. B 5–7 and C 38–39 reveal the aperture smoothly."
+    },
+    {
+      "position": 10,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 4 cm wedge of pomegranate with a curved strip of dark red peel, a layer of spongy white pith and tight clusters of translucent ruby arils. A few arils along the cut face are split.",
+      "seed": 154659447,
+      "grade": 50,
+      "evidence": "055 shows regular ripples across the rind. C shows angular cuts through each layer. A at 0° shows a star of flat shards on smooth peel. C and D have polygonal punched pores and needle-like fibers. B and D transmit red and shift highlights but have an unusually hard lacquered shine."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-26/draw.json",
+    "review": "artifacts/blender-generalization/batch-8d5dazir/review.json",
+    "results": "artifacts/blender-generalization/batch-8d5dazir/results.json",
+    "log": "artifacts/blender-v3-26.log"
+  }
+}

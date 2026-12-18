@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 31,
+  "verdict": "best",
+  "base_git_sha": "e75a7bb0193f72790d6aec0e82ad70db0fe83525",
+  "generator_sha256": "c033a93b0ea88a44a192061fc9aa54636aaed644c5028f89e86428080b2666b0",
+  "hypothesis": "Inspect transferred fields under rotated illumination and execute a second local Python revision.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "c9a13c8c33a640f0160552fa010aa049",
+  "scores": {
+    "minimum": 50,
+    "weighted": 59.1,
+    "mean": 63
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "complex_natural_structures",
+      "prompt": "a piece of honeycomb",
+      "seed": 1675002168,
+      "grade": 60,
+      "evidence": "055 shows very uniform, sharp hexagonal shoulders on the reverse and B has angular rim segments. A 0° raw and relit retain soft, coarse cloudlike lumps across the reverse, with little of the finer torn texture seen at C. B relights plausibly, but D +5° to +12.5° has repeated pinwheel-shaped breaks in reflections at the centers of liquid pools. D frames 2–4 retain wall continuity and steady parallax."
+    },
+    {
+      "position": 2,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A transparent acrylic light pipe bent through a right angle, fed by a blue LED at one end. Its other end is frosted and shines blue.",
+      "seed": 825857659,
+      "grade": 72,
+      "evidence": "029 shows unusually perfect circular wire cuts and A at 0° reveals short straight facets at several rounded case corners. A and D raw centers preserve fine granular molded plastic and crisp seams, though the wire jacket looks very even. B and C refract shifted checks coherently. The blue diffuser face is exceptionally uniform in 055 and 064. A 33–34 and 46–47 preserve the seating of the LED as the reflection passes."
+    },
+    {
+      "position": 3,
+      "archetype": "reflection_and_specular",
+      "prompt": "a blue morpho butterfly wing showing iridescent blue above and brown eyespots below",
+      "seed": 1422732508,
+      "grade": 61,
+      "evidence": "055 and B show veins passing across eyespot centers and C at 0° has several unusually tubular, smoothly arched root veins. A and D raw centers resolve overlapping scales but rows of almost identical square tips cross the veins like woven cloth. A shows a restrained change across ±20° but shifts from icy cyan to saturated blue with lighting. B and D keep pale markings registered. C frames 11–22 show continuous occlusion and reappearance of the ventral veins."
+    },
+    {
+      "position": 4,
+      "archetype": "volumetric_media",
+      "prompt": "a block of aerogel",
+      "seed": 881910187,
+      "grade": 59,
+      "evidence": "B and C at 0° show conspicuous large polygonal foam cells against credible rough chips. 035 shows plausible blue scatter, though the chart stays implausibly crisp even through the steep rippled faces at B and C at 0°. B frames 5–13 and C 21–22 retain their contours through sampling noise."
+    },
+    {
+      "position": 5,
+      "archetype": "subsurface_scattering",
+      "prompt": "A 48 mm hollow sphere of thin white porcelain on a shallow unglazed foot. A warm bulb inside shines through a carved pattern of overlapping leaves. The thin veins glow brightest and the thick foot stays dim.",
+      "seed": 1257718494,
+      "grade": 71,
+      "evidence": "B at 0° shows a small angular shard projecting through the foot and C relit exposes a leaf edge cutting into the next leaf. A–C at 0° have credible finely mottled ceramic but scalloped, segmented luminous vein edges. 035 and B at 0° show the dim matte foot lit only externally while the veins stay bright. D's exposed bulb is unusually uniform. A 0–14, B 5–16 and 46–48, D 35–48 show background gaps opening smoothly."
+    },
+    {
+      "position": 6,
+      "archetype": "insects",
+      "prompt": "A 19 mm female European glow-worm curled into a loose C. The broad, overlapping brown plates on her back are dark. Two pale green bands shine on the underside near the tail, with a smaller pair of glowing dots at the tip.",
+      "seed": 1458254768,
+      "grade": 59,
+      "evidence": "005 shows both pale green bands as raised panels with two smaller spots, while 055 shows six legs with conspicuous ball joints. A–C at 0° show conspicuously aligned leathery ripples under the short angular hairs, with near-spherical leg joints at D. D at 0° shows smooth plastic sheen on the legs that shifts under relighting. The luminous dots have abruptly dark undersides at 046. A 10–11 shows a claw leaving frame while the adjoining plate remains stable."
+    },
+    {
+      "position": 7,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 45 mm miniature red knitted sock lying on its side. Give it a ribbed cuff with a hollow opening, a shaped heel and a pale repair stitched across the toe.",
+      "seed": 1470653154,
+      "grade": 50,
+      "evidence": "At D 0°, parallel rows of blunt yarn ends interrupt the interlocking cuff loops. A–D at 0° show scattered flyaway fibers over solid, angular ribbonlike twists without convincing yarn grain. A and D relight with shifted shadows but the red strands have a uniformly dull claylike finish. A 31–32 preserves the rows across the bend."
+    },
+    {
+      "position": 8,
+      "archetype": "plants",
+      "prompt": "A single ripe ear of wheat, 7 cm long without the stalk, bending slightly under its own weight. Staggered golden kernels, papery husks and long fine awns.",
+      "seed": 443647715,
+      "grade": 58,
+      "evidence": "B and D at 0° show several angular husk folds and abrupt rectangular shoulders at awn roots. B–D at 0° show fine fibers and barbs, but broad brushlike bands cover the husks and the awn shafts are uniformly smooth. A and D highlights move with relighting, with a slightly polished kernel sheen and little change in the awns. B 41–42 preserves individual awns through crossings."
+    },
+    {
+      "position": 9,
+      "archetype": "hard_surfaces",
+      "prompt": "A green plastic building brick 32 mm long with two rows of four round studs and three hollow tubes underneath. Slightly rounded corners and a thin mold line along the bottom edge.",
+      "seed": 466107131,
+      "grade": 71,
+      "evidence": "050 is weakest. B and D at 0° show abrupt little shoulders at the rib fillets. B at 0° resolves fine pebbled plastic. D shows interrupted dark bands repeated across tube walls even in raw, and C has stretched grain at the inner lip. 035 and C shift from green to bright gloss on the softbox side, with steady opaque coverage in both chart views. C 30–31 and 43–44, D 5–6 and 22–24 show continuous changes at the corner and tube."
+    },
+    {
+      "position": 10,
+      "archetype": "fungi",
+      "prompt": "morel",
+      "seed": 1370870840,
+      "grade": 69,
+      "evidence": "040 is weakest. C shows conspicuously angular clods, while the pits taper naturally in 005. A, B and D at 0° show credible fibrous skin but conspicuously uniform, round ink-like dots across the ridges and pits. C soil lacks granular texture. A and D relighting reaches into shadowed pits, with slightly waxy sheen in the hollows. C soil remains matte. A 45–48 and C 20–22 maintain alignment of the ridges and soil."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-31/draw.json",
+    "review": "artifacts/blender-generalization/batch-n2k2m79q/review.json",
+    "results": "artifacts/blender-generalization/batch-n2k2m79q/results.json",
+    "log": "artifacts/blender-native-31.log"
+  }
+}

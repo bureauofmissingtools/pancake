@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-17-native",
+  "trial": 35,
+  "verdict": "regression",
+  "base_git_sha": "e7aaaee4f08aa6e90083ae96ea03e7a8b8f5edc5",
+  "generator_sha256": "cf58d4111f129b8cb92989cc160301f3477be74af1259cfce3212494677e42d7",
+  "hypothesis": "Preserve registered local chromatic variation separately from brightness, relief and polish.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "478303a16d429943b718726ec8c82fe1",
+  "scores": {
+    "minimum": 35,
+    "weighted": 54.32,
+    "mean": 62.6
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "reflection_and_specular",
+      "prompt": "a brass trumpet mouthpiece",
+      "seed": 1181914738,
+      "grade": 85,
+      "evidence": "B 0° retains fine brass patina but several scratches break into regularly spaced dots even in the raw center. A and D show similarly dense crosshatching on sheltered and exposed areas. A–D −20° to +20° show highlights sweeping over fixed wear, with convincing changes across the rings and cup on relighting."
+    },
+    {
+      "position": 2,
+      "archetype": "fungi",
+      "prompt": "a turkey tail fungus with bands of brown and blue-gray",
+      "seed": 320039523,
+      "grade": 50,
+      "evidence": "062 and D 0° show a wood remnant formed from flat pointed facets with abrupt cutoffs. A–B 0° have sparse stiff bristles over smooth cloudy bands. C 0° shows a sharply angular honeycomb with repeated, stretched rows. C and D 0° show shifting shadows in pores and beneath wood on relighting. The cap response in A is very flat. A −20° to +20° shows several white triangular pieces poking through the banded fan beside the central overlap."
+    },
+    {
+      "position": 3,
+      "archetype": "plants",
+      "prompt": "rosemary sprig",
+      "seed": 1349301945,
+      "grade": 61,
+      "evidence": "008 shows a strongly repeated leaf arc, thickness and tip profile. B 0° shows a small blade edge piercing the neighboring pale leaf. D has sharply cut-off ribs at the node. A–C 0° retain fine gland dots and hairs but the white fields are overly smooth, with widely spaced short hooked filaments. D has smeared bark streaks. A and B 0° show glossy upper leaves under relighting, with unusually bright, uniform highlights along the margins. The white field stays diffuse."
+    },
+    {
+      "position": 4,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a feather",
+      "seed": 2120948568,
+      "grade": 62,
+      "evidence": "064 has unusually uniform contours and symmetry around the shaft. A and D 0° show tightly parallel ribs and an overly precise woven lattice across the vane despite the convincing loose down in B. 046, C −20° and relit C show an unusually broad white sheen that changes smoothly with angle. B 0° admits the chart between filaments."
+    },
+    {
+      "position": 5,
+      "archetype": "transmission_and_refraction",
+      "prompt": "A 35 mm keyboard keycap with a dark opaque skirt and a translucent mint-green star inset flush with the top. A lit white LED sits beneath the star inside the hollow keycap, visible from below beside the cross-shaped switch socket.",
+      "seed": 734444245,
+      "grade": 66,
+      "evidence": "A 0° shows some radial pinching around the four inside socket corners. B shows neatly folded contacts mounted on short supports. B 0° shows unusually pristine metal contacts while C and D retain convincing molded stippling. A and D 0° change brightness on relighting, but the circular white hotspot in 001 and 005 sits over the opaque socket and far from the LED visible in 064."
+    },
+    {
+      "position": 6,
+      "archetype": "complex_natural_structures",
+      "prompt": "A 4 cm wedge of pomegranate with a curved strip of dark red peel, a layer of spongy white pith and tight clusters of translucent ruby arils. A few arils along the cut face are split.",
+      "seed": 469113394,
+      "grade": 51,
+      "evidence": "019 shows several splits with unnaturally cupped openings. D 0° shows the interior converging to a single pinched point. A 0° has convincing fine peel grain. B–D 0° show a similar grain on the arils and stiff angular white pith. B–D −20° to +20° show moving wet glints and a little diffuse glow, but even relit the arils look waxy, with very little of the requested translucent depth."
+    },
+    {
+      "position": 7,
+      "archetype": "hard_surfaces",
+      "prompt": "A 25 mm black binder clip gripping the folded edge of a scrap of yellow paper. Leave one silver wire handle raised and the other folded flat against the paper, with a faint crease under it.",
+      "seed": 410846923,
+      "grade": 35,
+      "evidence": "036 and 029 show a V with widely separated jaws braced along the same face of the paper. Neither jaw reaches behind the fold to clamp it. 055 shows an unusually uniform rounded loop along the fold. A 0° has fine fibers over soft mottling. The cut edge of the paper in B 0° looks unusually smooth. C and D −20° to +20° show yellow reflections shifting along the wire and gloss moving over the black metal."
+    },
+    {
+      "position": 8,
+      "archetype": "volumetric_media",
+      "prompt": "a little puff of milk spreading through water in a glass vial",
+      "seed": 117260398,
+      "grade": 79,
+      "evidence": "032 shows several curls with unusually similar rounded proportions. A 0° shows soft density variations through smooth glass. D 0° resolves fine concentric brushing on the cap. B −4° to +5° shows a highlight sweeping past the neck. C 0° bends and compresses the shifted chart."
+    },
+    {
+      "position": 9,
+      "archetype": "insects",
+      "prompt": "A 45 mm pale green praying mantis nymph. Have it turn its triangular head to the left with both spiny forelegs folded against its chest.",
+      "seed": 1959782016,
+      "grade": 60,
+      "evidence": "C 0° shows repeated rectangular steps at the junction of upper and lower abdominal plates. D 0° shows an unusually abrupt fit between rounded leg bases and the thorax. A 0° has delicate pores and mottling. B 0° shows rows of spines resembling glossy cones stuck onto the leg. B and D 0° show shifting highlights under relighting. D −14° to −13° shows normal leg occlusion."
+    },
+    {
+      "position": 10,
+      "archetype": "subsurface_scattering",
+      "prompt": "a garlic clove",
+      "seed": 1143808243,
+      "grade": 77,
+      "evidence": "A and D 0° show a fine papery grain crossed by several similarly shaped black slits. B 0° shows strong grazing sheen and dark streaks that fade on relighting. C −16° to +10° shows the loose skin curling clear in profile."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-35/draw.json",
+    "review": "artifacts/blender-generalization/batch-vw1_0pya/review.json",
+    "results": "artifacts/blender-generalization/batch-vw1_0pya/results.json",
+    "log": "artifacts/blender-native-35.log"
+  }
+}

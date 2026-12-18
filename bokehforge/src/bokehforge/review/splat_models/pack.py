@@ -142,11 +142,7 @@ def filaments(name, parts, origin):
 
 
 def build(folder):
-    preview = "--proof" in sys.argv
-    if preview:
-        recipe = {"label": "Geometry", **json.loads((folder / "request.json").read_text())["job"]}
-    else:
-        recipe = json.loads((folder / "generation.json").read_text())
+    recipe = json.loads((folder / "generation.json").read_text())
     geometry = json.loads((folder / "parts.json").read_text())
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -188,12 +184,6 @@ def build(folder):
         obj = bpy.data.objects.new(mat.name, data)
         collection.objects.link(obj)
     bpy.context.view_layer.update()
-    if preview:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from proof import proof
-
-        proof(folder, extent)
-        return
     for screen in bpy.data.screens:
         for area in screen.areas:
             if area.type == "VIEW_3D":

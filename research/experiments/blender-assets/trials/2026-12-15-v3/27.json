@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 27,
+  "verdict": "regression",
+  "base_git_sha": "bed69441e5eada296e1cb5ad71281991c9bb9d22",
+  "generator_sha256": "98ed8060267fed9b66a8ea89e75732cc6367e4601bfdae1b2e9b7db74249ccce",
+  "hypothesis": "Bake job-authored pigment, roughness and height functions to packed metric surface maps.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "e312b8aca71657e0c7fb732d94cc921d",
+  "scores": {
+    "minimum": 50,
+    "weighted": 56.58,
+    "mean": 59.4
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "subsurface_scattering",
+      "prompt": "a pink rose carved out of translucent soap",
+      "seed": 1067793340,
+      "grade": 50,
+      "evidence": "035 is weakest as the outer petals taper to long film-thin blades with little stock behind the tips. A and D at 0° show a regular woven grid covering both base and petals despite fine scratches. 035 and C at 0° show strong glossy highlights and slightly uniform but plausible diffuse pink transmission of the shifted chart. B +18° and D −17° retain the same layers as the edges pass one another."
+    },
+    {
+      "position": 2,
+      "archetype": "insects",
+      "prompt": "a paper wasp in flight, legs dangling",
+      "seed": 1715512349,
+      "grade": 50,
+      "evidence": "005 is weakest. A at 0° shows parallel wire-like veins with abrupt cutoffs and a repeated arc pattern in both wings. B has simple ball joints. B and C at 0° show uniform rows of punched dots across the shell and a raised wire along the abdominal seam. A at 0° reflects the relit source, but the membrane diffuses the chart into an almost uniform silver across both wings. C −20° to +20° shows stable abdominal segments and parallax against the wing."
+    },
+    {
+      "position": 3,
+      "archetype": "volumetric_media",
+      "prompt": "A 42 mm sealed test tube tilted slightly to the right. Rust-colored sediment has collected in the rounded bottom with a diffuse cloud of fine particles just above it, thinning into clear water.",
+      "seed": 423498171,
+      "grade": 80,
+      "evidence": "D 0° shows the screw closure seated over the glass mouth. At A 0° the cap is unusually even with faint scuffs. In 064 the deposit underside looks especially smooth despite distinct irregular grains on top at C +20°. 035 stretches the chart through clear water. C at 0° shows strong but credible elongation of grains seen near the glass edge. C −20° to +20° keeps the grains below the moving highlight."
+    },
+    {
+      "position": 4,
+      "archetype": "plants",
+      "prompt": "A 65 mm miniature evergreen in a terracotta pot. One strand of fine green wire winds twice around the branches. Six tiny amber bulbs are lit, including one partly hidden behind the lowest needles.",
+      "seed": 1539825225,
+      "grade": 69,
+      "evidence": "005 shows wire standing away from the canopy. Needles penetrate the socket at B and wire at D at 0°. 035 has very evenly spaced disks of branches. A at 0° shows square stepped white patches in porous clay, D has smooth pointed plastic needles. C −20° to +20° shows steady warm light inside moving glass highlights, with little light on adjacent leaves."
+    },
+    {
+      "position": 5,
+      "archetype": "complex_natural_structures",
+      "prompt": "half a walnut shell",
+      "seed": 559783818,
+      "grade": 50,
+      "evidence": "064 shows grooves converging on a single point in a radial fan with an unnaturally straight seam. C and D at 0° show angular flat brown patches interrupting swirling grain, B has jagged brushlike relief. B and D at 0° lose deep shadows under relighting while opaque ridges retain their markings. Thin edges have a slightly waxy glow. B 17–18 and D 0–1 retain pits and edge order."
+    },
+    {
+      "position": 6,
+      "archetype": "fungi",
+      "prompt": "a red toadstool with white spots, still mostly closed",
+      "seed": 1826705135,
+      "grade": 50,
+      "evidence": "005 shows repeated pointed starbursts. 035 has an almost spherical base and a thin disk collar. A at 0° has a repeating ripple grid like embossed vinyl. C has polygonal soil on a near-blank white surface, D has ink-like stem lines. A’s sheen moves across the cap. Relighting at C and D brings out unusually orange halos under soil particles. D at 0° shows stem fibers projecting through the collar. Gill edges remain stable through frames 4–9 and 38–39."
+    },
+    {
+      "position": 7,
+      "archetype": "fibers_and_textiles",
+      "prompt": "A 55 mm length of three-strand hemp rope bent into a shallow arc. The left end is tightly bound with fine twine and the right end has unraveled into three frayed strands.",
+      "seed": 1002211151,
+      "grade": 61,
+      "evidence": "043 shows small gaps under an unusually cylindrical binding. At B and C 0° the individual yarns keep identical rounded profiles even at tight bends. A at 0° has convincing fine flyaways but the broad cores in A and D look like smooth strips of solid material beneath isolated threads. A and C show pale, slightly waxy strands with light shifting correctly across the grooves. A 33–34 preserves the fringe groupings."
+    },
+    {
+      "position": 8,
+      "archetype": "reflection_and_specular",
+      "prompt": "A miniature car hood, 4 cm wide, with a raised central crease. Deep burgundy paint with fine metallic flakes under a glossy clear coat and a tiny chip exposing metal on the leading edge.",
+      "seed": 402226835,
+      "grade": 60,
+      "evidence": "D at 0° shows rippled faceting along both the circular emboss and diagonal rib. A and B at 0° show fine flake coverage but clusters of round dots recur at regular intervals, forming diagonal bands in B. A–C relighting moves the clear coat highlights convincingly but individual flakes dim together with little independent sparkle. 046 exposes the underside relief. The hinge stays attached across C and the rim tracks through B 6–7."
+    },
+    {
+      "position": 9,
+      "archetype": "hard_surfaces",
+      "prompt": "a clothespin",
+      "seed": 1018951075,
+      "grade": 62,
+      "evidence": "001 and raw C show flat, angular strokes cutting across the wood fibers. A and D retain convincing wire pitting and some torn grain. A and D show a bright line shifting on steel during relighting. B reveals the chart only through the jaw opening. D 9–10, 39–40 and 42–43 show normal occlusion changes at the wire end and notch."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a drop of water hanging from a loop of copper wire",
+      "seed": 238420804,
+      "grade": 62,
+      "evidence": "A and B at 0° retain fine copper pitting but have conspicuous evenly spaced transverse ridges under sharply bounded camouflage-like patches, even raw. A and D bend the shifted chart and show softbox reflections moving away from the oxide patches. A 38–39, B 10–12 and 22–25, C 41–43 and D 39–40 and 46–47 show continuous parallax. 043 and 035 show slightly squared shoulders on the drop close to the wire."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-27/draw.json",
+    "review": "artifacts/blender-generalization/batch-6asybezb/review.json",
+    "results": "artifacts/blender-generalization/batch-6asybezb/results.json",
+    "log": "artifacts/blender-v3-27.log"
+  }
+}

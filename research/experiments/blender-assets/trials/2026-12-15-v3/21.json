@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 21,
+  "verdict": "regression",
+  "base_git_sha": "d68b1fa206ffa016b791c31fb226cc535caea945",
+  "generator_sha256": "75308628a10c05f98b4f57de5aa3d716b546c98634ece45d9b21ba11683a8eff",
+  "hypothesis": "Inspect exposed draft surfaces from two additional close cameras before revising.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "e3fa6993b805544f54e98f3290a51e49",
+  "scores": {
+    "minimum": 34,
+    "weighted": 51.36,
+    "mean": 58.8
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "complex_natural_structures",
+      "prompt": "a seashell",
+      "seed": 1413960180,
+      "grade": 50,
+      "evidence": "005 and 055 show unusually uniform taper and regular successive whorls. A–D at 0° show angular color tiles cutting across the ridges and sawtooth edges in the cream lip band. B at 0° has a particularly waxy sheen, while A and D highlights move plausibly on relighting. A, B and D transition pairs maintain the same flecks and folds."
+    },
+    {
+      "position": 2,
+      "archetype": "subsurface_scattering",
+      "prompt": "A milky jade ring with an inside diameter of 18 mm and a smoothly rounded band. Moss-green veins run through the stone and show faintly on the inner surface.",
+      "seed": 1231003292,
+      "grade": 50,
+      "evidence": "035 weakest as flat islands interrupt the veining across the face. A–D at 0° show angular, flat color steps throughout the pale matrix instead of blended mineral grain. 035 and B at 0° have unusually dark red-brown shading, though the highlights track the polish and shift on relighting. A17–18 and D38–39 show continuous rim occlusion."
+    },
+    {
+      "position": 3,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a wool pompom",
+      "seed": 1465430157,
+      "grade": 34,
+      "evidence": "B and D at 0° show several awkward crossings and chunky flat-ended stalks. A–D at 0° lack woolly nap across smooth solid shafts, with sharply folded strips for fibers. A–D relighting gives hard opaque shading across the cut ends without the soft scattering of wool. B7–8 and D3–5 preserve strand order."
+    },
+    {
+      "position": 4,
+      "archetype": "plants",
+      "prompt": "A 65 mm miniature evergreen in a terracotta pot. One strand of fine green wire winds twice around the branches. Six tiny amber bulbs are lit, including one partly hidden behind the lowest needles.",
+      "seed": 1737790626,
+      "grade": 61,
+      "evidence": "026 weakest, with conspicuously uniform shelves of branches. D at 0° shows needles terminating abruptly against the straight green wire at several crossings. A has convincing clay grain but B–D needles and twig surfaces are uniformly smooth with repeated bead-like buds. B at 0° shows bright amber filament and limited spill, while C and D needles have a strong plastic gloss."
+    },
+    {
+      "position": 5,
+      "archetype": "hard_surfaces",
+      "prompt": "an ivory ceramic terminal block with four recessed screws",
+      "seed": 604056031,
+      "grade": 75,
+      "evidence": "063 weakest, with particularly sharp lips around the underside recesses. C at 0° shows a faint angular rectangular outline against otherwise convincing speckled glaze. D has granular rolled metal edges. A–D show moving glaze highlights and D screw faces darken convincingly when relit. A29–30 and D6–7 retain edges and slot orientation."
+    },
+    {
+      "position": 6,
+      "archetype": "volumetric_media",
+      "prompt": "A 25 mm cube of pale translucent gel with a dense band of tiny bubbles near the base. The bubbles become larger and much farther apart toward the clear top face.",
+      "seed": 1134860523,
+      "grade": 76,
+      "evidence": "019 weakest with an unusually straight edge and regular corner rounding. A and D at 0° show merged-looking bubble clusters and surface undulations, while B shows individually rounded bubbles. B native chart resolves highly minified checks in the bubbles. A and D show refraction across edges and highlights move naturally under relighting. B39–43 and C24–25 maintain edge continuity."
+    },
+    {
+      "position": 7,
+      "archetype": "reflection_and_specular",
+      "prompt": "a mother-of-pearl button with four holes",
+      "seed": 1479744385,
+      "grade": 62,
+      "evidence": "055 weakest with stark veins over a very evenly rounded disk. A and D at 0° show unnaturally flat pastel contours across the face and stretched patches inside, though fine circumferential tooling survives. B and C show shifting pearly rim flashes but subdued color play on both flat faces. A37–45 shows progressive occlusion of the openings."
+    },
+    {
+      "position": 8,
+      "archetype": "fungi",
+      "prompt": "morel",
+      "seed": 588709901,
+      "grade": 50,
+      "evidence": "A–D at 0° have flat sharply outlined blotches on softly stippled surfaces, with stretched streaks on B and no convincing fibrous tissue. A and D show unusually uniform matte scatter, though pit shadows change appropriately with relighting. B3–16 and D0–4 preserve cap attachment and markings."
+    },
+    {
+      "position": 9,
+      "archetype": "insects",
+      "prompt": "dragonfly perched on a twig with a little leaf on the end of it",
+      "seed": 1164455972,
+      "grade": 50,
+      "evidence": "055 weakest, with ball-ended limb joints and conical sockets against a largely undivided thorax. C at 0° has cloned abdominal contours, B and D have rigid cylindrical legs and a flat twig cut. A has regular lattice veins, C shows identical markings, and D has smooth wood with stretched grooves and abrupt studs. A and D show heavily diffused checker transmission through thin wings and B–D have lacquer-like glare across the body and eyes."
+    },
+    {
+      "position": 10,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a clear green keycap with a hollow underside",
+      "seed": 650570467,
+      "grade": 80,
+      "evidence": "033 weakest, showing a very sharp skirt edge. B and D at 0° show finely textured molded plastic, a little uniform in grain. 035 and B show strong diffusion in parts of the chart, with plausible green attenuation and shifting reflections. C30–46 and D47–48 show continuous changes across the corner and rib."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-21/draw.json",
+    "review": "artifacts/blender-generalization/batch-bm5n8iag/review.json",
+    "results": "artifacts/blender-generalization/batch-bm5n8iag/results.json",
+    "log": "artifacts/blender-v3-21.log"
+  }
+}

@@ -736,39 +736,33 @@ def test_legacy_blender_checkpoint_reuses_studio_and_shape(tmp_path, monkeypatch
 
 
 def test_blender_job_installs_once_uses_queued_endpoint_and_reuses_plan(tmp_path, monkeypatch, splat_setup):
-    from bokehforge.review.splat_models import assembly
+    from bokehforge.review.splat_models import native_job
 
     request = tmp_path / "request.json"
     job = dict(prompt="An object", asset_type="blender", seed=5, extent_m=.025)
     request.write_text(json.dumps(dict(job=job, openai_base_url="http://localhost:8317")))
-    runtime = SimpleNamespace(archive=tmp_path / "store")
+    runtime = SimpleNamespace(archive=tmp_path / "store", client_ready=lambda: False)
     calls = []
 
-    def prepare(rt, install, package):
-        assert rt.archive.exists()
-        calls.append("setup")
-        return "geometry"
-
-    def construct(path, payload, rt, python, env):
-        assert python == "geometry" and payload["job"] == job
+    def construct(rt, path, payload, executable, env):
+        assert payload["job"] == job and rt.archive.exists()
         assert env["OPENAI_BASE_URL"] == "http://localhost:8317/v1"
         assert env["OPENAI_API_KEY"] == "local"
         calls.append("compile")
-        payload.update(completed_steps=2, construction="checksum")
+        payload.update(completed_steps=2, studio_digest="checksum")
         path.write_text(json.dumps(payload))
 
-    def pack(folder, payload, executable):
-        assert folder == tmp_path and payload["construction"] == "checksum"
+    def publish(folder, payload):
+        assert folder == tmp_path and payload["studio_digest"] == "checksum"
         calls.append("export")
 
     monkeypatch.setenv("BLENDER", sys.executable)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://example.org")
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
-    monkeypatch.setattr(assembly, "prepare", prepare)
-    monkeypatch.setattr(assembly, "construct", construct)
-    monkeypatch.setattr(assembly, "pack", pack)
-    monkeypatch.setattr(assembly, "inspect_geometry", lambda *args: calls.append("check"))
+    monkeypatch.setattr(splat_setup, "install_client", lambda rt: calls.append("setup"))
+    monkeypatch.setattr(native_job, "generate", construct)
+    monkeypatch.setattr(native_job, "publish", publish)
     assert splat_setup.generate(runtime, request, studio_only=True) == 0
-    assert calls == ["setup", "compile", "check"]
+    assert calls == ["setup", "compile"]
     assert splat_setup.generate(runtime, request) == 0
-    assert calls == ["setup", "compile", "check", "export"]
+    assert calls == ["setup", "compile", "export"]

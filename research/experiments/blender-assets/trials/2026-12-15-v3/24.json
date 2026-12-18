@@ -1,0 +1,104 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 24,
+  "verdict": "regression",
+  "base_git_sha": "f2c61bc1afa174ea9fe6aa406d4196a259d5eec6",
+  "generator_sha256": "1b2a4042421dbb33144fe27c397d66e4f486e1b0d133dd0661d580f4f98df8fc",
+  "hypothesis": "Bind multiscale geometry and fine feature placement to continuous seeded spatial fields.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "866909437a23188012eeaa6d71837156",
+  "scores": {
+    "minimum": 34,
+    "weighted": 51.78,
+    "mean": 59.4
+  },
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "volumetric_media",
+      "prompt": "a glowing green glow stick",
+      "seed": 1275559046,
+      "grade": 61,
+      "evidence": "B 0° has fine satin grain, but A, C and D show blocky streaks in a repeating grid across the tube even in raw centers. A and B highlights shift under relighting while the core stays very uniformly luminous. Chart moves through the eye. A and C flagged crossings follow the tube and collar continuously. B +10° to +20° a subtle triangular crease runs from the eyelet to the upper edge."
+    },
+    {
+      "position": 2,
+      "archetype": "plants",
+      "prompt": "a softly glowing white Firefly petunia bloom",
+      "seed": 294175577,
+      "grade": 49,
+      "evidence": "035 and C 0° show angular, sharply cut pleats along the margin. A and D 0° have blank smooth petal tissue between hairline veins. B has rigid raised ribs. A and D relit folds shade naturally but bright pinpoints lack surrounding diffusion and the blades look opaque. A–C transitions preserve vein and sepal attachments."
+    },
+    {
+      "position": 3,
+      "archetype": "hard_surfaces",
+      "prompt": "a clothespin",
+      "seed": 272657904,
+      "grade": 50,
+      "evidence": "035 jaws meet and handles diverge but B has angular corners on nominally round wire. A and C 0° the grain is streaky with triangular pits and jagged paint, B has square corrosion patches. A and B glints move on relighting, though specular strips break up in small facets at bends. D shows chart through the gap. B 32–34 and C 29–30 preserve the bar and blue mark."
+    },
+    {
+      "position": 4,
+      "archetype": "reflection_and_specular",
+      "prompt": "an open ball bearing with polished steel balls",
+      "seed": 946693543,
+      "grade": 67,
+      "evidence": "026 shows seven riveted cage pockets with polished balls visible along their edges between concentric races. B has plausible fine stamped grain, but D has overly regular ridges across the turned face. B relit moves the hotspot and C shows no chart transmission, but the 005 outer highlight converges at mid-wall. B and C flagged transitions retain contour and occlusion."
+    },
+    {
+      "position": 5,
+      "archetype": "subsurface_scattering",
+      "prompt": "a gummy bear",
+      "seed": 568697735,
+      "grade": 78,
+      "evidence": "A–D show a plausible fine pitted skin and bubbles with slightly uniform grain in B. 035 chart shifts tint and distort through the limbs. D relighting moves intense glassy highlights off the muzzle. B 41–42 and 47–48 preserve the crease and reflect the lights smoothly."
+    },
+    {
+      "position": 6,
+      "archetype": "fungi",
+      "prompt": "A small orange jack-o-lantern mushroom with faintly glowing green gills under its cap. The stem and cap surface are dark.",
+      "seed": 1344780757,
+      "grade": 34,
+      "evidence": "035 and 055 show radial blades ending abruptly against a grooved post, without the expected descent along the stem. A and C show faceted pebble shapes on a uniform fuzzy cap. D has polygonal soil on a flat cut end. B has abrupt green bands with little diffusion between gills under both lights. The cap shades coherently in A. B 36–39 shows continuous occlusion as the fins overlap."
+    },
+    {
+      "position": 7,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a glass marble",
+      "seed": 1816692105,
+      "grade": 75,
+      "evidence": "B at 0° shows a fine scratch with an unnaturally square end in raw and relit views. The surrounding glass looks polished with distinct bubbles. 035 and A show a shifting chart through the clear slits. The soft secondary reflections on the ribbons look unusually strong but move with the light. A 39–42, B 25–26 and C 0–7 retain coherent curvature and bubble placement."
+    },
+    {
+      "position": 8,
+      "archetype": "complex_natural_structures",
+      "prompt": "A dried star anise pod about 36 mm across. Eight woody chambers fan out from the center, three split wide enough to see glossy brown seeds inside.",
+      "seed": 1655762906,
+      "grade": 60,
+      "evidence": "064 and A reveal a gear-shaped stem base with an abrupt join. The chambers converge like nearly identical folded petals. B and C have some convincing fine grain but abrupt flat flecks, and D shows an evenly planed rim without torn fibers. B and D seed highlights move convincingly, but the shells have a waxy, pale sheen across the ridges. B 0–5 and C 20–24 show stable marks and overlapping shells."
+    },
+    {
+      "position": 9,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a short glowing blue electroluminescent shoelace",
+      "seed": 283210842,
+      "grade": 62,
+      "evidence": "064 screw heads have flat crosses with little visible drive recess. C shows braid ending abruptly around the tip. A has believable case stippling but B–D show broad shiny bands with sparse scored lines and blocky facets in place of fine woven filaments. B and C retain blue light under relighting but have an unusually hard glossy finish on each strand. A 16–17 and 19–20 retain all fasteners and the collar."
+    },
+    {
+      "position": 10,
+      "archetype": "insects",
+      "prompt": "A black ant carrying a torn piece of green leaf in its jaws.",
+      "seed": 712861755,
+      "grade": 58,
+      "evidence": "016 shows mechanical ball joints. B leg shaft ends in a flat dark ring like telescoping tubing. C leaf has a thick pale slab edge. A and B have convincing granular cuticle but many sharply bent rod-like hairs. C veins sit like separate wires across the puckered surface. A reflections follow curvature. C waxy sheet loses almost all shadow relief when relit, leaving uniformly bright veins. D tracks grip through edge-on rotation."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-24/draw.json",
+    "review": "artifacts/blender-generalization/batch-jkh2ny5z/review.json",
+    "results": "artifacts/blender-generalization/batch-jkh2ny5z/results.json",
+    "log": "artifacts/blender-v3-24.log"
+  }
+}

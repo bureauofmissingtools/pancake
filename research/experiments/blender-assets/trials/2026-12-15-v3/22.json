@@ -1,0 +1,99 @@
+{
+  "run_id": "2026-12-15-v3",
+  "trial": 22,
+  "verdict": "incomplete",
+  "base_git_sha": "5384216f77dc3de87238879023b09dc1f370d83c",
+  "generator_sha256": "d661707061d585cf5ccbb293136a162c5e29f35f817a136e8500d30fb8013141",
+  "hypothesis": "Attempt transported fiber bundles. Planner overwritten by runtime during editing, failed before generation.",
+  "rubric": "synth-blender-asset-realism-v3",
+  "pool_sha256": "c3afa6fce176e1730025a44aa181909f7ebbd9c95e477d433d62f7a90e048043",
+  "draw_seed": "46d878a1a252a8ec1e47d72398f7571d",
+  "cases": [
+    {
+      "position": 1,
+      "archetype": "fungi",
+      "prompt": "a mushroom",
+      "seed": 285018729,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/001/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 2,
+      "archetype": "transmission_and_refraction",
+      "prompt": "a magnifying lens",
+      "seed": 1121613805,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/002/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 3,
+      "archetype": "volumetric_media",
+      "prompt": "smoky quartz",
+      "seed": 216417910,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/003/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 4,
+      "archetype": "subsurface_scattering",
+      "prompt": "a pink rose carved out of translucent soap",
+      "seed": 1191503476,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/004/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 5,
+      "archetype": "hard_surfaces",
+      "prompt": "a short piece of ribbed gray plastic conduit cut cleanly at both ends",
+      "seed": 1562785538,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/005/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 6,
+      "archetype": "reflection_and_specular",
+      "prompt": "a brass trumpet mouthpiece",
+      "seed": 1826485422,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/006/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 7,
+      "archetype": "complex_natural_structures",
+      "prompt": "a broken piece of coral covered in tiny star-shaped cups",
+      "seed": 348242725,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/007/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 8,
+      "archetype": "insects",
+      "prompt": "a green lacewing at rest with its wings folded like a tent",
+      "seed": 177563605,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/008/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 9,
+      "archetype": "plants",
+      "prompt": "rosemary sprig",
+      "seed": 1291107100,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/009/request.json')]' returned non-zero exit status 1."
+    },
+    {
+      "position": 10,
+      "archetype": "fibers_and_textiles",
+      "prompt": "a torn piece of denim with white threads hanging off one edge",
+      "seed": 1791178309,
+      "grade": -1,
+      "failure": "subprocess.CalledProcessError: Command '[PosixPath('/home/krishna/Documents/pancake/datasets/.bokehforge/splats/models/macro-splats/dependencies/stackroom-images/bin/python'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/bokehforge/src/bokehforge/review/splat_models/construction.py'), PosixPath('/home/krishna/.codex/worktrees/555b/pancake/artifacts/blender-generalization/trial-22/010/request.json')]' returned non-zero exit status 1."
+    }
+  ],
+  "artifacts": {
+    "draw": "artifacts/blender-generalization/trial-22/draw.json",
+    "review": "artifacts/blender-generalization/batch-bck6aho_/review.json",
+    "results": "artifacts/blender-generalization/batch-bck6aho_/results.json",
+    "log": "artifacts/blender-v3-22.log"
+  }
+}
