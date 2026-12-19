@@ -1,0 +1,114 @@
+{
+  "ant-1": [
+    60,
+    "6021807c414dcc8d2b9fe3412bd3552eecabf1ac4a25d7e59777a951fda0326f"
+  ],
+  "ant-2": [
+    150,
+    "a3e19e1cef6b98a4cdf19f4cce9162eb1ddb2f4bac4fb00760c65af6688280b4"
+  ],
+  "beetle-1": [
+    100,
+    "b524c5ea7dcfa5cd45f263be9a6fd143f5a646cef9dd6e825a22a8063ce38c6b"
+  ],
+  "beetle-2": [
+    50,
+    "6e55f89adbee6bcf2d1045305d43235d8ba6c1ddef74e3da3519803ff58f4168"
+  ],
+  "beetle-3": [
+    70,
+    "d1f1454c471eab5de7f0565b4ea2219ee8cacbb5ab13c65bc70eb3b672f2c41a"
+  ],
+  "beetle-4": [
+    150,
+    "5e16ee362d5b15cfae5c4c207bcf0022bd6b3445ad4a55c900df9b455d450bbf"
+  ],
+  "beetle-5": [
+    199,
+    "f39c8d2e5a9ebe85f71424664dfbb5289caebf9c008ca85c8e088536ef20d746"
+  ],
+  "butterflies/Stack-01": [
+    20,
+    "554f311c2ca1e77de4d085ec8b94d5058a3be0f7aca64e9091d60c22641e39e1"
+  ],
+  "butterflies/Stack-02": [
+    20,
+    "42842e23d304cea6ea80641822eaa7109ee5c418df72ceaeeea82a8d7f5d8ad9"
+  ],
+  "butterflies/Stack-03": [
+    20,
+    "3ead545a2552ac047c72aa40c92a4380b609481b641e8bb578cdce5f8e0ba0fb"
+  ],
+  "butterflies/Stack-04": [
+    40,
+    "6b2f277f8a7704c4701db0450b98ca6ddc80831bf1113a8324fc1cf530f0106a"
+  ],
+  "butterflies/Stack-05": [
+    40,
+    "e69b2226aadd05055c55775f68e8b0e635c0778ec81cb09a160c5a96390a5b78"
+  ],
+  "butterflies/Stack-06": [
+    40,
+    "63a59ff2826772a1fc8641fb002519c0989342cd24c4b9e6c360ee4aa60229c5"
+  ],
+  "butterflies/Stack-07": [
+    40,
+    "864490a3a50b32c616214d10ebbe29cc92f9af0f474b65eb28fb598455ea24e7"
+  ],
+  "butterflies/Stack-08": [
+    25,
+    "8de573eab9010e1a01023481281ceed721954ceafc356b63849ae9df52c0388a"
+  ],
+  "butterflies/Stack-09": [
+    20,
+    "d97584d8e2d5f157bb9a3b007d22e48d08d7269ecda366528e1355ab7bd4b3ec"
+  ],
+  "butterflies/Stack-10": [
+    33,
+    "2796fdb36b72ee89b7292a888f3bab349b0edde43743cc35e6e36fc7dd27cc6f"
+  ],
+  "butterflies/Stack-11": [
+    40,
+    "fe1ab5ecf402716a01a4c0cd83582d8b45d675ebff5830da8d0eefbf13ab13f8"
+  ],
+  "butterflies/Stack-12": [
+    37,
+    "3f91866b7eec9219912163caf12ea31bc4184eaeb9d92ed82a3adb9ca49e0470"
+  ],
+  "butterflies/Stack-13": [
+    26,
+    "5554222a652470f058b016b8c5d00c47bd48997187ce9400a648685179256184"
+  ],
+  "butterflies/Stack-14": [
+    40,
+    "c7aa1aaa71ec06720703d3c4f56dad679814d953f57d1fe91e81f0f96ef63591"
+  ],
+  "butterflies/Stack-15": [
+    38,
+    "7e9cbbf442ac8f0afe6a91ff371603d5f29f5a32157f9c693b72664cd4f8a4a0"
+  ],
+  "butterflies/Stack-16": [
+    40,
+    "bb1c5da2eeb3518aa5e8e6930de3e03ede1e0ba747c091e1166ae89241ef852b"
+  ],
+  "butterflies/Stack-17": [
+    40,
+    "2697e00e81d34eaa3ef63bcf7942b46fb82224588305b4258c811f23e2b6b5d9"
+  ],
+  "butterflies/Stack-18": [
+    40,
+    "7fcca0610e893a92c8a3ecc22ed9783642e0ae0009d7a24209df3c3e67c6017d"
+  ],
+  "butterflies/Stack-19": [
+    33,
+    "8f4379d9b8eea48f151feddc370583653efc13ef4ad62a0cb63ae22d0b7c9467"
+  ],
+  "butterflies/Stack-20": [
+    29,
+    "ee4aa1a71e952fcab7122116f119e0aca076b29e838f623f64cbadee5e941bbc"
+  ],
+  "buttlerfly-1": [
+    120,
+    "195a63b2d00d903e2f3883d40f5c6bfe05c1840bca1f3de966d4f4cf89867f90"
+  ]
+}

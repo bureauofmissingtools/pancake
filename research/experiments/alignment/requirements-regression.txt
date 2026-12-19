@@ -1,0 +1,5 @@
+# CPython 3.13.2, Linux x86_64
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+tifffile==2026.11.26
+imagecodecs==2026.11.11

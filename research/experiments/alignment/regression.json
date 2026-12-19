@@ -1,0 +1,233 @@
+{
+  "baseline": "7cfd1468cb9821093fb677c9c4a41f32defb0957",
+  "influx_revision": "b39c3a09134814e26644f0b2b0692d053d4ca9f4",
+  "dev": {
+    "first_seed": 10300,
+    "replicates": 10,
+    "videos": {
+      "lab_cars_shot1": [
+        55,
+        "e70a9fdf4f4512341d33635f3fff5b83d9a162cd40df2e54712f0d3cbf64e0b7"
+      ],
+      "equad_1_shot12": [
+        50,
+        "1e5238745e84d04ddc350783b9ba72e457e37727ab39ac3f82dbe70d4a1b87db"
+      ],
+      "palmer_2_shot9": [
+        35,
+        "ace0169404c3ca4b6b3d631e93ac2137e25d2c5607d09dfee40a727f153ff995"
+      ],
+      "church_shot11": [
+        127,
+        "5b28d94f11fc5e5cb819dd2aef11de39846159c531dc140b41c7a1159815233f"
+      ],
+      "lab_puppet_shot1": [
+        151,
+        "73c66233dbe02b7086fbe6500493d2ab3635b71f8aae19db218c9998368611c8"
+      ],
+      "hoboken_shot5": [
+        250,
+        "f9aae83c8dadea28613fd9da58fe2c0bcb82e2a1f232bbda24016ea82a32b9e1"
+      ],
+      "electrical_grid_shot3": [
+        34,
+        "30f574ebee8a9211462ffe2737fcb4031f72807b7d5ffe99190d0a7a176db3b0"
+      ],
+      "fountain_shot5": [
+        80,
+        "47f263e08aa64529339d38753ad80b168cd13f3b9f707cc15ffba8a60fa928f4"
+      ],
+      "ias_walk_shot2": [
+        80,
+        "8e5ad2c0edb70db6e2e9efc6de431abc918fada774e28679e8f55cf8ac671fde"
+      ],
+      "shrub_shot9": [
+        68,
+        "ea9208a847b0a02763f0197dcfe08de47f6840c279362555c5286e59b0462069"
+      ],
+      "statue_shot7": [
+        67,
+        "0bc5b0e767e667fe65b5ace8ddc5e5c71d43d27e3138248c4da1fbd4e2e9a2b2"
+      ],
+      "shrub_shot15": [
+        120,
+        "8e63e14f649b4fe6afd5d8db9bde1f9e809c355f2ff17b72ff1550cafc7a58e3"
+      ]
+    },
+    "renders": [
+      "infinigen_defocus_copy/31d89caf_0",
+      "infinigen_defocus_copy/1bfed3f0_2",
+      "infinigen_defocus_copy/651fdf95_1",
+      "infinigen_defocus_copy/774d3781_3",
+      "infinigen_defocus_copy/23ff7108_3",
+      "infinigen_defocus_copy/303ff5e6_2",
+      "infinigen_defocus_copy/6bc6eec_0",
+      "infinigen_defocus_copy/14482b0e_1",
+      "infinigen_defocus_copy/240db7ce_1",
+      "infinigen_defocus_copy/6a557126_0",
+      "infinigen_defocus_copy/8aedf2_0",
+      "infinigen_defocus_copy/1557c9a5_0"
+    ]
+  },
+  "holdout": {
+    "first_seed": 93100,
+    "replicates": 6,
+    "videos": {
+      "bike_shot8": [
+        105,
+        "ab61e7d3c65312460f6fb6f76ccba1ddca2de469fe77a7248e7903e24411b61b"
+      ],
+      "friend_2_shot2": [
+        17,
+        "fcec3c575982901abfdfce43c01b0a853c8eca927accbf01328d073b7267a438"
+      ],
+      "path_shot5": [
+        80,
+        "559de0869938ceb6b5c793ec65983eb97ab44c034665f2ac127ab18f58d43611"
+      ],
+      "tower_shot1": [
+        108,
+        "7eaecdbded77dea1885d9d9d11e157a7618b4c40b537cf4290fc925dbed0635d"
+      ],
+      "tower_shot10": [
+        72,
+        "fcf718fbf92880f9106eca3f7a91d477538192f0e634c4b6b1518fc113899665"
+      ],
+      "bike_shot9": [
+        65,
+        "83a63597972c86cafaecb76b710202543564547b39d618f90e86f13397ddd698"
+      ]
+    },
+    "renders": [
+      "infinigen_defocus_copy/a255c0f_3",
+      "infinigen_defocus_copy/9e1337e_1",
+      "infinigen_defocus_copy/240665d7_2",
+      "infinigen_defocus_copy/192ecd02_1",
+      "infinigen_defocus_copy/313f25f9_0",
+      "infinigen_defocus_copy/3d1c71f5_2",
+      "infinigen_defocus_copy/2d137d1f_0",
+      "infinigen_defocus_copy/26184e7d_3",
+      "infinigen_defocus_copy/57bcb1c7_2",
+      "infinigen_defocus_copy/5a9a4a4b_1",
+      "infinigen_defocus_copy/679cc842_0",
+      "infinigen_defocus_copy/577feefa_0"
+    ],
+    "hopper": [
+      30,
+      "3af004a55a5aadcbc2281cfb6acf12ff524ab0beeb703f03fbd15fe23db8decd"
+    ]
+  },
+  "encoded_corpus_sha256": {
+    "dev": "55f5ab811f43d0013837a7a2b92a911251073fedccf9b08d897dd9ca7edfd1ab",
+    "holdout": "195217d1f599ee425a5938a32ce6c31b7d8b63c27a3b43fc580d93170557ebf0",
+    "field": "98c202ea1c9647fda5d5879e13532837fba641e44a71700bf7e6348097c54f10",
+    "confirmation": "6b26c263ab86df65cebadc28ce818878693793c5270ace49338643f93cd001ca",
+    "unseen": "3a123c5a3c4bd96a25455ca3dbac2a24b39375566e414dd8874099cb9fe6b9cd"
+  },
+  "confirmation": {
+    "first_seed": 173100,
+    "replicates": 6,
+    "videos": {
+      "lake_shot7": [
+        120,
+        "076bd613e9acbd4c7074a86830ace78246deb32ec7082eca53ac9d8798b209e5"
+      ],
+      "pulaski_skyway_shot7": [
+        111,
+        "e9c01eb831b86bc03000e12482451a66b263560e42ae160917324632541d42ce"
+      ],
+      "street_shot10": [
+        17,
+        "516474b8778d269bd0bbb559291228e847ebcd2ea0582f4ed077428cca7573d5"
+      ],
+      "suburbs_shot3": [
+        17,
+        "5184ed305ec74cc3f6e4007b5f63730937cdfde0993405d0ded9cff79f9be11a"
+      ]
+    },
+    "renders": [
+      "infinigen_defocus_copy/23cced82_0",
+      "infinigen_defocus_copy/572d27e3_3",
+      "infinigen_defocus_copy/54b56e7f_0",
+      "infinigen_defocus_copy/21c3442_2",
+      "infinigen_defocus_copy/692ed1e3_0",
+      "infinigen_defocus_copy/2a3cd45c_0",
+      "infinigen_defocus_copy/703ba9b8_4",
+      "infinigen_defocus_copy/611e9623_0",
+      "infinigen_defocus_copy/38e9f1f2_0",
+      "infinigen_defocus_copy/654fa81c_0",
+      "infinigen_defocus_copy/e37e423_0",
+      "infinigen_defocus_copy/74fe9e3_3"
+    ]
+  },
+  "unseen": {
+    "renders": [
+      "infinigen_defocus_copy/15d607a3_2",
+      "infinigen_defocus_copy/6b629f9c_0",
+      "infinigen_defocus_copy/3b427c8f_0",
+      "infinigen_defocus_copy/255463cb_0",
+      "infinigen_defocus_copy/1a4897de_1",
+      "infinigen_defocus_copy/9103927_1",
+      "infinigen_defocus_copy/6d67dcd1_0",
+      "infinigen_defocus_copy/4d6e4423_3",
+      "infinigen_defocus_copy/676ba32b_0",
+      "infinigen_defocus_copy/2e60e10d_3",
+      "infinigen_defocus_copy/50ac0c2f_3",
+      "infinigen_defocus_copy/2cd5aaf0_2",
+      "infinigen_defocus_copy/47447ad1_2",
+      "infinigen_defocus_copy/539c5d1b_0",
+      "infinigen_defocus_copy/8ee271a_4",
+      "infinigen_defocus_copy/1329bbd4_1",
+      "infinigen_defocus_copy/4bea76bd_0",
+      "infinigen_defocus_copy/44eb1f4a_0",
+      "infinigen_defocus_copy/47544530_1",
+      "infinigen_defocus_copy/67bac9b3_0",
+      "infinigen_defocus_copy/139a9b31_0",
+      "infinigen_defocus_copy/5427966d_2",
+      "infinigen_defocus_copy/20fcdab6_0",
+      "infinigen_defocus_copy/7237c52e_2",
+      "infinigen_defocus_copy/7908bf0b_2",
+      "infinigen_defocus_copy/52062200_0",
+      "infinigen_defocus_copy/2d26ac59_0",
+      "infinigen_defocus_copy/3239944d_1",
+      "infinigen_defocus_copy/6fec49d7_0",
+      "infinigen_defocus_copy/11a3789d_1",
+      "infinigen_defocus_copy/2c5c449c_0",
+      "infinigen_defocus_copy/5b496958_0",
+      "infinigen_defocus_copy/41ab17ed_2",
+      "infinigen_defocus_copy/2351e18a_4",
+      "infinigen_defocus_copy/75c6cc2c_0",
+      "infinigen_defocus_copy/570267e9_1",
+      "infinigen_defocus_copy/7905efbb_0",
+      "infinigen_defocus_copy/39e0876a_0",
+      "infinigen_defocus_copy/2d7bdb2e_1",
+      "infinigen_defocus_copy/1c5e72aa_0",
+      "infinigen_defocus_copy/319a689d_0",
+      "infinigen_defocus_copy/37c6835a_2",
+      "infinigen_defocus_copy/34026f3a_0",
+      "infinigen_defocus_copy/6bd3c850_0",
+      "infinigen_defocus_copy/1036e2cc_1",
+      "infinigen_defocus_copy/1ce15fe4_1",
+      "infinigen_defocus_copy/1fdf02eb_4",
+      "infinigen_defocus_copy/124755d3_1",
+      "infinigen_defocus_copy/6966301c_0",
+      "infinigen_defocus_copy/75f7cb97_1",
+      "infinigen_defocus_copy/14f444a4_0",
+      "infinigen_defocus_copy/665d5135_1",
+      "infinigen_defocus_copy/548af4ce_0",
+      "infinigen_defocus_copy/79881dc3_1",
+      "infinigen_defocus_copy/208c1f27_1",
+      "infinigen_defocus_copy/3c601367_0",
+      "infinigen_defocus_copy/d811a1b_0",
+      "infinigen_defocus_copy/15349c6_2",
+      "infinigen_defocus_copy/3a449af1_0",
+      "infinigen_defocus_copy/14c38f01_1",
+      "infinigen_defocus_copy/4040000d_0",
+      "infinigen_defocus_copy/56241c0a_1",
+      "infinigen_defocus_copy/ab41311_1",
+      "infinigen_defocus_copy/235b8e4a_0",
+      "infinigen_defocus_copy/7bd97c11_0"
+    ]
+  },
+  "guarded": "5f8447c1f2fa19b17df9454f26e791718ad7b610"
+}

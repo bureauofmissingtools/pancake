@@ -21,7 +21,7 @@ pub enum RegistrationStatus {
     Corrected,
     /// The matching evidence was insufficient to choose a reliable transform.
     Uncertain,
-    /// A failed fit used the placement of a recently verified source in Auto.
+    /// Auto used a temporary placement based on a verified reference.
     Provisional,
     /// The codec could not read this frame during review.
     Unreadable,
@@ -32,7 +32,7 @@ impl RegistrationStatus {
     #[must_use]
     pub const fn fallback_placement(self) -> &'static str {
         if matches!(self, Self::Provisional) {
-            "Used a nearby frame's verified placement."
+            "Used a provisional placement based on a verified frame."
         } else {
             "Used at its original position."
         }

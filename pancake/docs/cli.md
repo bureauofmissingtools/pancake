@@ -129,9 +129,12 @@ The CLI writes each completed diagnostic path to standard error so progress outp
   independently measured nearby links agree, Auto can resolve a conflict
   with a distant fit. When the anchor has too little shared detail to choose
   between fits, Auto checks the same candidates against nearby verified frames.
-  For a short gap with an unresolved fit, Auto can use
-  a nearby verified placement and report `provisional` in the registration
-  report.
+  When a conflict remains, Auto checks whether the measured shift from a
+  verified frame improves the fallback placement. With cubic resampling
+  and no alignment region, matching patches in both directions can support
+  the shift. This provisional correction can move each corner by at most
+  one eighth of the canvas's long edge. The registration report marks
+  this frame `provisional`. Pancake never uses it as a trusted reference.
 - Run `--check-frames` for a standalone JSON report of the bracket's source and
   alignment findings and usable shared crop. Pass the source files and omit the
   output path. The report honors the selected alignment mode.
@@ -151,7 +154,7 @@ Ordinary stacks, reopened projects, and queued jobs check included files during
 processing and report findings to standard error. A failed source names the
 file and its recovery. The queue records the failed bracket and proceeds to
 the next entry. If a fit fails, stacking continues with the affected frame at
-its original position or a nearby verified placement. The CLI prints the frame,
+its original position or a provisional placement. The CLI prints the frame,
 attempted reference, reason, and a next step to standard error. With
 `--alignment-ref previous`, Pancake uses the last verified reference and checks
 fit against the anchor. Automatic cropping retains the largest rectangle

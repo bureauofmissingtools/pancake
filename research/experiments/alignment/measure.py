@@ -33,7 +33,7 @@ ROLLOUT_HOLDOUT = tuple(zip(
     strict=True,
 ))
 BOKEHFORGE = (277, 280, 292)
-WARNED = {"uncertain", "fallback", "missing"}
+WARNED = {"provisional", "uncertain", "fallback", "missing"}
 POSE = re.compile(
     r"frame\s+(\d+):\s+dx=\s*([-+\d.]+)px dy=\s*([-+\d.]+)px "
     r"scale=([-+\d.]+) rot=([-+\d.]+) deg"
@@ -69,7 +69,7 @@ def fixture(seed, kind, folder, dataset):
     maps = [np.eye(3)]
     originals = []
     path = folder / "inputs"
-    path.mkdir(parents=True)
+    path.mkdir(parents=True, exist_ok=True)
     for index in range(3):
         shift = (3.25 * index, -2.2 * index)
         if index:
