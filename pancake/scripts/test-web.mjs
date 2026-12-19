@@ -5720,3 +5720,67 @@ test("Retouch keeps 200 originals reachable while the selected JPEG is decoding"
     assert.equal(await position(), left, "a visible frame must not jump away from the pointer");
     assert.deepEqual(failures, []);
 });
+
+test("Retouch only approves the newest displayed exposure and permits immediate cancel", {timeout:40000}, async t=>{
+    const {evaluate, failures} = await openFixture(t);
+    await evaluate(`(async()=>{
+        await loadFixtureFrames();
+        const id=await stack();
+        await complete(id);
+        await activate("mode.retouch");
+        window.toneFrame=await retouchState(id,0,[0,1],false);
+        Object.assign(toneFrame.state,{workspace_tool:"tone",mode:"tone",tone_paint:false});
+        reply(toneFrame);
+        await until(()=>control("retouch.exposure"));
+        window.toneEdit=value=>{
+            const slider=control("retouch.exposure");
+            slider.value=String(value);
+            slider.dispatchEvent(new Event("input",{bubbles:true}));
+        };
+        window.toneReply=(value,serial)=>reply({...toneFrame,state:{...toneFrame.state,
+            tone_preview:value!==0,tone_serial:serial,
+            settings:{...toneFrame.state.settings,tone:{...toneFrame.state.settings.tone,exposure:value}}}});
+        window.adjustments=()=>requests.filter(r=>r.input?.action==="tone");
+        toneEdit(25); toneEdit(50); toneEdit(75);
+    })()`);
+    assert.equal(await evaluate("adjustments().length"),1,"only one exposure preview may be in flight");
+    assert.ok(await evaluate('control("retouch.exposure-value") && control("retouch.tone-apply").disabled && !control("retouch.tone-cancel").disabled'));
+    await evaluate('toneReply(25,adjustments()[0].input.numbers[1]); until(()=>adjustments().length===2)');
+    assert.equal(await evaluate("adjustments()[1].input.numbers[0]"),75);
+    assert.ok(await evaluate('control("retouch.tone-apply").disabled'));
+    await evaluate('toneReply(75,adjustments()[1].input.numbers[1]); until(()=>!control("retouch.tone-apply").disabled)');
+    await evaluate('toneEdit(100);toneEdit(125);activate("retouch.tone-cancel")');
+    await evaluate('until(()=>last("retouch-input")?.input.action==="cancel")');
+    await evaluate('until(()=>control("retouch.tone-apply").disabled)');
+    await evaluate('toneReply(100,adjustments().at(-1).input.numbers[1]); new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert.ok(await evaluate('control("retouch.tone-apply").disabled'));
+    await evaluate('toneReply(0,last("retouch-input").input.numbers[1]); until(()=>control("retouch.tone-cancel").disabled)');
+    assert.equal(await evaluate('control("retouch.exposure").value'),"0");
+    assert.equal(await evaluate('adjustments().length'),3,"cancel discards pending draft");
+    assert.deepEqual(failures,[]);
+});
+
+test("Retouch comparison messages identify their own region", {timeout:40000}, async t=>{
+    assert.deepEqual(await checkRetouchWorker(t,`
+        const offset=events.length;
+        const detail=[8,8,12,12];
+        await request({type:"retouch-view",...bounds,detail},"retouch-state");
+        return (await wait(offset,"retouch-comparison")).bounds;
+    `),[8,8,12,12]);
+});
+
+test("Retouch recovery restores the authored pixels without the other browsed capture", { timeout: 60000 }, async t => {
+    assert.deepEqual(await checkRetouchWorker(t, `
+        await edit("capture", "", [0, 0, 0]);
+        await edit("capture", "", [1, 0, 0]);
+        await edit("down", "", [10, 10, 1]);
+        const offset = events.length;
+        const commit = await edit("up", "", [12, 10, 1]);
+        const saving = await wait(offset, "retouch-recovery-status");
+        const saved = await wait(events.indexOf(saving) + 1, "retouch-recovery-status");
+        if (saved.message) throw new Error(saved.message);
+        const restored = await request({type: "retouch-recover", ...bounds, document: 8}, "retouch-state");
+        return [restored.revision, restored.state.donors.length,
+            commit.bytes.length === restored.bytes.length && commit.bytes.every((value, i) => value === restored.bytes[i])];
+    `), [1, 2, true]);
+});

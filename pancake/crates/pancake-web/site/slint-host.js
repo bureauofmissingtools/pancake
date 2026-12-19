@@ -67,11 +67,42 @@ export async function open(startup) {
         let retouchSamples = null;
         let pendingPaint = null;
 
+        // A synchronous Wasm render cannot see later worker messages. Keep the next
+        // absolute preview here until completion. Stroke samples are never replaced.
+        let rendering = null, queued = null, sequence = 0;
+        const superseded = new Set();
+        function previewKind(command) {
+            if (command.type === "retouch-samples" || command.type === "retouch-view") return command.type;
+            if (command.input?.action === "align-drag" && command.input.text === "move") return "align";
+            if (command.input?.action === "mask" && command.input.text === "preview-feather") return "feather";
+            return null;
+        }
+        function sendPreview(command) {
+            rendering = { ...command, previewId: ++sequence };
+            worker.postMessage(rendering);
+        }
+        function flushPreview() {
+            if (queued) sendPreview(queued);
+            queued = null;
+            rendering = null;
+        }
+        function preview(command) {
+            if (!rendering || rendering.document !== command.document ||
+                previewKind(rendering) !== previewKind(command)) {
+                flushPreview();
+                sendPreview(command);
+                return;
+            }
+            if (queued && command.samples) command.samples = queued.samples.concat(command.samples);
+            queued = command;
+            superseded.add(rendering.previewId);
+        }
+
         function flushRetouchSamples() {
             if (pendingPaint !== null) cancelAnimationFrame(pendingPaint);
             pendingPaint = null;
             if (!retouchSamples) return;
-            worker.postMessage(retouchSamples);
+            preview(retouchSamples);
             retouchSamples = null;
         }
         let downloadUrl;
@@ -174,6 +205,7 @@ export async function open(startup) {
                     deliveryStatus(current, "Cancelling export…");
                     current.cancelled = true;
                 } else {
+                    if (current.document !== undefined) worker.postMessage({ type: "cancel-retouch-export", id });
                     finish(current, "cancelled");
                 }
             });
@@ -465,6 +497,9 @@ export async function open(startup) {
                 return;
             }
             flushRetouchSamples();
+            if (previewKind(command)) return preview(command);
+            // Flush prior work before an ordered command, including pointer-up and undo.
+            if (command.type.startsWith("retouch-") || command.type === "clear") flushPreview();
             switch (command.type) {
                 case "recent-page": void files.recentPage(command); break;
                 case "recent-command":
@@ -588,6 +623,16 @@ export async function open(startup) {
         }
 
         worker.addEventListener("message", ({ data: { bytes, ...event } }) => {
+            if (event.type === "retouch-settled") {
+                superseded.delete(event.previewId);
+                if (rendering?.previewId === event.previewId) {
+                    rendering = null;
+                    if (queued) sendPreview(queued);
+                    queued = null;
+                }
+                return;
+            }
+            if (superseded.has(event.previewId)) return;
             if (event.type === "startup-download") {
                 startup.download("engine", event.received);
             } else if (event.type === "retouch-prepared") {

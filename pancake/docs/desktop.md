@@ -278,7 +278,8 @@ brackets can have intentional differences in brightness.
 
 1. Select a finished result and open **Retouch**. On a wide screen the source
    is on the left and the result is on the right. The first original loads
-   automatically on a fresh stack.
+   automatically on a fresh stack. A standalone project without a selected
+   source opens with just the result. Choose **Split** to show both panes.
 2. Put the pointer over a defect in the result. Hold **Shift** and scroll
    through the original frames until the left side shows clean detail.
    You can also click a numbered frame under **Originals**. The outline
@@ -324,9 +325,11 @@ grow or shrink the area, or cancel. **Export mask…** uses the committed
 selection. **Clear** removes the selection.
 
 **Adjust tone.** Choose the whole image, the current selection, or **Brush**.
-For the image or selection, adjust the sliders and apply or cancel the
-preview before saving, naming a version or leaving. Brush applies the
-adjustment only where you paint.
+Drag the Exposure slider or enter a value from −4 to +4 EV and press Enter.
+For the image or selection, **Apply** becomes available when the latest
+preview arrives. **Cancel** returns to the committed image even while the
+preview is updating. Apply or cancel before saving, naming a version or
+leaving. Brush applies the adjustment only where you paint.
 
 **Work from the keyboard.** Focus the result, move the cursor with the
 arrow keys and press Enter to start and finish a stroke. Escape cancels it.
@@ -340,7 +343,10 @@ versions. Choose a destination on the first save. Later saves reuse that
 confirmed location. Use **File → Save project as…** for a new copy. Earlier
 workfiles open with their saved appearance, versions, and undo history. The
 first save uses a new file in the repair-history format. **File → Recover
-edits** opens the latest available local checkpoint.
+edits** opens the latest completed local checkpoint. While **Saving recovery
+copy…** is visible, the newest changes may still be waiting for disk storage.
+Recovery keeps sources used by the history, including undone strokes.
+A frame you only browsed may need to be loaded again.
 
 Use **Relink originals…** if a project cannot open because its photos moved.
 While editing, **File → Relink multiple originals…** verifies the contents of

@@ -1096,7 +1096,7 @@ fn select_result(session: &mut Session, window: &ComponentInstance, args: &[Valu
             .get(index)
             .ok_or("Result no longer exists.")?;
         let editor = retained.editor;
-        let stack = retained.stack.load()?;
+        let stack = retained.stack.snapshot();
         session.show_result(window, index)?;
         let recipe = projects::edit_recipe(session, index)?;
         return session.retouch.start(window, editor, stack, recipe, None);

@@ -1436,3 +1436,324 @@ fn retouch_large_original_switches_tools_without_rendering() -> Result<(), Strin
     }
     Ok(())
 }
+
+/// Panning and previewing should read only the sampled stripes and reuse unchanged pixels.
+/// # Errors
+/// Returns excessive page traffic, invalid geometry or stale compositing.
+#[test]
+fn preview_storage_budget() -> Result<(), String> {
+    use pancake::retouch::{Editor, Mask, Settings};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let crop = Bounds::new(0, 0, 1024, 256)?;
+    let mut doc = Document::new(
+        Arc::new(RgbImage::new(1024, 256, vec![0.25; 1024 * 256 * 3])?),
+        crop,
+    )?;
+    let donor = doc.add_backed(
+        "Paged",
+        Affine::IDENTITY,
+        Encoding::Linear,
+        [4096, 256],
+        None,
+        Box::new(CountedOriginal(Arc::clone(&reads))),
+    )?;
+    doc.apply(
+        "layer",
+        donor,
+        Mode::Pixels,
+        Settings::default(),
+        Mask::full(crop),
+    )?;
+    let mut editor = Editor::new(doc);
+    editor.pin(donor)?;
+    let view = [256, 64];
+    let first = editor.preview(view, None)?.1.pixels;
+    let layer = reads.swap(0, Ordering::Relaxed);
+    let repeated = editor.preview(view, None)?.1.pixels;
+    let repeat = reads.swap(0, Ordering::Relaxed);
+    let source = editor.comparison_preview(view, None)?.1.pixels;
+    let compared = reads.swap(0, Ordering::Relaxed);
+    edit_command(&mut editor, "workspace-tool", "clone", [0.0; 3])?;
+    edit_command(&mut editor, "sample", "", [2.0, 4.0, 1.0])?;
+    let freeze = reads.load(Ordering::Relaxed);
+    if first != source
+        || repeated != first
+        || layer > 64
+        || repeat != 0
+        || compared > 64
+        || freeze != 0
+    {
+        return Err(format!(
+            "Expected one read per visible row and lazy clone. Layer {layer}, repeat {repeat}, source {compared}, freeze {freeze}"
+        ));
+    }
+    Ok(())
+}
+
+/// A feathered inverse mask must stay sparse even against the edge of a crop.
+/// # Errors
+/// Returns lost coverage, incorrect edge rounding or full-canvas allocation.
+#[test]
+fn sparse_inverted_feather() -> Result<(), String> {
+    use pancake::retouch::{Mask, Refinement};
+    let crop = Bounds::new(5, 7, 512, 512)?;
+    let mut mask = Mask::empty(crop);
+    mask.set(5, 7, u16::MAX)?;
+    mask.invert();
+    let result = mask.refine(1, Refinement::Feather)?;
+    if result.at(5, 7) != 49151 || result.at(500, 500) != u16::MAX || result.bytes() > 8192 {
+        return Err(format!(
+            "Feather must preserve implicit fill and edge rounding, got {} bytes",
+            result.bytes()
+        ));
+    }
+    Ok(())
+}
+
+/// Critical vertices after the old 512-sample cutoff must survive selection.
+/// # Errors
+/// Returns a rejected lasso or a lost corner.
+#[test]
+fn precise_long_lasso() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    edit_command(&mut editor, "workspace-tool", "lasso", [0.0; 3])?;
+    let mut path = vec![[1.0, 1.0], [22.0, 1.0], [22.0, 14.0], [1.0, 14.0]];
+    for i in 0..510_u16 {
+        path.push([1.0, 14.0 - f32::from(i) / 40.0]);
+    }
+    editor.replay_gesture(&path)?;
+    if editor
+        .document()
+        .selection()
+        .is_none_or(|area| area.at(19, 3) == 0)
+    {
+        return Err("Lasso discarded the top-right vertex".into());
+    }
+    Ok(())
+}
+
+/// A repeated identical pen sample must not request an expensive unchanged raster.
+/// # Errors
+/// Returns an input or preview mismatch.
+#[test]
+fn incremental_gesture_matches_replay() -> Result<(), String> {
+    use pancake::retouch::{Input, Update};
+    let mut editor = workspace_edit()?;
+    editor.pin(1)?;
+    let mut samples = Vec::new();
+    let mut last = Vec::new();
+    for (action, x, p) in [("down", 2.0, 0.3), ("move", 7.0, 0.7), ("move", 15.0, 1.0)] {
+        edit_command(&mut editor, action, "", [x, 5.0, p])?;
+        samples.push(Dab::at(x, 5.0, p)?);
+        last = editor.preview([24, 16], None)?.1.pixels;
+    }
+    let duplicate = editor.input(&Input {
+        action: "move".into(),
+        text: String::new(),
+        numbers: [15.0, 5.0, 1.0],
+        zoom: None,
+    })?;
+    edit_command(&mut editor, "up", "", [15.0, 5.0, 1.0])?;
+    let mut brush = Brush::hard(36);
+    brush.hardness = 39321;
+    let expected = brush.rasterize(editor.document().crop(), &samples)?;
+    let actual = editor
+        .document()
+        .repairs()
+        .first()
+        .ok_or("Missing stroke")?
+        .mask
+        .clone();
+    if duplicate != Update::State
+        || editor.preview([24, 16], None)?.1.pixels != last
+        || (0..16).any(|y| (0..24).any(|x| actual.at(x, y) != expected.at(x, y)))
+    {
+        return Err("Duplicate input, draft or stamp spacing changed".into());
+    }
+    Ok(())
+}
+
+/// The engine must enforce the same approval token as both presenters.
+/// # Errors
+/// Returns a stale commit or changed pixels after cancel, apply or undo.
+#[test]
+fn approve_only_displayed_tone() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    let before = editor.preview([24, 16], None)?.1.pixels;
+    edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
+    edit_command(&mut editor, "tone", "exposure", [25.0, 1.0, 0.0])?;
+    edit_command(&mut editor, "tone", "exposure", [75.0, 2.0, 0.0])?;
+    let preview = editor.preview([24, 16], None)?.1.pixels;
+    if edit_command(&mut editor, "mask", "tone", [0.0, 1.0, 0.0]).is_ok()
+        || editor.document().revision() != 0
+    {
+        return Err("A stale approval committed another adjustment.".into());
+    }
+    edit_command(&mut editor, "mask", "tone", [0.0, 2.0, 0.0])?;
+    if editor.preview([24, 16], None)?.1.pixels != preview || preview == before {
+        return Err("Applied pixels differed from the approved preview.".into());
+    }
+    edit_command(&mut editor, "history", "undo", [0.0; 3])?;
+    edit_command(&mut editor, "tone", "exposure", [100.0, 3.0, 0.0])?;
+    edit_command(&mut editor, "cancel", "", [0.0, 4.0, 0.0])?;
+    if editor.preview([24, 16], None)?.1.pixels != before || editor.document().revision() != 0 {
+        return Err("Cancelled preview survived undo.".into());
+    }
+    Ok(())
+}
+
+/// First use can occur in any order. Earlier durable files must keep their identities.
+/// # Errors
+/// Returns unexpected donor retention, lost redo history or corrupt recovery.
+#[test]
+fn checkpoint_uses_only_authored_capture_dependencies() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    let second = editor.add_donor(
+        "Near",
+        Arc::new(RgbImage::new(24, 16, vec![0.35; 24 * 16 * 3])?),
+        Affine::IDENTITY,
+        Encoding::Linear,
+    )?;
+    let captures = [1, second];
+    editor.pin(second)?;
+    editor.replay_gesture(&[[12.0, 8.0]])?;
+    let first = editor.recovery_snapshot(captures.into_iter());
+    if first.asset_count() != 2 {
+        return Err("Retained a donor that was only browsed.".into());
+    }
+    let mut files = vec![Vec::new(); 3];
+    for (index, file) in files.iter_mut().take(2).enumerate() {
+        first.write_asset(index, file)?;
+    }
+    editor.pin(1)?;
+    editor.replay_gesture(&[[6.0, 4.0]])?;
+    let expected = editor.document().render()?;
+    edit_command(&mut editor, "history", "undo", [0.0; 3])?;
+    let next = editor.recovery_snapshot(captures.into_iter());
+    let mut header = Vec::new();
+    next.write_checkpoint(&mut header)?;
+    next.write_asset(2, files.last_mut().ok_or("Missing test file")?)?;
+    let restore = |chunks: &[Vec<u8>]| {
+        Document::read_checkpoint_backed(
+            header.as_slice(),
+            |index| {
+                chunks
+                    .get(index)
+                    .map(Vec::as_slice)
+                    .ok_or_else(|| "Missing chunk".to_owned())
+            },
+            |_, _| Err("Small assets should remain resident".into()),
+        )
+    };
+    let mut restored = restore(&files)?;
+    if !restored.redo() || restored.render()?.samples() != expected.samples() {
+        return Err("A later checkpoint changed the identity of a prior donor.".into());
+    }
+    let _removed = files.last_mut().and_then(Vec::pop);
+    if restore(&files).is_ok() {
+        return Err("Accepted a truncated recovery asset.".into());
+    }
+    Ok(())
+}
+
+/// Compare sparse extrema and the two rounded feather passes with a dense reference.
+/// # Errors
+/// Returns a difference at the crop, tile boundary, or implicit fill.
+#[test]
+fn sparse_refinement_matches_dense_reference() -> Result<(), String> {
+    use pancake::retouch::{Mask, Refinement};
+    let crop = Bounds::new(60, 62, 72, 70)?;
+    let mut mask = Mask::empty(crop);
+    for x in 62..70 {
+        for y in 63..72 {
+            mask.set(x, y, if y == 66 { 12345 } else { u16::MAX })?;
+        }
+    }
+    mask.set(131, 131, 32000)?;
+    for operation in [Refinement::Feather, Refinement::Grow, Refinement::Contract] {
+        for radius in [1_u16, 4, 64] {
+            mask.invert();
+            let result = mask.refine(radius, operation)?;
+            let r = usize::from(radius);
+            let reduce = |values: Vec<u16>| -> Result<u16, String> {
+                match operation {
+                    Refinement::Grow => values
+                        .into_iter()
+                        .max()
+                        .ok_or_else(|| "Empty support".into()),
+                    Refinement::Contract => values
+                        .into_iter()
+                        .min()
+                        .ok_or_else(|| "Empty support".into()),
+                    Refinement::Feather => {
+                        let count =
+                            u32::try_from(values.len()).map_err(|error| error.to_string())?;
+                        let sum = values.into_iter().map(u32::from).sum::<u32>();
+                        u16::try_from(sum.checked_div(count).ok_or("Empty support")?)
+                            .map_err(|error| error.to_string())
+                    }
+                }
+            };
+            for x in [60_usize, 63, 64, 70, 100, 127, 128, 131] {
+                for y in [62_usize, 63, 67, 73, 126, 129, 131] {
+                    let mut rows = Vec::new();
+                    for row in y.saturating_sub(r).max(62)..=y.saturating_add(r).min(131) {
+                        rows.push(reduce(
+                            (x.saturating_sub(r).max(60)..=x.saturating_add(r).min(131))
+                                .map(|column| mask.at(column, row))
+                                .collect(),
+                        )?);
+                    }
+                    if result.at(x, y) != reduce(rows)? {
+                        return Err(format!(
+                            "{operation:?} at {x},{y} differs from the dense filter."
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Compare cached and cold display bytes through a continuing stroke and a fork.
+/// # Errors
+/// Returns stale display pages on commit, cancellation, undo or a new branch.
+#[test]
+fn retouch_tile_cache_matches_fresh_composite() -> Result<(), String> {
+    use pancake::retouch::Editor;
+    let crop = Bounds::new(5, 7, 384, 144)?;
+    let image = |value| RgbImage::new(384, 144, vec![value; 384 * 144 * 3]).map(Arc::new);
+    let mut doc = Document::new(image(0.25)?, crop)?;
+    let donor = doc.add_donor("Near capture", image(0.75)?, Affine::IDENTITY)?;
+    let mut editor = Editor::new(doc);
+    editor.pin(donor)?;
+    let grid = [192, 72];
+    let check = |editor: &Editor| -> Result<(), String> {
+        if editor.preview(grid, None)?.1.pixels != editor.committed_preview(grid)?.pixels {
+            return Err("The visible result differed from a fresh render.".into());
+        }
+        Ok(())
+    };
+    check(&editor)?;
+    for (action, x) in [
+        ("down", 18.0),
+        ("move", 99.0),
+        ("move", 208.0),
+        ("move", 351.0),
+    ] {
+        edit_command(&mut editor, action, "", [x, 66.0, 1.0])?;
+        let _draft = editor.preview(grid, None)?;
+    }
+    edit_command(&mut editor, "up", "", [351.0, 66.0, 1.0])?;
+    check(&editor)?;
+    edit_command(&mut editor, "history", "undo", [0.0; 3])?;
+    check(&editor)?;
+    editor.replay_gesture(&[[301.0, 110.0]])?;
+    check(&editor)?;
+    edit_command(&mut editor, "down", "", [70.0, 70.0, 1.0])?;
+    let _draft = editor.preview(grid, None)?;
+    edit_command(&mut editor, "cancel", "", [0.0; 3])?;
+    check(&editor)
+}

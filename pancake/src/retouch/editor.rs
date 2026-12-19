@@ -54,6 +54,8 @@ enum GestureTool {
 struct Gesture {
     /// Canonical samples in the reference canvas.
     points: Vec<Dab>,
+    /// Incremental stamp coverage for the paint tool.
+    stroke: Option<mask::Stroke>,
     /// Donor fixed on mouse or pen down.
     donor: Donor,
     /// Mode fixed on mouse or pen down.
@@ -80,6 +82,10 @@ struct BackgroundPreview {
 /// One editing workspace, with temporary tools held apart from the project revisions.
 #[derive(Debug)]
 pub struct Editor {
+    /// Independent result, source and original display caches.
+    displays: [super::render::DisplayCache; 3],
+    /// Stable append-only chunk order across successive recovery checkpoints.
+    recovery_order: Vec<Donor>,
     /// Complete history and original pixel ownership.
     pub(super) document: Document,
     /// Current brush or selection gesture.
@@ -119,7 +125,7 @@ pub struct Editor {
     /// Whether tone settings apply only to future strokes.
     tone_paint: bool,
     /// Feathered coverage previewed before a selection change is committed.
-    selection_preview: Option<Mask>,
+    selection_preview: Option<(u16, Mask)>,
     /// Offset before opening the source alignment editor.
     alignment_original: Option<[i32; 2]>,
     /// Source offset at the beginning of the active drag.
@@ -128,6 +134,8 @@ pub struct Editor {
     background: Option<BackgroundPreview>,
     /// Whether the current tone settings are previewed over the target area.
     tone_preview: bool,
+    /// Last processed interactive adjustment, echoed only with its rendered state.
+    tone_serial: i32,
     /// Last picked position used for diagnosis.
     position: [f32; 2],
     /// Anchor point to use on the next clone or heal stroke.
@@ -181,6 +189,8 @@ impl Editor {
         let crop = document.crop();
         Self {
             geometry: selection_geometry(&document),
+            displays: Default::default(),
+            recovery_order: Vec::new(),
             selection_mode: "replace",
             tone_paint: false,
             document,
@@ -208,6 +218,7 @@ impl Editor {
             alignment_start: [0; 2],
             background: None,
             tone_preview: false,
+            tone_serial: 0,
             position: [
                 real(crop.x().saturating_add(crop.width() / 2)).unwrap_or_default(),
                 real(crop.y().saturating_add(crop.height() / 2)).unwrap_or_default(),
@@ -226,6 +237,69 @@ impl Editor {
     #[must_use]
     pub const fn document(&self) -> &Document {
         &self.document
+    }
+
+    /// Omit decoded captures used only for browsing from crash recovery. Preserve every
+    /// history branch and give donors first used later a new immutable chunk number.
+    #[must_use]
+    pub fn recovery_snapshot(&mut self, browsed: impl Iterator<Item = Donor>) -> Document {
+        let mut snapshot = self.document.clone();
+        let mut omitted = browsed.collect::<std::collections::BTreeSet<_>>();
+        let _base = omitted.remove(&0);
+        for revision in &snapshot.revisions {
+            for repair in revision.edit.repairs() {
+                let _used = omitted.remove(&repair.donor);
+            }
+            if let super::Edit::Alignment { donor, .. } = revision.edit {
+                let _used = omitted.remove(&donor);
+            }
+        }
+        let mut slots = self
+            .recovery_order
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(slot, donor)| (donor, slot))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for index in 0..snapshot.assets.len() {
+            if !omitted.contains(&index) && !slots.contains_key(&index) {
+                let _new = slots.insert(index, self.recovery_order.len());
+                self.recovery_order.push(index);
+            }
+        }
+        snapshot.assets = self
+            .recovery_order
+            .iter()
+            .filter_map(|&id| self.document.assets.get(id).cloned())
+            .collect();
+        snapshot.asset_bytes = snapshot
+            .assets
+            .iter()
+            .map(|asset| asset.data.resident_bytes())
+            .sum();
+        if let Some(catalog) = &mut snapshot.captures {
+            for capture in &mut Arc::make_mut(catalog).originals {
+                capture.embedded = capture.embedded.and_then(|id| slots.get(&id).copied());
+            }
+        }
+        let remap = |id: &mut usize| {
+            if let Some(&slot) = slots.get(id) {
+                *id = slot;
+            }
+        };
+        for revision in &mut snapshot.revisions {
+            match &mut revision.edit {
+                super::Edit::Repair(repair) => remap(&mut Arc::make_mut(repair).donor),
+                super::Edit::Imported(repairs) => {
+                    for repair in repairs {
+                        remap(&mut Arc::make_mut(repair).donor);
+                    }
+                }
+                super::Edit::Alignment { donor, .. } => remap(donor),
+                super::Edit::Base | super::Edit::Selection => {}
+            }
+        }
+        snapshot
     }
 
     /// Update saved links while preserving the current repair tools.
@@ -591,13 +665,13 @@ impl Editor {
         {
             let mut draft = self.document.draft();
             let _applied = apply_brush(&mut draft, gesture)?;
-            draft.display_raster(bounds, View::Result, viewport, gain)?
+            draft.display_cached(bounds, View::Result, viewport, gain, &self.displays[0])?
         } else if let Some(background) = &self.background {
             let mut draft = self.document.draft();
             apply_background(&mut draft, background)?;
             return Ok((
                 bounds,
-                draft.display_raster(bounds, View::Result, viewport, gain)?,
+                draft.display_cached(bounds, View::Result, viewport, gain, &self.displays[0])?,
             ));
         } else if self.tone_preview {
             let mut draft = self.document.draft();
@@ -606,14 +680,15 @@ impl Editor {
                 self.document.selection().map(Arc::as_ref),
                 self.settings,
             )?;
-            draft.display_raster(bounds, View::Result, viewport, gain)?
+            draft.display_cached(bounds, View::Result, viewport, gain, &self.displays[0])?
         } else {
             self.document
-                .display_raster(bounds, self.view, viewport, gain)?
+                .display_cached(bounds, self.view, viewport, gain, &self.displays[0])?
         };
         if let Some(selection) = self
             .selection_preview
             .as_ref()
+            .map(|(_, mask)| mask)
             .or_else(|| self.document.selection().map(Arc::as_ref))
         {
             tint_selection(
@@ -678,7 +753,7 @@ impl Editor {
                 difference: false,
             });
         self.document
-            .display_raster(bounds, view, viewport, gain)
+            .display_cached(bounds, view, viewport, gain, &self.displays[1])
             .map(|raster| (bounds, raster))
     }
 
@@ -693,7 +768,7 @@ impl Editor {
     ) -> Result<(Bounds, Raster), String> {
         let (bounds, viewport) = self.preview_dimensions(viewport, region)?;
         self.document
-            .display_raster(bounds, View::Original, viewport, 1.0)
+            .display_cached(bounds, View::Original, viewport, 1.0, &self.displays[2])
             .map(|raster| (bounds, raster))
     }
 
@@ -809,6 +884,7 @@ impl Editor {
             "sample_point": self.anchor.filter(|_| self.tool == GestureTool::Paint && matches!(self.mode, Mode::Clone | Mode::Heal)),
             "background_preview": self.background.is_some(),
             "tone_preview": self.tone_preview,
+            "tone_serial": self.tone_serial,
             "brush": self.brush,
             "mode": self.mode,
             "settings": self.settings,
@@ -991,13 +1067,31 @@ impl Editor {
         })
     }
 
-    /// Apply one UI interaction on the document's owner thread.
-    ///
+    /// Restore the committed settings and acknowledge the cancelled draft.
+    fn cancel_preview(&mut self, serial: f32) {
+        self.tone_serial = serial.to_i32().unwrap_or_default();
+        if let Some(original) = self.alignment_original.take() {
+            self.settings.offset = original;
+        }
+        self.gesture = None;
+        self.background = None;
+        if self.tone_preview {
+            self.settings.tone = super::Tone::default();
+            self.status = "Tone preview cancelled".into();
+        }
+        self.tone_preview = false;
+    }
+
+    /// Keep commit and navigation bound to the displayed adjustment.
     /// # Errors
-    /// Rejects invalid input or an operation without required pixels or selection.
-    pub fn input(&mut self, input: &Input) -> Result<Update, String> {
-        let [x, y, pressure] = input.numbers;
-        let zoom = input.zoom.unwrap_or(1.0);
+    /// Rejects stale approval and competing edits during an adjustment.
+    fn validate_tone(&self, input: &Input) -> Result<(), String> {
+        if input.action == "mask"
+            && input.text == "tone"
+            && input.numbers[1].to_i32() != Some(self.tone_serial)
+        {
+            return Err("Wait for the latest tone preview before applying.".into());
+        }
         if self.tone_preview
             && !(matches!(
                 input.action.as_str(),
@@ -1006,12 +1100,28 @@ impl Editor {
         {
             return Err("Apply or cancel the tone preview first.".into());
         }
+        Ok(())
+    }
+
+    /// Apply one UI interaction on the document's owner thread.
+    ///
+    /// # Errors
+    /// Rejects invalid input or an operation without required pixels or selection.
+    pub fn input(&mut self, input: &Input) -> Result<Update, String> {
+        let [x, y, pressure] = input.numbers;
+        let zoom = input.zoom.unwrap_or(1.0);
+        self.validate_tone(input)?;
         match input.action.as_str() {
             "down" => {
                 self.begin([x, y], pressure, zoom)?;
                 Ok(Update::Image)
             }
             "move" => {
+                if self.gesture.as_ref().and_then(|g| g.points.last()).copied()
+                    == Some(Dab::at(x, y, pressure)?)
+                {
+                    return Ok(Update::State);
+                }
                 self.draw([x, y], pressure)?;
                 if self
                     .gesture
@@ -1028,16 +1138,7 @@ impl Editor {
                 Ok(Update::Image)
             }
             "cancel" => {
-                if let Some(original) = self.alignment_original.take() {
-                    self.settings.offset = original;
-                }
-                self.gesture = None;
-                self.background = None;
-                if self.tone_preview {
-                    self.settings.tone = super::Tone::default();
-                    self.status = "Tone preview cancelled".into();
-                }
-                self.tone_preview = false;
+                self.cancel_preview(y);
                 Ok(Update::Image)
             }
             "workspace-tool" => self.select_workspace_tool(&input.text),
@@ -1075,7 +1176,13 @@ impl Editor {
             "dismiss" => self.dismiss(),
             "align-drag" => {
                 self.align_drag(&input.text, [x, y])?;
-                Ok(Update::Image)
+                Ok(
+                    if matches!(input.text.as_str(), "begin" | "start-preview") {
+                        Update::State
+                    } else {
+                        Update::Image
+                    },
+                )
             }
             "suggest-source" | "accept-suggestion" => self.suggest(&input.action),
             "sample" => {
@@ -1305,8 +1412,12 @@ impl Editor {
             settings.set_offset(offset)?;
             self.clone_offset = Some(offset);
         }
+        let first = Dab::at(point[0], point[1], pressure)?;
         self.gesture = Some(Gesture {
-            points: vec![Dab::at(point[0], point[1], pressure)?],
+            points: vec![first],
+            stroke: (self.tool == GestureTool::Paint)
+                .then(|| mask::Stroke::new(brush, self.document.crop(), first))
+                .transpose()?,
             donor: if self.stack_paint() {
                 self.pinned
                     .ok_or("Choose a repair source before painting.")?
@@ -1354,6 +1465,12 @@ impl Editor {
                 if gesture.points.len() >= 32_767 {
                     return Err("The stroke contains too many pointer samples.".into());
                 }
+                if gesture.tool == GestureTool::Lasso && gesture.points.len() >= 2048 {
+                    return Ok(());
+                }
+                if let Some(stroke) = &mut gesture.stroke {
+                    stroke.extend(gesture.brush, point)?;
+                }
                 gesture.points.push(point);
             }
         }
@@ -1381,9 +1498,7 @@ impl Editor {
                 self.draw_area("Rectangle selection", Mask::rectangle(crop, rect)?)?;
             }
             GestureTool::Lasso => {
-                let step = gesture.points.len().div_ceil(512).max(1);
-                let vertices: Vec<_> = gesture.points.iter().step_by(step).copied().collect();
-                self.draw_area("Lasso selection", Mask::polygon(crop, &vertices)?)?;
+                self.draw_area("Lasso selection", Mask::polygon(crop, &gesture.points)?)?;
             }
             GestureTool::Paint => {
                 if !apply_brush(&mut self.document, &gesture)? {
@@ -1445,6 +1560,7 @@ impl Editor {
             }
             "tone" => {
                 self.tone_control(change, value)?;
+                self.tone_serial = input.numbers[1].to_i32().unwrap_or_default();
                 if self.mode == Mode::Tone && !self.tone_paint {
                     self.tone_preview = self.settings.tone != super::Tone::default();
                     self.status = if self.tone_preview {
@@ -1712,8 +1828,9 @@ impl Editor {
                     .document
                     .selection()
                     .ok_or("Select a region to refine.")?;
+                let radius = number(value, 0, 64)?;
                 self.selection_preview =
-                    Some(selection.refine(number(value, 0, 64)?, Refinement::Feather)?);
+                    Some((radius, selection.refine(radius, Refinement::Feather)?));
             }
             "invert" => {
                 let mut mask = self
@@ -1729,11 +1846,20 @@ impl Editor {
                     "grow" => (Refinement::Grow, "Grow selection"),
                     _ => (Refinement::Contract, "Shrink selection"),
                 };
-                let mask = self
-                    .document
-                    .selection()
-                    .ok_or("Select a region to refine.")?
-                    .refine(number(value, 0, 64)?, method)?;
+                let radius = number(value, 0, 64)?;
+                let mask = if method == Refinement::Feather
+                    && let Some((_, mask)) = self
+                        .selection_preview
+                        .take()
+                        .filter(|(size, _)| *size == radius)
+                {
+                    mask
+                } else {
+                    self.document
+                        .selection()
+                        .ok_or("Select a region to refine.")?
+                        .refine(radius, method)?
+                };
                 self.select(name, mask)?;
             }
             "fill" => {
@@ -1884,7 +2010,12 @@ fn apply_background(document: &mut Document, preview: &BackgroundPreview) -> Res
 /// # Errors
 /// Returns invalid gesture geometry or inconsistent source or mask data.
 fn apply_brush(document: &mut Document, gesture: &Gesture) -> Result<bool, String> {
-    let mut mask = gesture.brush.rasterize(document.crop(), &gesture.points)?;
+    let mut mask = gesture
+        .stroke
+        .as_ref()
+        .ok_or("Missing brush coverage.")?
+        .mask
+        .clone();
     if let Some(selection) = &gesture.selection {
         mask.clip_brush(selection)?;
     }
@@ -1933,9 +2064,28 @@ fn tint_selection(
         .div_ceil(columns)
         .max(bounds.height().div_ceil(rows))
         .max(1);
+    let Some(area) = mask
+        .active_bounds()
+        .and_then(|rect| super::intersection(rect, bounds))
+    else {
+        return Ok(());
+    };
+    let left = area.x().saturating_sub(bounds.x()).div_ceil(step);
+    let top = area.y().saturating_sub(bounds.y()).div_ceil(step);
     let [width, _] = raster.size;
-    for (y, row) in raster.pixels.chunks_exact_mut(width).enumerate() {
-        for (x, pixel) in row.iter_mut().enumerate() {
+    for (y, row) in raster
+        .pixels
+        .chunks_exact_mut(width)
+        .enumerate()
+        .skip(top)
+        .take(area.height().div_ceil(step))
+    {
+        for (x, pixel) in row
+            .iter_mut()
+            .enumerate()
+            .skip(left)
+            .take(area.width().div_ceil(step))
+        {
             let x = bounds.x().saturating_add(x.saturating_mul(step));
             let y = bounds.y().saturating_add(y.saturating_mul(step));
             let coverage = mask.at(x, y);

@@ -66,6 +66,15 @@ pub(super) struct Retouch {
 }
 
 impl Retouch {
+    /// Update the committed document's unsaved state.
+    fn set_dirty(&mut self, document: u32, dirty: bool) {
+        if dirty {
+            let _new = self.dirty.insert(document);
+        } else {
+            let _previous = self.dirty.remove(&document);
+        }
+    }
+
     /// Whether selections and exports currently target the editor.
     pub(super) const fn active(&self) -> bool {
         self.active.is_some()
@@ -333,6 +342,9 @@ enum Reply {
     Comparison {
         /// Document being compared.
         document: u32,
+        /// Exact region the pixels describe in first-frame coordinates.
+        #[serde(default)]
+        bounds: Option<[usize; 4]>,
         /// Source whose pixels are enclosed in this event.
         label: Option<String>,
         /// The raster belongs to the immutable before view.
@@ -355,7 +367,15 @@ enum Reply {
         /// Whether the preview can be used for painting.
         success: bool,
     },
-    /// Invalid asset, edit, or platform file error.
+    /// Current status of a recovery write independent of the active gesture.
+    #[serde(rename = "retouch-recovery-status")]
+    Recovery {
+        /// Document being checkpointed.
+        document: u32,
+        /// Empty after successful publication.
+        message: String,
+    },
+    /// The command could not complete.
     #[serde(rename = "retouch-error")]
     Error {
         /// Document associated with the message.
@@ -394,7 +414,6 @@ pub(super) fn receive(
     let Ok(reply) = serde_json::from_str::<Reply>(serialized) else {
         return Ok(false);
     };
-    let failure = matches!(&reply, Reply::Error { .. });
     match reply {
         Reply::State {
             document,
@@ -419,6 +438,11 @@ pub(super) fn receive(
                 return Ok(true);
             }
             let [_, _, width, height] = output_bounds.unwrap_or(bounds);
+            let previous = (
+                session.retouch.dirty.contains(&document),
+                session.retouch.pending_preview,
+            );
+            let entering = opening || !value::<bool>(window, "retouch-ready")?;
             let _previous = session.retouch.snapshots.insert(
                 document,
                 Snapshot {
@@ -430,11 +454,7 @@ pub(super) fn receive(
                     has_selection,
                 },
             );
-            if dirty {
-                let _new = session.retouch.dirty.insert(document);
-            } else {
-                let _before = session.retouch.dirty.remove(&document);
-            }
+            session.retouch.set_dirty(document, dirty);
             if opening {
                 opened_workfile(session, window, document, stack_project.as_deref())?;
             }
@@ -446,17 +466,17 @@ pub(super) fn receive(
                     view::picture(window, rgba(pixels, width, height)?, bounds, detailed)?;
                 }
             }
-            session
-                .retouch
-                .present_target(window, session.jobs.retained_id(window)?)?;
-            if session.retouch.active == Some(document) {
-                capture_rows(session, window, document)?;
-                session.jobs.retouch_thumbnails(window, &session.host)?;
-            }
-            session.retouch.notify_unsaved(&session.host)?;
+            present_snapshot(
+                session,
+                window,
+                document,
+                entering,
+                previous != (dirty, session.retouch.pending_preview),
+            )?;
         }
         Reply::Comparison {
             document,
+            bounds,
             label,
             original,
             detailed,
@@ -464,9 +484,26 @@ pub(super) fn receive(
             preview_height,
         } => {
             if session.retouch.active == Some(document) {
+                if detailed && bounds != view::detail(window)? {
+                    return Ok(true);
+                }
                 let raster = rgba(pixels, preview_width, preview_height)?;
                 present_comparison(window, raster, detailed, original, label.as_deref())?;
             }
+        }
+        other => present_notice(session, window, other)?,
+    }
+    Ok(true)
+}
+
+/// Dispatch notices that carry no display pixels.
+/// # Errors
+/// Returns an unavailable window control or an incorrectly routed raster.
+fn present_notice(session: &Session, window: &ComponentInstance, reply: Reply) -> UiResult {
+    let failure = matches!(&reply, Reply::Error { .. });
+    match reply {
+        Reply::State { .. } | Reply::Comparison { .. } => {
+            return Err("Unexpected image in Retouch notice.".into());
         }
         Reply::CaptureFinished {
             document,
@@ -484,11 +521,39 @@ pub(super) fn receive(
                 text(window, "error-message", &message)?;
             }
         }
+        Reply::Recovery { document, message } => {
+            if session.retouch.active == Some(document) {
+                text(window, "retouch-recovery-status", &message)?;
+            }
+        }
         Reply::Error { document, message } | Reply::Status { document, message } => {
             present_file_feedback(&session.retouch, window, document, &message, failure)?;
         }
     }
-    Ok(true)
+    Ok(())
+}
+
+/// Refresh the source models on entry and unsaved status only when it changes.
+/// # Errors
+/// Returns a presentation or worker communication failure.
+fn present_snapshot(
+    session: &mut Session,
+    window: &ComponentInstance,
+    document: u32,
+    entering: bool,
+    changed: bool,
+) -> UiResult {
+    session
+        .retouch
+        .present_target(window, session.jobs.retained_id(window)?)?;
+    if entering && session.retouch.active == Some(document) {
+        capture_rows(session, window, document)?;
+        session.jobs.retouch_thumbnails(window, &session.host)?;
+    }
+    if entering || changed {
+        session.retouch.notify_unsaved(&session.host)?;
+    }
+    Ok(())
 }
 
 /// Route the immutable original and the selected source to separate views.
@@ -644,6 +709,13 @@ pub(super) fn input(session: &mut Session, window: &ComponentInstance, args: &[V
     let input = view::input(args)?;
     if session.retouch.active.is_none() {
         return Ok(());
+    }
+    if input.action == "tone"
+        && !session.retouch.pending_preview
+        && value::<bool>(window, "pending-edit")?
+    {
+        session.retouch.pending_preview = true;
+        session.retouch.notify_unsaved(&session.host)?;
     }
     match input.action.as_str() {
         "alternate" => {

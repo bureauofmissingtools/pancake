@@ -259,7 +259,8 @@ reference-canvas points and tool in a JSON file. Optional settings include
 `donor`, `size` in image pixels, `sample` for Clone or Heal, and `exposure` in
 hundredths of a stop for Tone. Use `retouch edit … select` with a grayscale PNG
 to commit a selection, or `deselect` to clear it. Rectangle and lasso gestures
-accept `selection_mode` values of `replace`, `add` or `subtract`. Use
+accept `selection_mode` values of `replace`, `add` or `subtract`. Lasso
+replay keeps all supplied vertices up to the 2,048-point gesture limit. Use
 `refine feather --radius 4` to soften an edge by four pixels. Other operations
 are `grow`, `contract` and `invert`. The radius range is 1–64 image pixels.
 

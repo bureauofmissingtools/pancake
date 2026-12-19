@@ -225,3 +225,37 @@ fn require(condition: bool, message: &str) -> Result<(), String> {
         Err(message.into())
     }
 }
+
+/// Large flatten operations must offer cancellation before the encoder runs.
+/// # Errors
+/// Returns missing intermediate cancellation or a published partial artifact.
+#[test]
+fn cancel_between_render_bands() -> TestResult {
+    let base = Arc::new(RgbImage::new(32, 512, vec![0.5; 32 * 512 * 3])?);
+    let editor = Editor::new(Document::new(base, Bounds::new(0, 0, 32, 512)?)?);
+    let cooperative = |cancel: bool| {
+        cubecl::future::block_on(pancake::retouch::delivery::encode_cooperative(
+            &editor,
+            photo(),
+            async |done, total| !cancel || done == 0 || done == total,
+        ))
+    };
+    require(
+        cooperative(true).is_err(),
+        "Cooperative export ignored cancellation.",
+    )?;
+    require(
+        cooperative(false)? == encode(&editor, photo(), |_, _| true)?,
+        "Browser and desktop encoded different pixels.",
+    )?;
+    let mut interrupted = false;
+    let result = encode(&editor, photo(), |done, total| {
+        interrupted = done > 0 && done < total;
+        !interrupted
+    });
+    require(
+        interrupted && result.is_err(),
+        "Render must allow cancellation between bands.",
+    )?;
+    Ok(())
+}

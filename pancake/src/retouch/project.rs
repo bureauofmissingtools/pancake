@@ -17,6 +17,47 @@ use super::{
 mod linked;
 pub use linked::{LinkedProject, ProjectSource};
 
+/// Incremental, checksummed asset encoder for cooperative recovery publication.
+#[derive(Debug)]
+pub struct AssetStream {
+    /// Immutable image, shared with the frozen checkpoint.
+    data: super::storage::RasterData,
+    /// Next full-precision sample to encode.
+    offset: usize,
+    /// Digest over profile and samples, consumed once at the end.
+    hash: Option<Sha256>,
+}
+
+impl AssetStream {
+    /// Encode a bounded group of pages, then the checksum, then return an empty buffer.
+    /// # Errors
+    /// Returns a missing or incomplete backing range.
+    pub fn next_chunk(&mut self) -> Result<Vec<u8>, String> {
+        let [width, height] = self.data.size();
+        let remaining = width.saturating_mul(height).saturating_sub(self.offset);
+        if remaining == 0 {
+            return Ok(self
+                .hash
+                .take()
+                .map_or_else(Vec::new, |hash| hash.finalize().to_vec()));
+        }
+        let count = remaining.min(super::PAGE_PIXELS.saturating_mul(16));
+        let mut pixels = vec![[0.0; 3]; count];
+        self.data.read_range(self.offset, &mut pixels)?;
+        let mut bytes = Vec::with_capacity(size_of_val(pixels.as_slice()));
+        if self.offset == 0 {
+            bytes.extend_from_slice(self.data.profile().unwrap_or_default());
+        }
+        bytes.extend(pixels.into_iter().flatten().flat_map(f32::to_le_bytes));
+        self.hash
+            .as_mut()
+            .ok_or("Asset stream already closed.")?
+            .update(&bytes);
+        self.offset = self.offset.saturating_add(count);
+        Ok(bytes)
+    }
+}
+
 /// File signature and major schema version.
 const MAGIC: [u8; 8] = *b"PCAKE\0\x04\n";
 /// Earlier workfiles serialized layer order without IDs.
@@ -279,24 +320,25 @@ impl Document {
     /// # Errors
     /// Returns a missing asset, storage, or writer error.
     pub fn write_asset(&self, index: usize, target: &mut impl Write) -> Result<(), String> {
-        let asset = self.asset(index)?;
-        let mut hash = Sha256::new();
-        if let Some(profile) = asset.data.profile() {
-            hash.update(profile);
-            target.write_all(profile).map_err(string)?;
+        let mut stream = self.asset_stream(index)?;
+        loop {
+            let bytes = stream.next_chunk()?;
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            target.write_all(&bytes).map_err(string)?;
         }
-        asset.data.pages(|pixels| {
-            let mut data = Vec::with_capacity(size_of_val(pixels));
-            data.extend(
-                pixels
-                    .iter()
-                    .flatten()
-                    .flat_map(|sample| sample.to_le_bytes()),
-            );
-            hash.update(&data);
-            target.write_all(&data).map_err(string)
-        })?;
-        target.write_all(&hash.finalize()).map_err(string)
+    }
+
+    /// Begin encoding one immutable chunk file without holding a document borrow.
+    /// # Errors
+    /// Returns a missing asset.
+    pub fn asset_stream(&self, index: usize) -> Result<AssetStream, String> {
+        Ok(AssetStream {
+            data: self.asset(index)?.data.clone(),
+            offset: 0,
+            hash: Some(Sha256::new()),
+        })
     }
 
     /// Load from validated project bytes.
@@ -422,6 +464,33 @@ impl Document {
         validate_manifest(&manifest, !cfg!(target_family = "wasm"))?;
         Self::restore(manifest, |index, record| {
             read_storage(&mut asset(index)?, record, index)
+        })
+    }
+
+    /// Validate every checkpoint chunk, retaining large donor files as seekable pages.
+    ///
+    /// # Errors
+    /// Rejects incomplete data, invalid hashes or unavailable backing storage.
+    pub fn read_checkpoint_backed<R: Read>(
+        mut header: impl Read,
+        mut asset: impl FnMut(usize) -> Result<R, String>,
+        mut backing: impl FnMut(usize, usize) -> Result<Box<dyn super::RasterBacking>, String>,
+    ) -> Result<Self, String> {
+        let manifest = read_manifest(&mut header)?;
+        validate_manifest(&manifest, true)?;
+        Self::restore(manifest, |index, record| {
+            let mut input = asset(index)?;
+            if index == 0
+                || sample_count(record)?.saturating_mul(4) <= super::storage::DONOR_RESIDENT_LIMIT
+            {
+                return read_asset(&mut input, record).map(super::storage::RasterData::Resident);
+            }
+            let profile = read_asset_chunks(&mut input, record, |_| Ok(()))?;
+            super::storage::RasterData::paged(
+                record.size,
+                profile,
+                backing(index, record.profile_bytes)?,
+            )
         })
     }
 

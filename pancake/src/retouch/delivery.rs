@@ -145,6 +145,45 @@ pub fn encode(
     Ok(output.into_inner())
 }
 
+/// Yield the browser event loop between the same strips used by desktop delivery.
+/// # Errors
+/// Returns cancellation, invalid options, a failed source read or an encoder error.
+pub async fn encode_cooperative(
+    editor: &Editor,
+    artifact: Artifact,
+    mut progress: impl AsyncFnMut(u32, u32) -> bool,
+) -> Result<Vec<u8>, String> {
+    artifact.validate()?;
+    if !progress(0, 1).await {
+        return Err("Export cancelled.".into());
+    }
+    let Artifact::Image {
+        format,
+        depth,
+        quality,
+    } = artifact
+    else {
+        return encode(editor, artifact, |_, _| true);
+    };
+    let document = editor.document();
+    let mut bands = super::render::Bands::new(document, document.crop(), super::View::Result)?;
+    while let Some((done, total)) = bands.advance()? {
+        if !progress(done, total.saturating_mul(2)).await {
+            return Err("Export cancelled.".into());
+        }
+    }
+    let mut output = EncodedBytes::new(artifact.encoded_limit());
+    let image = bands.finish()?.image;
+    if !progress(1, 2).await {
+        return Err("Export cancelled.".into());
+    }
+    format.encode(&mut output, &image, depth, quality)?;
+    if !progress(1, 1).await {
+        return Err("Export cancelled.".into());
+    }
+    Ok(output.into_inner())
+}
+
 /// Stage an artifact beside its destination without modifying an existing file.
 ///
 /// The caller chooses no-clobber or explicit replacement at publication time.
@@ -182,7 +221,9 @@ fn encode_into(
             depth,
             quality,
         } => {
-            let image = document.render()?;
+            let image = document
+                .render_with_progress(document.crop(), super::View::Result, &mut progress)?
+                .image;
             format.encode(output, &image, depth, quality)?;
         }
         Artifact::SelectionMask => editor.export_selection(output)?,

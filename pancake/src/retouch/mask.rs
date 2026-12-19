@@ -1,6 +1,7 @@
 //! Canonical image-space brush samples and sparse 16-bit masks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use num_traits::ToPrimitive as _;
 use serde::{Deserialize, Serialize};
@@ -133,48 +134,11 @@ impl Brush {
         if points.len() > MAX_POINTS || points.iter().any(|point| !near_canvas(*point, bounds)) {
             return Err("Stroke coordinates exceed the permitted canvas or sample count.".into());
         }
-        let mut mask = Mask::empty(bounds);
-        let spacing = (f32::from(self.diameter) * alpha(self.spacing)).max(0.5);
-        let mut cursor = first.point();
-        let mut pressure = alpha(first.pressure);
-        let mut remaining = spacing;
-        let mut stamps = 1_usize;
-        self.stamp(&mut mask, cursor, pressure)?;
+        let mut stroke = Stroke::new(self, bounds, *first)?;
         for &point in rest {
-            let end = point.point();
-            let end_pressure = alpha(point.pressure);
-            let diff = [end[0] - cursor[0], end[1] - cursor[1]];
-            let length = diff[0].hypot(diff[1]);
-            let count = if remaining <= length {
-                ((length - remaining) / spacing)
-                    .floor()
-                    .to_usize()
-                    .ok_or("Stroke exceeds the brush stamp budget.")?
-                    .saturating_add(1)
-            } else {
-                0
-            };
-            stamps = stamps.saturating_add(count);
-            if stamps > MAX_STAMPS {
-                return Err("Stroke exceeds the brush stamp budget.".into());
-            }
-            for _ in 0..count {
-                let ratio = remaining / length;
-                self.stamp(
-                    &mut mask,
-                    [
-                        diff[0].mul_add(ratio, cursor[0]),
-                        diff[1].mul_add(ratio, cursor[1]),
-                    ],
-                    (end_pressure - pressure).mul_add(ratio, pressure),
-                )?;
-                remaining += spacing;
-            }
-            remaining -= length;
-            cursor = end;
-            pressure = end_pressure;
+            stroke.extend(self, point)?;
         }
-        Ok(mask)
+        Ok(stroke.mask)
     }
 
     /// Deposit one clipped dab, using smooth coverage at the feather.
@@ -224,6 +188,85 @@ impl Brush {
     }
 }
 
+/// Interpolation state retained across live updates. The mask stores unclipped coverage.
+#[derive(Debug)]
+pub(super) struct Stroke {
+    /// Sparse stamp coverage before the selection is applied.
+    pub(super) mask: Mask,
+    /// Last accepted pen position.
+    previous: Dab,
+    /// Distance to the next stamp, carried across event batches.
+    remaining: f32,
+    /// Cumulative stamp count including the initial point.
+    stamps: usize,
+}
+
+impl Stroke {
+    /// Start a new path in the retained crop.
+    /// # Errors
+    /// Rejects an out-of-range first point or invalid tile address.
+    pub(super) fn new(brush: Brush, bounds: Bounds, first: Dab) -> Result<Self, String> {
+        if !near_canvas(first, bounds) {
+            return Err("Stroke coordinates exceed the permitted canvas or sample count.".into());
+        }
+        let mut mask = Mask::empty(bounds);
+        brush.stamp(&mut mask, first.point(), alpha(first.pressure))?;
+        Ok(Self {
+            mask,
+            previous: first,
+            remaining: (f32::from(brush.diameter) * alpha(brush.spacing)).max(0.5),
+            stamps: 1,
+        })
+    }
+
+    /// Rasterize only the new segment with the stroke's original spacing.
+    /// # Errors
+    /// Rejects invalid geometry or too many stamps.
+    pub(super) fn extend(&mut self, brush: Brush, point: Dab) -> Result<(), String> {
+        if !near_canvas(point, self.mask.bounds) {
+            return Err("Stroke coordinates exceed the permitted canvas or sample count.".into());
+        }
+        let cursor = self.previous.point();
+        let pressure = alpha(self.previous.pressure);
+        let mut remaining = self.remaining;
+        let spacing = (f32::from(brush.diameter) * alpha(brush.spacing)).max(0.5);
+        let end = point.point();
+        let end_pressure = alpha(point.pressure);
+        let diff = [end[0] - cursor[0], end[1] - cursor[1]];
+        let length = diff[0].hypot(diff[1]);
+        let count = if remaining <= length {
+            ((length - remaining) / spacing)
+                .floor()
+                .to_usize()
+                .ok_or("Stroke exceeds the brush stamp budget.")?
+                .saturating_add(1)
+        } else {
+            0
+        };
+        self.stamps = self.stamps.saturating_add(count);
+        if self.stamps > MAX_STAMPS {
+            return Err("Stroke exceeds the brush stamp budget.".into());
+        }
+        for _ in 0..count {
+            let ratio = remaining / length;
+            brush.stamp(
+                &mut self.mask,
+                [
+                    diff[0].mul_add(ratio, cursor[0]),
+                    diff[1].mul_add(ratio, cursor[1]),
+                ],
+                (end_pressure - pressure).mul_add(ratio, pressure),
+            )?;
+            remaining += spacing;
+        }
+        remaining -= length;
+        self.previous = point;
+        self.remaining = remaining;
+
+        Ok(())
+    }
+}
+
 /// Reject distant coordinates that could force useless interpolation.
 fn near_canvas(point: Dab, bounds: Bounds) -> bool {
     let [x, y] = point.point();
@@ -244,7 +287,7 @@ pub struct Mask {
     /// Value in tiles that were never written.
     fill: u16,
     /// Materialized 64-square tiles, ordered by their packed reference origin.
-    tiles: BTreeMap<u32, Box<[u16]>>,
+    tiles: BTreeMap<u32, Arc<[u16]>>,
 }
 
 impl Mask {
@@ -325,6 +368,20 @@ impl Mask {
         .ok()
     }
 
+    /// Find the changed pages of two versions of the same brush. Equal shared
+    /// tiles need no recomposition, even when the stroke spans the entire canvas.
+    pub(super) fn changed_tiles(&self, other: &Self) -> Vec<Bounds> {
+        if self.fill != other.fill {
+            return vec![self.bounds];
+        }
+        self.tiles.keys().chain(other.tiles.keys().filter(|key| !self.tiles.contains_key(key)))
+            .filter(|key| !matches!((self.tiles.get(key), other.tiles.get(key)), (Some(a), Some(b)) if Arc::ptr_eq(a, b)))
+            .filter_map(|&key| {
+                let [x,y] = origin(key);
+                Bounds::new(x,y,TILE,TILE).ok()
+            }).collect()
+    }
+
     /// Tight support for lossless raster interchange, computed from populated tiles.
     pub(super) fn occupied_bounds(&self) -> Option<Bounds> {
         if self.fill != 0 {
@@ -388,8 +445,10 @@ impl Mask {
         let tile = self
             .tiles
             .entry(key)
-            .or_insert_with(|| vec![self.fill; TILE.saturating_mul(TILE)].into_boxed_slice());
-        *tile.get_mut(offset).ok_or("Invalid mask tile.")? = value;
+            .or_insert_with(|| vec![self.fill; TILE.saturating_mul(TILE)].into());
+        *Arc::make_mut(tile)
+            .get_mut(offset)
+            .ok_or("Invalid mask tile.")? = value;
         Ok(())
     }
 
@@ -397,7 +456,7 @@ impl Mask {
     pub fn invert(&mut self) {
         self.fill = OPAQUE.saturating_sub(self.fill);
         for tile in self.tiles.values_mut() {
-            for value in tile {
+            for value in Arc::make_mut(tile) {
                 *value = OPAQUE.saturating_sub(*value);
             }
         }
@@ -425,8 +484,8 @@ impl Mask {
     /// # Errors
     /// Rejects too few, too many, or invalid points.
     pub fn polygon(bounds: Bounds, points: &[Dab]) -> Result<Self, String> {
-        if !(3..=512).contains(&points.len()) || points.iter().any(|&p| !near_canvas(p, bounds)) {
-            return Err("Use 3 to 512 valid points to form a selection.".into());
+        if !(3..=2048).contains(&points.len()) || points.iter().any(|&p| !near_canvas(p, bounds)) {
+            return Err("Use 3 to 2048 valid points to form a selection.".into());
         }
         let mut mask = Self::empty(bounds);
         let edges = points
@@ -493,7 +552,7 @@ impl Mask {
         self.tiles.retain(|&key, tile| {
             let [left, top] = origin(key);
             let mut visible = false;
-            for (index, value) in tile
+            for (index, value) in Arc::make_mut(tile)
                 .iter_mut()
                 .enumerate()
                 .filter(|(_, value)| **value != 0)
@@ -521,26 +580,87 @@ impl Mask {
         if radius == 0 {
             return Ok(self.clone());
         }
-        let mut horizontal = Self::empty(self.bounds);
-        let mut output = Self::empty(self.bounds);
-        let (xs, ys) = axes(self.bounds);
         let distance = usize::from(radius);
-        for y in ys.clone() {
-            for x in xs.clone() {
-                let value = reduce(
-                    neighborhood(x, &xs, distance).map(|sample| self.at(sample, y)),
-                    operation,
-                );
-                horizontal.set(x, y, value)?;
+        self.pass(distance, operation, false)?
+            .pass(distance, operation, true)
+    }
+
+    /// Visit only tiles within one filter radius of stored exceptions to the fill.
+    /// A radius never exceeds one tile. Each output tile is produced exactly once.
+    /// # Errors
+    /// Returns invalid mask coordinates.
+    fn pass(&self, radius: usize, operation: Refinement, vertical: bool) -> Result<Self, String> {
+        let mut output = Self {
+            fill: self.fill,
+            ..Self::empty(self.bounds)
+        };
+        let mut tiles = BTreeSet::new();
+        for &key in self.tiles.keys() {
+            let [x, y] = origin(key);
+            let (u, v) = if vertical { (y, x) } else { (x, y) };
+            for start in [u.checked_sub(TILE), Some(u), u.checked_add(TILE)]
+                .into_iter()
+                .flatten()
+            {
+                let _added = tiles.insert((start, v));
             }
         }
-        for y in ys.clone() {
-            for x in xs.clone() {
-                let value = reduce(
-                    neighborhood(y, &ys, distance).map(|sample| horizontal.at(x, sample)),
-                    operation,
-                );
-                output.set(x, y, value)?;
+        let (xs, ys) = axes(self.bounds);
+        let (axis, lines) = if vertical { (ys, xs) } else { (xs, ys) };
+        let point = |u, v| if vertical { (v, u) } else { (u, v) };
+        for (start, line) in tiles {
+            let span = start.max(axis.start)..start.saturating_add(TILE).min(axis.end);
+            if span.is_empty() {
+                continue;
+            }
+            for v in line.max(lines.start)..line.saturating_add(TILE).min(lines.end) {
+                let sample = |at| {
+                    let (x, y) = point(at, v);
+                    self.at(x, y)
+                };
+                let mut queue = VecDeque::new();
+                let mut sum = 0_u32;
+                let mut left = span.start.saturating_sub(radius).max(axis.start);
+                let mut next = left;
+                for u in span.clone() {
+                    let window = neighborhood(u, &axis, radius);
+                    while next < window.end {
+                        let value = sample(next);
+                        if operation == Refinement::Feather {
+                            sum = sum.saturating_add(u32::from(value));
+                        } else {
+                            while queue.back().is_some_and(|&(_, prior)| {
+                                if operation == Refinement::Grow {
+                                    prior <= value
+                                } else {
+                                    prior >= value
+                                }
+                            }) {
+                                let _removed = queue.pop_back();
+                            }
+                            queue.push_back((next, value));
+                        }
+                        next = next.saturating_add(1);
+                    }
+                    let value = if operation == Refinement::Feather {
+                        while left < window.start {
+                            sum = sum.saturating_sub(u32::from(sample(left)));
+                            left = left.saturating_add(1);
+                        }
+                        sum.checked_div(window.len().to_u32().unwrap_or_default())
+                            .and_then(|v| v.to_u16())
+                            .ok_or("Invalid feather support.")?
+                    } else {
+                        while queue.front().is_some_and(|&(at, _)| at < window.start) {
+                            let _removed = queue.pop_front();
+                        }
+                        queue.front().ok_or("Invalid mask support.")?.1
+                    };
+                    if value != self.fill {
+                        let (x, y) = point(u, v);
+                        output.set(x, y, value)?;
+                    }
+                }
             }
         }
         Ok(output)
@@ -614,25 +734,6 @@ fn neighborhood(
             .saturating_add(radius)
             .saturating_add(1)
             .min(extent.end)
-}
-
-/// Reduce coverage along one mask axis.
-fn reduce(values: impl Iterator<Item = u16>, operation: Refinement) -> u16 {
-    match operation {
-        Refinement::Grow => values.max().unwrap_or_default(),
-        Refinement::Contract => values.min().unwrap_or_default(),
-        Refinement::Feather => {
-            let (sum, count) = values.fold((0_u32, 0_u32), |(sum, count), value| {
-                (
-                    sum.saturating_add(u32::from(value)),
-                    count.saturating_add(1),
-                )
-            });
-            sum.checked_div(count)
-                .and_then(|result| u16::try_from(result).ok())
-                .unwrap_or_default()
-        }
-    }
 }
 
 /// Resolve the tile address without indexing by pointer coordinates.

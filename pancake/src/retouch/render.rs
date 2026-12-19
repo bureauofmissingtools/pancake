@@ -1,6 +1,7 @@
 //! Reference color compositor and cropped preview sampling.
 
-use std::sync::Arc;
+use crate::preview::Raster;
+use std::sync::{Arc, Mutex};
 
 use moxcms::TransformF32Executor;
 use num_traits::ToPrimitive as _;
@@ -189,6 +190,18 @@ impl Document {
     /// # Errors
     /// Rejects invalid or uncovered bounds, unavailable donors or unsupported profiles.
     pub fn render_region(&self, bounds: Bounds, view: View) -> Result<Region, String> {
+        self.render_with_progress(bounds, view, |_, _| true)
+    }
+
+    /// Render in cancellable bands without changing sample or color conversion order.
+    /// # Errors
+    /// Returns a rendering failure or cancellation before the next band.
+    pub(super) fn render_with_progress(
+        &self,
+        bounds: Bounds,
+        view: View,
+        mut progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<Region, String> {
         if intersection(self.crop, bounds) != Some(bounds) {
             return Err("The requested region lies outside the retained stack.".into());
         }
@@ -204,28 +217,13 @@ impl Document {
                 image: RgbImage::new(bounds.width(), bounds.height(), samples)?,
             });
         }
-        let base = self.asset(0)?;
-        let mut samples = Vec::new();
-        let count = bounds
-            .width()
-            .saturating_mul(bounds.height())
-            .saturating_mul(3);
-        samples
-            .try_reserve_exact(count)
-            .map_err(|error| error.to_string())?;
-        let prepared = Preparation::new(self, view)?;
-        let (xs, ys) = axes(bounds);
-        for top in ys.clone().step_by(128) {
-            let height = ys.end.saturating_sub(top).min(128);
-            // Keep a row strip so final delivery stays in encoder order.
-            let band = Bounds::new(xs.start, top, bounds.width(), height)?;
-            let tile = prepared.region(self, band)?;
-            samples.extend(tile.pixels.into_iter().flatten());
+        let mut bands = Bands::new(self, bounds, view)?;
+        while let Some((done, total)) = bands.advance()? {
+            if !progress(done, total) {
+                return Err("Export cancelled.".into());
+            }
         }
-        let mut image = RgbImage::new(bounds.width(), bounds.height(), samples)?;
-        image.set_icc_profile(base.data.profile().map(<[u8]>::to_vec));
-        image.metadata = self.base()?.metadata.clone();
-        Ok(Region { bounds, image })
+        bands.finish()
     }
 
     /// Fetch an exact aligned pixel for the eyedropper and donor scoring.
@@ -252,6 +250,75 @@ impl Document {
     }
 }
 
+/// A single frozen compositor shared by synchronous and cooperative export hosts.
+pub(super) struct Bands<'a> {
+    /// Immutable document that owns the source pixels.
+    document: &'a Document,
+    /// Color transforms and donor dependencies for the entire render.
+    prepared: Preparation<'a>,
+    /// Requested crop on the reference canvas.
+    bounds: Bounds,
+    /// Rows already composited in output order.
+    rows: usize,
+    /// Full precision storage consumed by the final encoder.
+    samples: Vec<f32>,
+}
+
+impl<'a> Bands<'a> {
+    /// Reserve output once and prepare the participating repairs.
+    /// # Errors
+    /// Returns insufficient space or unavailable source transforms.
+    pub(super) fn new(document: &'a Document, bounds: Bounds, view: View) -> Result<Self, String> {
+        let mut samples = Vec::new();
+        let count = bounds
+            .width()
+            .saturating_mul(bounds.height())
+            .saturating_mul(3);
+        samples
+            .try_reserve_exact(count)
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            document,
+            prepared: Preparation::new(document, view)?,
+            bounds,
+            rows: 0,
+            samples,
+        })
+    }
+
+    /// Append one strip and report progress if more pixels remain.
+    /// # Errors
+    /// Returns a source, geometry or conversion failure.
+    pub(super) fn advance(&mut self) -> Result<Option<(u32, u32)>, String> {
+        let height = self.bounds.height().saturating_sub(self.rows).min(128);
+        let band = Bounds::new(
+            self.bounds.x(),
+            self.bounds.y().saturating_add(self.rows),
+            self.bounds.width(),
+            height,
+        )?;
+        let tile = self.prepared.region(self.document, band)?;
+        self.samples.extend(tile.pixels.into_iter().flatten());
+        self.rows = self.rows.saturating_add(height);
+        Ok((self.rows < self.bounds.height()).then_some((
+            self.rows.to_u32().unwrap_or_default(),
+            self.bounds.height().to_u32().unwrap_or_default(),
+        )))
+    }
+
+    /// Restore the exact profile and metadata of the base image.
+    /// # Errors
+    /// Returns incomplete samples or an unavailable base.
+    pub(super) fn finish(self) -> Result<Region, String> {
+        let bounds = self.bounds;
+        let mut image = RgbImage::new(bounds.width(), bounds.height(), self.samples)?;
+        let base = self.document.base()?;
+        image.set_icc_profile(base.icc_profile().map(<[u8]>::to_vec));
+        image.metadata = base.metadata.clone();
+        Ok(Region { bounds, image })
+    }
+}
+
 /// Precompute profiles and support once per viewport or export.
 struct Preparation<'a> {
     /// Display or edit view selected by the presenter.
@@ -262,8 +329,6 @@ struct Preparation<'a> {
     repairs: Vec<PreparedRepair<'a>>,
     /// Donor needed by a comparison or diagnostic view.
     diagnostic: Option<(&'a Asset, Color)>,
-    /// Total dependency radius required by participating repairs.
-    halo: usize,
 }
 
 impl<'a> Preparation<'a> {
@@ -275,7 +340,7 @@ impl<'a> Preparation<'a> {
         let base = document.asset(0)?;
         let output = Color::new(base)?;
         let mut repairs = Vec::new();
-        let mut halo = 0_usize;
+
         for repair in document.repairs() {
             let present = matches!(
                 view,
@@ -288,7 +353,6 @@ impl<'a> Preparation<'a> {
                     }
             );
             if present && repair.strength > 0 {
-                halo = halo.saturating_add(radius(repair));
                 let donor =
                     document.asset(if matches!(repair.mode, Mode::Restore | Mode::Tone) {
                         0
@@ -299,6 +363,7 @@ impl<'a> Preparation<'a> {
                     donor.encoding == base.encoding && donor.data.profile() == base.data.profile();
                 repairs.push(PreparedRepair {
                     repair,
+                    support: repair.mask.active_bounds(),
                     donor,
                     same_encoding,
                     color: if same_encoding {
@@ -326,7 +391,6 @@ impl<'a> Preparation<'a> {
             output,
             repairs,
             diagnostic,
-            halo,
         })
     }
 
@@ -335,7 +399,18 @@ impl<'a> Preparation<'a> {
     /// # Errors
     /// Returns out-of-range tile geometry, allocation, or conversion errors.
     fn region(&self, document: &Document, region: Bounds) -> Result<Tile, String> {
-        let expanded = expand(region, document.crop, self.halo)?;
+        // Walk dependencies backwards. Only a later read can extend an earlier repair's support.
+        let mut expanded = region;
+        for item in self.repairs.iter().rev() {
+            let distance = radius(item.repair);
+            if distance > 0
+                && item
+                    .support
+                    .is_some_and(|b| intersection(b, expanded).is_some())
+            {
+                expanded = expand(expanded, document.crop, distance)?;
+            }
+        }
         let base = document.asset(0)?;
         let (xs, ys) = axes(expanded);
         let mut pixels = Vec::new();
@@ -425,6 +500,8 @@ impl<'a> Preparation<'a> {
 struct PreparedRepair<'a> {
     /// Description and sparse coverage.
     repair: &'a Repair,
+    /// Compute sparse support only once per draw.
+    support: Option<Bounds>,
     /// Immutable aligned source.
     donor: &'a Asset,
     /// Whether opaque donor samples can be transferred exactly.
@@ -440,9 +517,7 @@ impl PreparedRepair<'_> {
     /// Returns geometry, sample, or profile errors.
     fn apply(&self, output: &Color, tile: &mut Tile) -> Result<(), String> {
         let Some(bounds) = self
-            .repair
-            .mask
-            .active_bounds()
+            .support
             .and_then(|rect| intersection(tile.bounds, rect))
         else {
             return Ok(());
@@ -459,7 +534,7 @@ impl PreparedRepair<'_> {
                 let position = index(tile.bounds, x, y).ok_or("Invalid repair position.")?;
                 let original = tile.at(x, y).ok_or("Invalid repair pixel.")?;
                 let point = [real(x)?, real(y)?];
-                if let Some(rgb) = self.pixel(output, tile, point, original, coverage)? {
+                if let Some(rgb) = self.pixel(output, Some(tile), point, original, coverage)? {
                     changes.push((position, rgb));
                 }
             }
@@ -474,7 +549,7 @@ impl PreparedRepair<'_> {
     fn pixel(
         &self,
         output: &Color,
-        tile: &Tile,
+        tile: Option<&Tile>,
         point: [f32; 2],
         rgb: Pixel,
         coverage: f32,
@@ -516,11 +591,16 @@ impl PreparedRepair<'_> {
             Mode::Detail | Mode::Seamless | Mode::Heal => {
                 let extent = f32::from(settings.radius);
                 let low = donor_mean(self.donor, donor_color, source, extent)?.unwrap_or(donor);
-                let target = tile_mean(tile, output, point, extent)?.unwrap_or(current);
                 let basis = if mode == Mode::Detail {
                     current
                 } else {
-                    target
+                    tile_mean(
+                        tile.ok_or("Missing repair neighborhood.")?,
+                        output,
+                        point,
+                        extent,
+                    )?
+                    .unwrap_or(current)
                 };
                 adjusted_detail(basis, donor, low, mode)
             }
@@ -557,7 +637,7 @@ fn expand(region: Bounds, clip: Bounds, radius: usize) -> Result<Bounds, String>
 /// Neighborhood support for modes that read adjacent repair-input samples.
 fn radius(repair: &Repair) -> usize {
     match repair.mode {
-        Mode::Detail | Mode::Heal | Mode::Seamless => usize::from(repair.settings.radius),
+        Mode::Heal | Mode::Seamless => usize::from(repair.settings.radius),
         _ => 0,
     }
 }
@@ -816,16 +896,12 @@ impl Document {
     ///
     /// # Errors
     /// Returns missing depth or an invalid view region.
-    fn depth_raster(
-        &self,
-        bounds: Bounds,
-        size: [usize; 2],
-    ) -> Result<crate::preview::Raster, String> {
+    fn depth_raster(&self, bounds: Bounds, size: [usize; 2]) -> Result<Raster, String> {
         let depth = self
             .depth
             .as_ref()
             .ok_or("No automatic depth estimate is available.")?;
-        Ok(crate::preview::Raster {
+        Ok(Raster {
             size,
             pixels: depth.preview_at(bounds, size)?,
         })
@@ -841,7 +917,21 @@ impl Document {
         view: View,
         viewport: [u32; 2],
         gain: f32,
-    ) -> Result<crate::preview::Raster, String> {
+    ) -> Result<Raster, String> {
+        self.display_cached(bounds, view, viewport, gain, &DisplayCache::default())
+    }
+
+    /// Reuse the previous display grid, invalidating the union of removed and appended masks.
+    /// # Errors
+    /// Returns invalid raster geometry, conversion errors or an unavailable cache.
+    pub(super) fn display_cached(
+        &self,
+        bounds: Bounds,
+        view: View,
+        viewport: [u32; 2],
+        gain: f32,
+        cache: &DisplayCache,
+    ) -> Result<Raster, String> {
         if intersection(self.crop, bounds) != Some(bounds) {
             return Err("The preview extends outside the retained stack.".into());
         }
@@ -857,7 +947,74 @@ impl Document {
         if view == View::AutomaticDepth {
             return self.depth_raster(bounds, [width, height]);
         }
-        let mut pixels = vec![[0; 4]; width.saturating_mul(height)];
+        let key = (bounds, step, view, gain.to_bits());
+        let previous = cache.0.lock().map_err(|_| "Display cache unavailable.")?;
+        let matching = previous.as_ref().filter(|entry| entry.key == key);
+        let path = if view == View::Result {
+            self.repair_path().into_iter().cloned().collect()
+        } else {
+            Vec::new()
+        };
+        let damage = if let Some(last) = matching {
+            if view == View::Result {
+                last.damage(&path)
+            } else if matches!(
+                view,
+                View::Original
+                    | View::Aligned {
+                        difference: false,
+                        ..
+                    }
+            ) {
+                return Ok(Raster {
+                    size: [width, height],
+                    pixels: last.pixels.clone(),
+                });
+            } else {
+                vec![bounds]
+            }
+        } else {
+            vec![bounds]
+        };
+        let mut pixels = matching.map_or_else(
+            || vec![[0; 4]; width.saturating_mul(height)],
+            |entry| entry.pixels.clone(),
+        );
+        drop(previous);
+        if damage.is_empty() {
+            return Ok(Raster {
+                size: [width, height],
+                pixels,
+            });
+        }
+        self.fill_grid(key, [width, height], &damage, &mut pixels)?;
+        // Limit retained display storage even for extreme high-DPI viewports.
+        if pixels.len() <= 4 * 1024 * 1024 {
+            *cache.0.lock().map_err(|_| "Display cache unavailable.")? = Some(Displayed {
+                key,
+                path,
+                pixels: pixels.clone(),
+            });
+        }
+        Ok(Raster {
+            size: [width, height],
+            pixels,
+        })
+    }
+}
+
+impl Document {
+    /// Refresh damaged tiles at the actual display sampling interval.
+    /// # Errors
+    /// Returns an unavailable page, invalid pixel address or conversion failure.
+    fn fill_grid(
+        &self,
+        (bounds, step, view, gain): (Bounds, usize, View, u32),
+        [width, height]: [usize; 2],
+        damage: &[Bounds],
+        pixels: &mut [[u8; 4]],
+    ) -> Result<(), String> {
+        let gain = f32::from_bits(gain);
         let prepared = Preparation::new(self, view)?;
         let base = self.asset(0)?;
         let display = if matches!(
@@ -875,29 +1032,43 @@ impl Document {
         } else {
             None
         };
-        for y in (0..height).step_by(64) {
+        // Stream consecutive rows from broad paged donors. Sparse edits use small tiles.
+        let stripe = if prepared.diagnostic.is_some()
+            || prepared.repairs.iter().any(|r| {
+                r.support == Some(self.crop) && radius(r.repair) == 0 && r.repair.mode != Mode::Tone
+            }) {
+            1
+        } else {
+            64
+        };
+        let mut active = Vec::new();
+        for y in (0..height).step_by(stripe) {
             for x in (0..width).step_by(64) {
                 let px = bounds.x().saturating_add(x.saturating_mul(step));
                 let py = bounds.y().saturating_add(y.saturating_mul(step));
                 let view_width = width.saturating_sub(x).min(64);
-                let view_height = height.saturating_sub(y).min(64);
-                let w = view_width
-                    .saturating_sub(1)
-                    .saturating_mul(step)
-                    .saturating_add(1);
-                let h = view_height
-                    .saturating_sub(1)
-                    .saturating_mul(step)
-                    .saturating_add(1);
-                let region = Bounds::new(px, py, w, h)?;
-                let needs_repairs = prepared.repairs.iter().any(|repair| {
-                    repair
-                        .repair
-                        .mask
-                        .active_bounds()
-                        .is_some_and(|mask| intersection(mask, region).is_some())
-                });
-                let exact_tile = needs_repairs
+                let view_height = height.saturating_sub(y).min(stripe);
+                let span = |length: usize| {
+                    length
+                        .saturating_sub(1)
+                        .saturating_mul(step)
+                        .saturating_add(1)
+                };
+                let region = Bounds::new(px, py, span(view_width), span(view_height))?;
+                if !damage
+                    .iter()
+                    .any(|&rect| intersection(rect, region).is_some())
+                {
+                    continue;
+                }
+                active.clear();
+                active.extend(prepared.repairs.iter().filter(|item| {
+                    item.support
+                        .is_some_and(|rect| intersection(rect, region).is_some())
+                }));
+                let exact_tile = active
+                    .iter()
+                    .any(|item| radius(item.repair) > 0)
                     .then(|| prepared.region(self, region))
                     .transpose()?;
                 for row in 0..view_height {
@@ -908,7 +1079,7 @@ impl Document {
                             tile.at(cx, cy)
                                 .ok_or("The preview tile has a missing sample.")?
                         } else {
-                            prepared.display(exact(base, self.crop, cx, cy)?, cx, cy)?
+                            prepared.point(base, self.crop, &active, cx, cy)?
                         };
                         let index = y
                             .saturating_add(row)
@@ -930,9 +1101,107 @@ impl Document {
                 }
             }
         }
-        Ok(crate::preview::Raster {
-            size: [width, height],
-            pixels,
-        })
+        Ok(())
+    }
+}
+
+impl Preparation<'_> {
+    /// Evaluate a sample that does not depend on pixels in neighboring tiles.
+    /// # Errors
+    /// Returns an unavailable page or a color conversion failure.
+    fn point(
+        &self,
+        base: &Asset,
+        crop: Bounds,
+        active: &[&PreparedRepair<'_>],
+        cx: usize,
+        cy: usize,
+    ) -> Result<Pixel, String> {
+        let mut sample = exact(base, crop, cx, cy)?;
+        for item in active {
+            let repair = item.repair;
+            let coverage = mask::alpha(repair.mask.at(cx, cy)) * mask::alpha(repair.strength);
+            if coverage > 0.0
+                && let Some(next) =
+                    item.pixel(&self.output, None, [real(cx)?, real(cy)?], sample, coverage)?
+            {
+                sample = next;
+            }
+        }
+        self.display(sample, cx, cy)
+    }
+}
+
+/// One bounded raster per pane, owned by the editor, never serialized with the workfile.
+#[derive(Debug, Default)]
+pub(super) struct DisplayCache(Mutex<Option<Displayed>>);
+
+/// Cache identity includes the immutable repair prefix, crop, stride, view and display gain.
+#[derive(Debug)]
+struct Displayed {
+    /// Sampling and display settings.
+    key: (Bounds, usize, View, u32),
+    /// Immutable repair identities preserve branch and undo semantics.
+    path: Vec<Arc<Repair>>,
+    /// Untinted output before overlays.
+    pixels: Vec<[u8; 4]>,
+}
+
+impl Displayed {
+    /// Invalidate just the new stamp pages for a continuing stroke. For history
+    /// changes, include both sides of the branch back to the last shared repair.
+    fn damage(&self, path: &[Arc<Repair>]) -> Vec<Bounds> {
+        let common = self
+            .path
+            .iter()
+            .zip(path)
+            .take_while(|(a, b)| Arc::ptr_eq(a, b))
+            .count();
+        if common.saturating_add(1) == path.len()
+            && path.len() == self.path.len()
+            && let (Some(a), Some(b)) = (self.path.last(), path.last())
+            && (a.settings, a.mode, a.donor, a.strength)
+                == (b.settings, b.mode, b.donor, b.strength)
+        {
+            return a.mask.changed_tiles(&b.mask);
+        }
+        self.path
+            .iter()
+            .skip(common)
+            .chain(path.iter().skip(common))
+            .filter_map(|r| r.mask.active_bounds())
+            .collect()
+    }
+}
+
+/// A frozen composite evaluated only for pages requested by a spatial brush.
+#[derive(Debug)]
+pub(super) struct Frozen(pub(super) Document);
+
+impl super::RasterBacking for Frozen {
+    fn read(&self, first: usize, pixels: &mut [Pixel]) -> Result<(), String> {
+        let crop = self.0.crop;
+        let prepared = Preparation::new(&self.0, View::Result)?;
+        let mut output = pixels;
+        let mut at = first;
+        while !output.is_empty() {
+            let x = at.checked_rem(crop.width()).ok_or("Empty sample grid.")?;
+            let y = at.checked_div(crop.width()).ok_or("Empty sample grid.")?;
+            let count = output.len().min(crop.width().saturating_sub(x));
+            let row = Bounds::new(
+                crop.x().saturating_add(x),
+                crop.y().saturating_add(y),
+                count,
+                1,
+            )?;
+            let tile = prepared.region(&self.0, row)?;
+            let (target, rest) = output
+                .split_at_mut_checked(count)
+                .ok_or("Invalid clone page.")?;
+            target.copy_from_slice(&tile.pixels);
+            output = rest;
+            at = at.saturating_add(count);
+        }
+        Ok(())
     }
 }
