@@ -145,6 +145,15 @@ struct Link {
     reference: usize,
 }
 
+impl Link {
+    /// Test the provisional placement against the original frame footprint.
+    fn limited_motion(self, canvas: Bounds) -> bool {
+        // Even a locally convincing match must not give an unverified link
+        // unlimited influence over the common crop. Bound all four corners.
+        maps_agree_within(canvas, self.map, Transform::IDENTITY, 0.125, 0.0)
+    }
+}
+
 /// Pair evidence and allocations awaiting a successful warp.
 struct Candidate {
     /// Proposed map in the common canvas.
@@ -721,8 +730,11 @@ impl Alignment {
                     && let Some(reference) = &self.trusted
                     && reference.same_aspect
                 {
-                    let local = local
-                        .filter(|_| self.region.is_none() && self.sampling == Resampling::Cubic);
+                    let local = local.filter(|link| {
+                        self.region.is_none()
+                            && self.sampling == Resampling::Cubic
+                            && link.limited_motion(self.canvas)
+                    });
                     candidate.place_from(index, reference, &source, local);
                 }
                 return Ok(candidate);
@@ -1576,6 +1588,24 @@ mod tests {
                     "A distant placement needs fresh, independent motion evidence.".to_owned(),
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// A temporary placement must leave most of the canvas available in both axes.
+    /// # Errors
+    /// Returns invalid fixtures or a large unverified excursion.
+    #[test]
+    fn provisional_displacement_is_bounded_across_the_canvas() -> Result<(), String> {
+        let canvas = Bounds::new(0, 0, 256, 192)?;
+        let mut rotation = link(5, 0.0)?;
+        rotation.map =
+            Transform::affine(Affine::from_matrix([[0.98, -0.2, 0.0], [0.2, 0.98, 0.0]])?);
+        if !link(5, 30.0)?.limited_motion(canvas)
+            || link(5, 34.0)?.limited_motion(canvas)
+            || rotation.limited_motion(canvas)
+        {
+            return Err("A provisional map must stay close even at the far corners.".to_owned());
         }
         Ok(())
     }
