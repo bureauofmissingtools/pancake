@@ -1,5 +1,7 @@
 # Alignment geometry comparison
 
+Run the [alignment regression benchmark](regression.md) for the current Auto path, long stacks, independent holdout, and paired release checks.
+
 Pancake Auto, Lapstack, and OpenFocus received identical ordered three-frame
 brackets at 384 × 288. The reference was the first frame. Each moving frame
 had 80 independent interior landmarks. The error uses the actual applied

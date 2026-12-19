@@ -1,0 +1,125 @@
+{
+  "baseline": "7cfd1468cb9821093fb677c9c4a41f32defb0957",
+  "influx_revision": "b39c3a09134814e26644f0b2b0692d053d4ca9f4",
+  "dev": {
+    "first_seed": 10300,
+    "replicates": 10,
+    "videos": {
+      "lab_cars_shot1": [
+        55,
+        "e70a9fdf4f4512341d33635f3fff5b83d9a162cd40df2e54712f0d3cbf64e0b7"
+      ],
+      "equad_1_shot12": [
+        50,
+        "1e5238745e84d04ddc350783b9ba72e457e37727ab39ac3f82dbe70d4a1b87db"
+      ],
+      "palmer_2_shot9": [
+        35,
+        "ace0169404c3ca4b6b3d631e93ac2137e25d2c5607d09dfee40a727f153ff995"
+      ],
+      "church_shot11": [
+        127,
+        "5b28d94f11fc5e5cb819dd2aef11de39846159c531dc140b41c7a1159815233f"
+      ],
+      "lab_puppet_shot1": [
+        151,
+        "73c66233dbe02b7086fbe6500493d2ab3635b71f8aae19db218c9998368611c8"
+      ],
+      "hoboken_shot5": [
+        250,
+        "f9aae83c8dadea28613fd9da58fe2c0bcb82e2a1f232bbda24016ea82a32b9e1"
+      ],
+      "electrical_grid_shot3": [
+        34,
+        "30f574ebee8a9211462ffe2737fcb4031f72807b7d5ffe99190d0a7a176db3b0"
+      ],
+      "fountain_shot5": [
+        80,
+        "47f263e08aa64529339d38753ad80b168cd13f3b9f707cc15ffba8a60fa928f4"
+      ],
+      "ias_walk_shot2": [
+        80,
+        "8e5ad2c0edb70db6e2e9efc6de431abc918fada774e28679e8f55cf8ac671fde"
+      ],
+      "shrub_shot9": [
+        68,
+        "ea9208a847b0a02763f0197dcfe08de47f6840c279362555c5286e59b0462069"
+      ],
+      "statue_shot7": [
+        67,
+        "0bc5b0e767e667fe65b5ace8ddc5e5c71d43d27e3138248c4da1fbd4e2e9a2b2"
+      ],
+      "shrub_shot15": [
+        120,
+        "8e63e14f649b4fe6afd5d8db9bde1f9e809c355f2ff17b72ff1550cafc7a58e3"
+      ]
+    },
+    "renders": [
+      "infinigen_defocus_copy/31d89caf_0",
+      "infinigen_defocus_copy/1bfed3f0_2",
+      "infinigen_defocus_copy/651fdf95_1",
+      "infinigen_defocus_copy/774d3781_3",
+      "infinigen_defocus_copy/23ff7108_3",
+      "infinigen_defocus_copy/303ff5e6_2",
+      "infinigen_defocus_copy/6bc6eec_0",
+      "infinigen_defocus_copy/14482b0e_1",
+      "infinigen_defocus_copy/240db7ce_1",
+      "infinigen_defocus_copy/6a557126_0",
+      "infinigen_defocus_copy/8aedf2_0",
+      "infinigen_defocus_copy/1557c9a5_0"
+    ]
+  },
+  "holdout": {
+    "first_seed": 93100,
+    "replicates": 6,
+    "videos": {
+      "bike_shot8": [
+        105,
+        "ab61e7d3c65312460f6fb6f76ccba1ddca2de469fe77a7248e7903e24411b61b"
+      ],
+      "friend_2_shot2": [
+        17,
+        "fcec3c575982901abfdfce43c01b0a853c8eca927accbf01328d073b7267a438"
+      ],
+      "path_shot5": [
+        80,
+        "559de0869938ceb6b5c793ec65983eb97ab44c034665f2ac127ab18f58d43611"
+      ],
+      "tower_shot1": [
+        108,
+        "7eaecdbded77dea1885d9d9d11e157a7618b4c40b537cf4290fc925dbed0635d"
+      ],
+      "tower_shot10": [
+        72,
+        "fcf718fbf92880f9106eca3f7a91d477538192f0e634c4b6b1518fc113899665"
+      ],
+      "bike_shot9": [
+        65,
+        "83a63597972c86cafaecb76b710202543564547b39d618f90e86f13397ddd698"
+      ]
+    },
+    "renders": [
+      "infinigen_defocus_copy/a255c0f_3",
+      "infinigen_defocus_copy/9e1337e_1",
+      "infinigen_defocus_copy/240665d7_2",
+      "infinigen_defocus_copy/192ecd02_1",
+      "infinigen_defocus_copy/313f25f9_0",
+      "infinigen_defocus_copy/3d1c71f5_2",
+      "infinigen_defocus_copy/2d137d1f_0",
+      "infinigen_defocus_copy/26184e7d_3",
+      "infinigen_defocus_copy/57bcb1c7_2",
+      "infinigen_defocus_copy/5a9a4a4b_1",
+      "infinigen_defocus_copy/679cc842_0",
+      "infinigen_defocus_copy/577feefa_0"
+    ],
+    "hopper": [
+      30,
+      "3af004a55a5aadcbc2281cfb6acf12ff524ab0beeb703f03fbd15fe23db8decd"
+    ]
+  },
+  "encoded_corpus_sha256": {
+    "dev": "55f5ab811f43d0013837a7a2b92a911251073fedccf9b08d897dd9ca7edfd1ab",
+    "holdout": "195217d1f599ee425a5938a32ce6c31b7d8b63c27a3b43fc580d93170557ebf0",
+    "field": "98c202ea1c9647fda5d5879e13532837fba641e44a71700bf7e6348097c54f10"
+  }
+}

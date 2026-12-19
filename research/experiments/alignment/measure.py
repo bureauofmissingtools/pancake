@@ -33,7 +33,7 @@ ROLLOUT_HOLDOUT = tuple(zip(
     strict=True,
 ))
 BOKEHFORGE = (277, 280, 292)
-WARNED = {"uncertain", "fallback", "missing"}
+WARNED = {"provisional", "uncertain", "fallback", "missing"}
 POSE = re.compile(
     r"frame\s+(\d+):\s+dx=\s*([-+\d.]+)px dy=\s*([-+\d.]+)px "
     r"scale=([-+\d.]+) rot=([-+\d.]+) deg"
