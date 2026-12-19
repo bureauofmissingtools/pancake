@@ -106,7 +106,9 @@ def paired(previous, current):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("split", choices=["dev", "holdout", "field"])
+    parser.add_argument(
+        "split", choices=["dev", "holdout", "confirmation", "unseen", "field"]
+    )
     parser.add_argument("results", type=Path)
     parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()

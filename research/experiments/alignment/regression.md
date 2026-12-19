@@ -4,15 +4,16 @@ Use this benchmark to catch alignment failures across focus sweeps before changi
 the shared registration engine. Run the released CLI on CPU, with the original
 order and automatic model and anchor. The first frozen comparator is
 `7cfd1468cb9821093fb677c9c4a41f32defb0957`. The [older comparison](README.md)
-uses a fixed first frame and a smaller set of scenes.
+uses a fixed first frame and a smaller set of scenes. See the
+[experimental strategies](challengers.md) and [paired results](results.md).
 
 ## Rebuild from a clean checkout
 
 Run from the repository root on x86-64 Linux with Git, uv, curl, GNU time,
 and the [Pancake build prerequisites](../../../pancake/DEVELOPING.md).
 Use a full Git history so the baseline commit is available. The public inputs
-need about 13 GB in BokehForge's shared raw data directory. Keep additional
-space for both Rust builds and about 1 GB of public derived images. Nothing
+need about 15 GB in BokehForge's shared raw data directory. Keep additional
+space for both Rust builds and about 1.2 GB of public derived images. Nothing
 under the cache or run directories belongs in Git.
 
 ```sh
@@ -25,21 +26,27 @@ mkdir -p "$out"
 uv venv --python 3.13.2 "$out/env"
 py="$out/env/bin/python"
 uv pip sync --python "$py" "$bench/requirements-regression.txt"
-(cd "$bench" && "$py" -m unittest test_regression)
+(cd "$bench" && "$py" -m unittest test_regression test_challengers)
 base=$("$py" -c 'import json,sys;print(json.load(open(sys.argv[1]))["baseline"])' "$bench/regression.json")
 git worktree add --detach "$out/baseline-source" "$base"
 (cd "$out/baseline-source/pancake" && cargo build --locked --release -p pancake-cli)
 cp "$out/baseline-source/pancake/target/release/pancake-cli" "$out/baseline"
-for split in dev holdout; do
+for split in dev holdout confirmation unseen; do
     "$py" "$bench/brackets.py" "$split" "$out/cache"
     (cd pancake && "$py" "$bench/regression.py" run "$split" "$out/cache" "$out/before" "$out/baseline")
 done
 ```
 
+For future regressions against the shipped fix, select the `guarded` pin
+instead of `baseline` in the checkout command. The former is the measured
+Rust commit and the latter reproduces the original comparator. Always run
+the benchmark scripts from the current checkout against both binaries.
+
 Use a fresh result directory for each candidate. During development only
-run `dev`. When the candidate is frozen repeat with `split=holdout`. Keep the
-raw CLI reports, images, track arrays and per-scene results local. For a
-subsequent release, reserve new scene families before inspecting the scores.
+run `dev`. To reproduce the full comparison repeat for `holdout`, `confirmation`
+and `unseen`. Keep the raw CLI reports, images, track arrays and per-scene
+results local. For a subsequent release, reserve new scene families before
+inspecting the scores.
 
 ```sh
 split=dev
@@ -54,17 +61,31 @@ the same binary for both. A failed CLI, incomplete split, changed corpus, or
 unpaired run fails the comparison. The encoded PNG digest is intentionally
 strict. Codec builds and floating-point behavior can vary between hosts.
 
+For a second geometric check, run the following on each split containing
+known transforms. This uses the measured registration anchor as the origin
+and requires that both CLIs select the same anchor. Retain the original
+comparison as well. It also reports symmetric errors for every pair of
+rendered frames. The [results](results.md) document first-frame failures
+on `confirmation` and `unseen` when comparing the two historical pins.
+Run the diagnostics independently when investigating those splits.
+
+```sh
+"$py" "$bench/anchored.py" "$split" "$out/cache" "$out/before" "$out/after"
+```
+
 ## Frozen population
 
 | Split | Stacks | Frames | Contents |
 | --- | ---: | ---: | --- |
 | dev | 198 | 1,980 | 150 generated, 24 older rollout, 12 Infinigen, 12 InFlux |
 | holdout | 109 | 1,186 | 90 generated, 12 new Infinigen seeds, six InFlux clips from four other families, Hopper |
+| confirmation | 106 | 1,116 | 90 generated, 12 more Infinigen seeds, four other InFlux families |
+| unseen | 65 | 585 | Every remaining independent D29 seed, one view each |
 | field | 28 | 1,560 | Optional private development supplement, all 20 butterfly brackets and eight other insect stacks |
 
 [regression.json](regression.json) pins memberships, seeds, capture hashes,
 the baseline and ordered input digests. [brackets.py](brackets.py) expands
-each seed into a single stack without filtering. The two synthetic splits
+each seed into a single stack without filtering. The three synthetic splits
 share recipes but never seeds. They include static focus changes, roll,
 translation, breathing, affine and perspective distortion, exposure, noise,
 repeated patterns, a blank middle frame, an independently translating plane,
@@ -92,6 +113,20 @@ cases now belong to development.
   SHA-256 digests of the JPEGs in lexical filename order. The public benchmark
   can be rebuilt independently of these originals.
 
+### Optional original-resolution check
+
+Run the separate GPU check with the original butterfly JPEGs. This measures
+all 20 brackets at their supplied dimensions. Track up to 600 corners on
+a twofold area reduction of the grayscale originals. Convert back to
+pixel centers with `2 * xy + 0.5` and require at least eight reciprocal
+matches. These distances use different pixel grids and support criteria from
+the 960 px field benchmark. Keep the summaries separate.
+
+```sh
+(cd pancake && "$py" "$bench/native_butterflies.py" /path/to/pancake-sample-images \
+  "$out/baseline" target/release/pancake-cli "$out/originals")
+```
+
 ## Scores and acceptance
 
 All coordinates refer to the supplied image grid. Rebase every camera map to
@@ -118,7 +153,9 @@ in median error and 0.25 px at P95 and for final drift. Limit mean fusion
 error increases to 0.0001 and median retained area loss to two percentage
 points. Inspect paired losses, peak RSS, elapsed time and warnings separately.
 A passing change still needs a measurable improvement. Freeze selection on
-development and use the holdout once as a veto.
+development and use the holdout once as a veto. If a change fails and the
+failure informs a revision, draw new confirmation scenes before trying again.
+All scores published here are now regression checks for future work.
 
 ## Baseline recorded before algorithm work
 

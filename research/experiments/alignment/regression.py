@@ -183,7 +183,9 @@ def score(args, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["capture", "score", "run"])
-    parser.add_argument("split", choices=["dev", "holdout", "field"])
+    parser.add_argument(
+        "split", choices=["dev", "holdout", "confirmation", "unseen", "field"]
+    )
     parser.add_argument("cache", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("cli", type=Path)

@@ -1,14 +1,17 @@
 """Contracts for alignment experiment scoring and reconstruction."""
 
 import unittest
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
+import anchored
 import brackets
 import compare
 import measure
+import native_butterflies
 import regression
 
 
@@ -40,19 +43,23 @@ class ScoringTests(unittest.TestCase):
             self.assertEqual(build(), build())
 
     def test_no_leakage(self):
-        dev = brackets.PINS["dev"]
-        holdout = brackets.PINS["holdout"]
+        splits = ("dev", "holdout", "confirmation", "unseen")
         for key in ("renders", "videos"):
             families = [
-                {v.split("/")[-1].partition("_")[0] for v in group[key]}
-                for group in (dev, holdout)
+                {
+                    v.split("/")[-1].partition("_")[0]
+                    for v in brackets.PINS[split].get(key, [])
+                }
+                for split in splits
             ]
-            self.assertTrue(families[0].isdisjoint(families[1]))
+            for first, second in combinations(families, 2):
+                self.assertTrue(first.isdisjoint(second))
         seeds = [
             {p[1] for _, group, p in brackets.plan(split) if group == "synthetic"}
-            for split in ("dev", "holdout")
+            for split in splits
         ]
-        self.assertTrue(seeds[0].isdisjoint(seeds[1]))
+        for first, second in combinations(seeds, 2):
+            self.assertTrue(first.isdisjoint(second))
 
     def test_reanchoring_does_not_change_pose(self):
         a = measure.pose(100, 80, shift=(7, 12), angle=0.03)
@@ -76,6 +83,43 @@ class ScoringTests(unittest.TestCase):
         result = regression.observed(case, [np.eye(3)] * 3)
         self.assertEqual(result["unsupported"], 1)
         self.assertEqual(result["adjacent"], [5.0])
+
+    def test_failed_first_placement_does_not_move_other_landmarks(self):
+        # Frame zero was left in place despite a known 7 px translation.
+        # The last frame is correct in the actual render coordinate system.
+        truth = [
+            np.eye(3),
+            measure.pose(400, 300, shift=(7, 0)),
+            measure.pose(400, 300, shift=(11, 0)),
+        ]
+        transforms = [np.eye(3), np.eye(3), measure.pose(400, 300, shift=(4, 0))]
+        report = {
+            "canvas": [400, 300],
+            "frames": [
+                {"status": status, "projective_transform": matrix.tolist()}
+                for status, matrix in zip(
+                    ["uncertain", "reference", "aligned"], transforms, strict=True
+                )
+            ],
+        }
+        metrics = anchored.residuals({"truth": truth}, report)
+        self.assertEqual(metrics["errors"], [7.0, 0.0])
+        self.assertEqual(metrics["silent"], 0)
+        pairs = anchored.pair_errors({"truth": truth}, report)
+        np.testing.assert_allclose(pairs, [7.0, 7.0, 0.0])
+
+    def test_native_pair_direction_and_minimum_support(self):
+        origin = np.eye(3)
+        moved = measure.pose(400, 300, shift=(7, -1))
+        report = {
+            "frames": [
+                {"projective_transform": m.tolist()} for m in (origin, moved, origin)
+            ]
+        }
+        xy = np.tile([10.0, 10.0, 17.0, 9.0], (8, 1))
+        self.assertEqual(native_butterflies.score(report, [xy, xy[:7]]), [0.0])
+        with self.assertRaises(ValueError):
+            native_butterflies.score(report, [xy])
 
     def test_missing_stack_and_changed_input_fail_closed(self):
         with self.assertRaises(ValueError):

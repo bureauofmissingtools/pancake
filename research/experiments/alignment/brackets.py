@@ -53,12 +53,12 @@ def jpeg_files(directory):
     )
 
 
-def tracks(a, b):
+def tracks(a, b, *, corners=400, spacing=10, **options):
     """Collect reciprocal patch matches with no assumed camera geometry."""
-    p = cv2.goodFeaturesToTrack(a, 400, 0.004, 10, blockSize=5)
+    p = cv2.goodFeaturesToTrack(a, corners, 0.004, spacing, blockSize=5)
     if p is None:
         return np.empty((0, 4))
-    params = {"winSize": (31, 31), "maxLevel": 4}
+    params = {"winSize": (31, 31), "maxLevel": 4, **options}
     q, ok, _ = cv2.calcOpticalFlowPyrLK(a, b, p, None, **params)
     back, reverse, _ = cv2.calcOpticalFlowPyrLK(b, a, q, None, **params)
     keep = (ok & reverse).ravel().astype(bool) & (
@@ -242,7 +242,7 @@ def plan(split):
             yield Path(name).name, "field", (name, pin)
         return
     spec = PINS[split]
-    for j in range(spec["replicates"]):
+    for j in range(spec.get("replicates", 0)):
         for k, kind in enumerate(KINDS):
             seed = spec["first_seed"] + 100 * j + k
             yield f"{kind}-{seed}", "synthetic", (kind, seed, j)
@@ -251,7 +251,7 @@ def plan(split):
             yield f"legacy-{seed}", "legacy", (seed, kind)
     for index, view in enumerate(spec["renders"]):
         yield f"d29-{index:02}", "render", (view, index)
-    for name, pin in spec["videos"].items():
+    for name, pin in spec.get("videos", {}).items():
         yield name, "influx", (name, *pin)
     if "hopper" in spec:
         yield "hopper", "hopper", ("hopper", spec["hopper"])
@@ -275,7 +275,7 @@ def verify(cache, split):
 def prepare(args):
     raw = args.data / "raw"
     cache = args.cache / args.split
-    if args.split != "field":
+    if args.split not in {"field", "unseen"}:
         if PINS["influx_revision"] != optical.REVISION:
             raise ValueError("InFlux revision changed")
         # Download the single shared metadata file before starting any video workers.
@@ -284,6 +284,7 @@ def prepare(args):
             video_root, optical.CALIBRATION, optical.CALIBRATION_SHA256
         )
         annotations = json.loads(meta.read_text())
+    if args.split != "field":
         catalog = HERE.parents[2] / "bokehforge/src/bokehforge/data/sources.json"
         entry = next(
             d for d in json.loads(catalog.read_text())["datasets"] if d["id"] == "D29"
@@ -360,7 +361,9 @@ def prepare(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("split", choices=["dev", "holdout", "field"])
+    parser.add_argument(
+        "split", choices=["dev", "holdout", "confirmation", "unseen", "field"]
+    )
     parser.add_argument("cache", type=Path)
     parser.add_argument("--photos", type=Path)
     parser.add_argument(

@@ -120,6 +120,114 @@
   "encoded_corpus_sha256": {
     "dev": "55f5ab811f43d0013837a7a2b92a911251073fedccf9b08d897dd9ca7edfd1ab",
     "holdout": "195217d1f599ee425a5938a32ce6c31b7d8b63c27a3b43fc580d93170557ebf0",
-    "field": "98c202ea1c9647fda5d5879e13532837fba641e44a71700bf7e6348097c54f10"
-  }
+    "field": "98c202ea1c9647fda5d5879e13532837fba641e44a71700bf7e6348097c54f10",
+    "confirmation": "6b26c263ab86df65cebadc28ce818878693793c5270ace49338643f93cd001ca",
+    "unseen": "3a123c5a3c4bd96a25455ca3dbac2a24b39375566e414dd8874099cb9fe6b9cd"
+  },
+  "confirmation": {
+    "first_seed": 173100,
+    "replicates": 6,
+    "videos": {
+      "lake_shot7": [
+        120,
+        "076bd613e9acbd4c7074a86830ace78246deb32ec7082eca53ac9d8798b209e5"
+      ],
+      "pulaski_skyway_shot7": [
+        111,
+        "e9c01eb831b86bc03000e12482451a66b263560e42ae160917324632541d42ce"
+      ],
+      "street_shot10": [
+        17,
+        "516474b8778d269bd0bbb559291228e847ebcd2ea0582f4ed077428cca7573d5"
+      ],
+      "suburbs_shot3": [
+        17,
+        "5184ed305ec74cc3f6e4007b5f63730937cdfde0993405d0ded9cff79f9be11a"
+      ]
+    },
+    "renders": [
+      "infinigen_defocus_copy/23cced82_0",
+      "infinigen_defocus_copy/572d27e3_3",
+      "infinigen_defocus_copy/54b56e7f_0",
+      "infinigen_defocus_copy/21c3442_2",
+      "infinigen_defocus_copy/692ed1e3_0",
+      "infinigen_defocus_copy/2a3cd45c_0",
+      "infinigen_defocus_copy/703ba9b8_4",
+      "infinigen_defocus_copy/611e9623_0",
+      "infinigen_defocus_copy/38e9f1f2_0",
+      "infinigen_defocus_copy/654fa81c_0",
+      "infinigen_defocus_copy/e37e423_0",
+      "infinigen_defocus_copy/74fe9e3_3"
+    ]
+  },
+  "unseen": {
+    "renders": [
+      "infinigen_defocus_copy/15d607a3_2",
+      "infinigen_defocus_copy/6b629f9c_0",
+      "infinigen_defocus_copy/3b427c8f_0",
+      "infinigen_defocus_copy/255463cb_0",
+      "infinigen_defocus_copy/1a4897de_1",
+      "infinigen_defocus_copy/9103927_1",
+      "infinigen_defocus_copy/6d67dcd1_0",
+      "infinigen_defocus_copy/4d6e4423_3",
+      "infinigen_defocus_copy/676ba32b_0",
+      "infinigen_defocus_copy/2e60e10d_3",
+      "infinigen_defocus_copy/50ac0c2f_3",
+      "infinigen_defocus_copy/2cd5aaf0_2",
+      "infinigen_defocus_copy/47447ad1_2",
+      "infinigen_defocus_copy/539c5d1b_0",
+      "infinigen_defocus_copy/8ee271a_4",
+      "infinigen_defocus_copy/1329bbd4_1",
+      "infinigen_defocus_copy/4bea76bd_0",
+      "infinigen_defocus_copy/44eb1f4a_0",
+      "infinigen_defocus_copy/47544530_1",
+      "infinigen_defocus_copy/67bac9b3_0",
+      "infinigen_defocus_copy/139a9b31_0",
+      "infinigen_defocus_copy/5427966d_2",
+      "infinigen_defocus_copy/20fcdab6_0",
+      "infinigen_defocus_copy/7237c52e_2",
+      "infinigen_defocus_copy/7908bf0b_2",
+      "infinigen_defocus_copy/52062200_0",
+      "infinigen_defocus_copy/2d26ac59_0",
+      "infinigen_defocus_copy/3239944d_1",
+      "infinigen_defocus_copy/6fec49d7_0",
+      "infinigen_defocus_copy/11a3789d_1",
+      "infinigen_defocus_copy/2c5c449c_0",
+      "infinigen_defocus_copy/5b496958_0",
+      "infinigen_defocus_copy/41ab17ed_2",
+      "infinigen_defocus_copy/2351e18a_4",
+      "infinigen_defocus_copy/75c6cc2c_0",
+      "infinigen_defocus_copy/570267e9_1",
+      "infinigen_defocus_copy/7905efbb_0",
+      "infinigen_defocus_copy/39e0876a_0",
+      "infinigen_defocus_copy/2d7bdb2e_1",
+      "infinigen_defocus_copy/1c5e72aa_0",
+      "infinigen_defocus_copy/319a689d_0",
+      "infinigen_defocus_copy/37c6835a_2",
+      "infinigen_defocus_copy/34026f3a_0",
+      "infinigen_defocus_copy/6bd3c850_0",
+      "infinigen_defocus_copy/1036e2cc_1",
+      "infinigen_defocus_copy/1ce15fe4_1",
+      "infinigen_defocus_copy/1fdf02eb_4",
+      "infinigen_defocus_copy/124755d3_1",
+      "infinigen_defocus_copy/6966301c_0",
+      "infinigen_defocus_copy/75f7cb97_1",
+      "infinigen_defocus_copy/14f444a4_0",
+      "infinigen_defocus_copy/665d5135_1",
+      "infinigen_defocus_copy/548af4ce_0",
+      "infinigen_defocus_copy/79881dc3_1",
+      "infinigen_defocus_copy/208c1f27_1",
+      "infinigen_defocus_copy/3c601367_0",
+      "infinigen_defocus_copy/d811a1b_0",
+      "infinigen_defocus_copy/15349c6_2",
+      "infinigen_defocus_copy/3a449af1_0",
+      "infinigen_defocus_copy/14c38f01_1",
+      "infinigen_defocus_copy/4040000d_0",
+      "infinigen_defocus_copy/56241c0a_1",
+      "infinigen_defocus_copy/ab41311_1",
+      "infinigen_defocus_copy/235b8e4a_0",
+      "infinigen_defocus_copy/7bd97c11_0"
+    ]
+  },
+  "guarded": "5f8447c1f2fa19b17df9454f26e791718ad7b610"
 }
