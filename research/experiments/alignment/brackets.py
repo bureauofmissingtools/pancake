@@ -1,12 +1,12 @@
 """Rebuild the alignment regression corpus without distributing any pixels."""
 
-from concurrent.futures import ThreadPoolExecutor
 import argparse
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
 import cv2
@@ -19,8 +19,23 @@ import optical
 HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE / "regression.json").read_text())
 HOPPER = "https://pancake-demos.penukonda.me/pancake/v1/stacks/hopper/r-0c2c5c0e72d65a22/frames"
-KINDS = ("static", "shake", "breathing", "affine", "keystone", "exposure", "noise",
-         "repeated", "gap", "parallax", "wind", "antenna", "leg", "wing", "drift")
+KINDS = (
+    "static",
+    "shake",
+    "breathing",
+    "affine",
+    "keystone",
+    "exposure",
+    "noise",
+    "repeated",
+    "gap",
+    "parallax",
+    "wind",
+    "antenna",
+    "leg",
+    "wing",
+    "drift",
+)
 
 
 def digest(files):
@@ -33,7 +48,9 @@ def digest(files):
 
 
 def jpeg_files(directory):
-    return sorted(p for p in directory.iterdir() if p.suffix.lower() in {".jpg", ".jpeg"})
+    return sorted(
+        p for p in directory.iterdir() if p.suffix.lower() in {".jpg", ".jpeg"}
+    )
 
 
 def tracks(a, b):
@@ -41,33 +58,37 @@ def tracks(a, b):
     p = cv2.goodFeaturesToTrack(a, 400, 0.004, 10, blockSize=5)
     if p is None:
         return np.empty((0, 4))
-    params = dict(winSize=(31, 31), maxLevel=4)
+    params = {"winSize": (31, 31), "maxLevel": 4}
     q, ok, _ = cv2.calcOpticalFlowPyrLK(a, b, p, None, **params)
     back, reverse, _ = cv2.calcOpticalFlowPyrLK(b, a, q, None, **params)
-    keep = (ok & reverse).ravel().astype(bool) & (np.linalg.norm(p - back, axis=2).ravel() <= 0.75)
+    keep = (ok & reverse).ravel().astype(bool) & (
+        np.linalg.norm(p - back, axis=2).ravel() <= 0.75
+    )
     xy = np.hstack((p[keep, 0], q[keep, 0]))
     xy = xy[np.all((xy >= 10) & (xy < np.tile(a.shape[::-1], 2) - 10), axis=1)]
     if not len(xy):
         return xy
 
     def patches(image, coords):
-        data = np.asarray([cv2.getRectSubPix(image, (19, 19), tuple(v)) for v in coords],
-                          dtype=np.float32).reshape(-1, 361)
+        data = np.asarray(
+            [cv2.getRectSubPix(image, (19, 19), tuple(v)) for v in coords],
+            dtype=np.float32,
+        ).reshape(-1, 361)
         data -= data.mean(axis=1, keepdims=True)
         return data / np.maximum(1e-6, np.linalg.norm(data, axis=1, keepdims=True))
 
     return xy[(patches(a, xy[:, :2]) * patches(b, xy[:, 2:])).sum(axis=1) >= 0.88]
 
 
-def video_frames(raw, name, zoom, checksum):
+def video_frames(directory, annotations, name, zoom, checksum):
     """Sample the full fixed-zoom run, including both ends."""
-    if PINS["influx_revision"] != optical.REVISION:
-        raise ValueError("InFlux revision changed")
-    directory = raw / "InFlux-Real" / optical.REVISION / "influx"
-    meta = optical.fetch(directory, optical.CALIBRATION, optical.CALIBRATION_SHA256)
-    annotations = json.loads(meta.read_text())[name]
-    if not any(np.isfinite(list(v["intrinsics_gt"].values())).all() for v in annotations.values()):
-        if any(v["lens_metadata"]["focal_length_mm"] != zoom for v in annotations.values()):
+    if not any(
+        np.isfinite(list(v["intrinsics_gt"].values())).all()
+        for v in annotations.values()
+    ):
+        if any(
+            v["lens_metadata"]["focal_length_mm"] != zoom for v in annotations.values()
+        ):
             raise ValueError(f"Variable zoom without calibration in {name}")
         # Only focal length is needed for tracking. Some clips lack calibrated intrinsics.
         indices = sorted(map(int, annotations))
@@ -108,31 +129,31 @@ def real(folder, images):
                 matches = tracks(recent[-lag], gray)
                 cells = np.floor(matches[:, :2] * (4, 4) / size)
                 valid = len(matches) >= 24 and len(np.unique(cells, axis=0)) >= 4
-                pairs.append([i-lag, i, matches.tolist() if valid else []])
+                pairs.append([i - lag, i, matches.tolist() if valid else []])
         recent = recent[-4:] + [gray]
-    return files, dict(pairs=pairs)
+    return files, {"pairs": pairs}
 
 
 def part(scene, kind, t, swing):
     """A flexible or hinged subject with a traveling band of sharp detail."""
     h, w = scene.shape
     u = np.linspace(0, 1, 121)
-    arm = np.where(u < .5, u, 1-u) if kind == "leg" else u**1.4
-    x = w * (.20 + .58*u)
-    y = h * (.68 - .38*u + swing*arm)
+    arm = np.where(u < 0.5, u, 1 - u) if kind == "leg" else u**1.4
+    x = w * (0.20 + 0.58 * u)
+    y = h * (0.68 - 0.38 * u + swing * arm)
     if kind == "leg":
-        y -= h * .4 * arm
+        y -= h * 0.4 * arm
     line = np.column_stack((x, y))
     overlay = np.zeros_like(scene)
     alpha = np.zeros_like(scene)
     for j, (px, py) in enumerate(np.rint(line).astype(int)):
-        radius = 2 if kind in {"antenna", "leg"} else int(3 + 27*np.sin(np.pi*u[j]))
-        cv2.circle(alpha, (px, py), radius, 1., -1)
-        cv2.circle(overlay, (px, py), radius, .12 + .77*((j//3) % 2), -1)
-    sharp = np.exp(-.5*((np.arange(w)/w - .20 - .58*t)/.085)**2)
+        radius = 2 if kind in {"antenna", "leg"} else int(3 + 27 * np.sin(np.pi * u[j]))
+        cv2.circle(alpha, (px, py), radius, 1.0, -1)
+        cv2.circle(overlay, (px, py), radius, 0.12 + 0.77 * ((j // 3) % 2), -1)
+    sharp = np.exp(-0.5 * ((np.arange(w) / w - 0.20 - 0.58 * t) / 0.085) ** 2)
     for field in (overlay, alpha):
-        field[:] = sharp*field + (1-sharp)*cv2.GaussianBlur(field, (0, 0), 3.1)
-    scene[:] = scene*(1-alpha) + overlay
+        field[:] = sharp * field + (1 - sharp) * cv2.GaussianBlur(field, (0, 0), 3.1)
+    scene[:] = scene * (1 - alpha) + overlay
     return line[::20].tolist()
 
 
@@ -149,48 +170,69 @@ def synthetic(folder, kind, seed, repeat):
         n = 7
     base = np.zeros((h, w), np.float32)
     for step in (2, 6, 23, 54):
-        base += cv2.resize(rng.normal(0, .081, (h//step, w//step)).astype(np.float32),
-                           (w, h), interpolation=cv2.INTER_CUBIC)
-    base = np.clip(base + .5, .03, .97)
+        base += cv2.resize(
+            rng.normal(0, 0.081, (h // step, w // step)).astype(np.float32),
+            (w, h),
+            interpolation=cv2.INTER_CUBIC,
+        )
+    base = np.clip(base + 0.5, 0.03, 0.97)
     if kind == "repeated":
-        base = .23*base + .66*np.tile(base[:48, :48], (h//48+1, w//48+1))[:h, :w]
+        base = (
+            0.23 * base
+            + 0.66 * np.tile(base[:48, :48], (h // 48 + 1, w // 48 + 1))[:h, :w]
+        )
     if kind == "noise":
-        base = .32*base + .16
+        base = 0.32 * base + 0.16
     depth = cv2.resize(rng.uniform(0, 1, (4, 5)), (w, h), interpolation=cv2.INTER_CUBIC)
     blur = cv2.GaussianBlur(base, (0, 0), 3.8)
-    amplitude = rng.uniform(.06, .31)
+    amplitude = rng.uniform(0.06, 0.31)
     files, truth, stations, blanks = [], [], [], []
     for i, t in enumerate(np.linspace(0, 1, n)):
-        sharp = np.exp(-.5*((depth-t)/.23)**2)
-        scene = sharp*base + (1-sharp)*blur
+        sharp = np.exp(-0.5 * ((depth - t) / 0.23) ** 2)
+        scene = sharp * base + (1 - sharp) * blur
         if moving:
-            swing = amplitude*np.sin((i + repeat)*2.3)
+            swing = amplitude * np.sin((i + repeat) * 2.3)
             stations.append(part(scene, kind, t, swing))
         if kind == "parallax":
-            scene[h//4:h//2, w//4:3*w//4] = np.roll(base, round(t*30), 1)[h//4:h//2, w//4:3*w//4]
+            scene[h // 4 : h // 2, w // 4 : 3 * w // 4] = np.roll(
+                base, round(t * 30), 1
+            )[h // 4 : h // 2, w // 4 : 3 * w // 4]
         magnitude = 14 if kind == "shake" else 4
-        shift = rng.normal(0, magnitude, 2) + (t*(36 if kind == "drift" else 9), -4*t)
-        transform = measure.pose(w, h, shift=shift, scale=1+t*(.085 if kind == "breathing" else .016),
-                                 angle=rng.normal(0, .048 if kind == "shake" else .011),
-                                 shear=.038*t if kind == "affine" else 0,
-                                 aspect=1-.03*t if kind == "affine" else 1,
-                                 perspective=(.059*t, -.032*t) if kind == "keystone" else (0, 0))
+        shift = rng.normal(0, magnitude, 2) + (
+            t * (36 if kind == "drift" else 9),
+            -4 * t,
+        )
+        transform = measure.pose(
+            w,
+            h,
+            shift=shift,
+            scale=1 + t * (0.085 if kind == "breathing" else 0.016),
+            angle=rng.normal(0, 0.048 if kind == "shake" else 0.011),
+            shear=0.038 * t if kind == "affine" else 0,
+            aspect=1 - 0.03 * t if kind == "affine" else 1,
+            perspective=(0.059 * t, -0.032 * t) if kind == "keystone" else (0, 0),
+        )
         if i == 0 or kind == "static":
             transform = np.eye(3)
-        image = cv2.warpPerspective(scene, transform, (w, h), flags=cv2.INTER_CUBIC,
-                                    borderMode=cv2.BORDER_REFLECT_101)
+        image = cv2.warpPerspective(
+            scene,
+            transform,
+            (w, h),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REFLECT_101,
+        )
         if kind == "exposure":
-            image *= rng.uniform(.48, 1.45)
+            image *= rng.uniform(0.48, 1.45)
         if kind == "noise":
-            image += rng.normal(0, .037, image.shape)
-        if kind == "gap" and i == n//2:
-            image.fill(.42)
+            image += rng.normal(0, 0.037, image.shape)
+        if kind == "gap" and i == n // 2:
+            image.fill(0.42)
             blanks.append(i)
         path = folder / f"{i:04}.png"
-        fused_quality.png(path, np.uint8(np.clip(image*255 + .5, 0, 255)))
+        fused_quality.png(path, np.uint8(np.clip(image * 255 + 0.5, 0, 255)))
         files.append(path)
         truth.append(transform.tolist())
-    return files, dict(truth=truth, stations=stations, blanks=blanks)
+    return files, {"truth": truth, "stations": stations, "blanks": blanks}
 
 
 def plan(split):
@@ -202,7 +244,7 @@ def plan(split):
     spec = PINS[split]
     for j in range(spec["replicates"]):
         for k, kind in enumerate(KINDS):
-            seed = spec["first_seed"] + 100*j + k
+            seed = spec["first_seed"] + 100 * j + k
             yield f"{kind}-{seed}", "synthetic", (kind, seed, j)
     if split == "dev":
         for seed, kind in measure.ROLLOUT_HOLDOUT:
@@ -225,15 +267,27 @@ def verify(cache, split):
         pins.append(case["pin"])
     checksum = hashlib.sha256(json.dumps(pins).encode()).hexdigest()
     if checksum != PINS["encoded_corpus_sha256"][split]:
-        raise ValueError(f"Unexpected {split} inputs ({checksum}). Check the pinned environment.")
+        raise ValueError(
+            f"Unexpected {split} inputs ({checksum}). Check the pinned environment."
+        )
 
 
 def prepare(args):
     raw = args.data / "raw"
     cache = args.cache / args.split
     if args.split != "field":
+        if PINS["influx_revision"] != optical.REVISION:
+            raise ValueError("InFlux revision changed")
+        # Download the single shared metadata file before starting any video workers.
+        video_root = raw / "InFlux-Real" / optical.REVISION / "influx"
+        meta = optical.fetch(
+            video_root, optical.CALIBRATION, optical.CALIBRATION_SHA256
+        )
+        annotations = json.loads(meta.read_text())
         catalog = HERE.parents[2] / "bokehforge/src/bokehforge/data/sources.json"
-        entry = next(d for d in json.loads(catalog.read_text())["datasets"] if d["id"] == "D29")
+        entry = next(
+            d for d in json.loads(catalog.read_text())["datasets"] if d["id"] == "D29"
+        )
         archive = raw / "D29/InfinigenDefocus.zip"
         item = next(f for f in entry["files"] if f["path"] == archive.name)
         archive.parent.mkdir(parents=True, exist_ok=True)
@@ -256,32 +310,46 @@ def prepare(args):
             files, info = synthetic(folder, *params)
         elif group == "legacy":
             files, truth, points, _ = measure.fixture(*params, folder, None)
-            info = dict(truth=np.array(truth).tolist(), points=points.tolist(),
-                        blanks=[1] if params[1] == "missing-detail" else [])
+            info = {
+                "truth": np.array(truth).tolist(),
+                "points": points.tolist(),
+                "blanks": [1] if params[1] == "missing-detail" else [],
+            }
         elif group == "render":
             view, index = params
             with ZipFile(archive) as z:
-                _, ref, files, _, truth = fused_quality.read_fixture(z, PurePosixPath(view), folder, index)
+                _, ref, files, _, truth = fused_quality.read_fixture(
+                    z, PurePosixPath(view), folder, index
+                )
             fused_quality.png(folder / "reference.png", ref)
-            info = dict(truth=np.array(truth).tolist())
+            info = {"truth": np.array(truth).tolist()}
         elif group == "influx":
-            files, info = real(folder, video_frames(raw, *params))
+            files, info = real(
+                folder, video_frames(video_root, annotations[name], *params)
+            )
         else:
             directory, pin = params
             if group == "hopper":
                 source = raw / directory
                 source.mkdir(parents=True, exist_ok=True)
-                for i in range(1, pin[0]+1):
+                for i in range(1, pin[0] + 1):
                     path = source / f"{i:03}.jpg"
                     if not path.exists():
-                        subprocess.run(["curl", "-fsSL", f"{HOPPER}/{path.name}", "-o", path], check=True)
+                        subprocess.run(
+                            ["curl", "-fsSL", f"{HOPPER}/{path.name}", "-o", path],
+                            check=True,
+                        )
             else:
                 source = args.photos / directory
             originals = jpeg_files(source)
             if digest(originals) != pin:
                 raise ValueError(f"Source mismatch for {name}")
             files, info = real(folder, (cv2.imread(str(f)) for f in originals))
-        info.update(group=group, files=[str(f.relative_to(folder)) for f in files], pin=digest(files))
+        info.update(
+            group=group,
+            files=[str(f.relative_to(folder)) for f in files],
+            pin=digest(files),
+        )
         (folder / "case.json").write_text(json.dumps(info, allow_nan=False))
         print(name, len(files), flush=True)
 
@@ -295,7 +363,9 @@ if __name__ == "__main__":
     parser.add_argument("split", choices=["dev", "holdout", "field"])
     parser.add_argument("cache", type=Path)
     parser.add_argument("--photos", type=Path)
-    parser.add_argument("--data", type=Path, default=os.environ.get("BOKEHFORGE_DATA_ROOT"))
+    parser.add_argument(
+        "--data", type=Path, default=os.environ.get("BOKEHFORGE_DATA_ROOT")
+    )
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
     if not args.data or (args.split == "field" and not args.photos):

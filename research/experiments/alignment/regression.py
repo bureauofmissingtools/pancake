@@ -1,19 +1,19 @@
 """Run the shipping CLI on a fixed split and score the complete output."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import cv2
 import numpy as np
 
-from brackets import digest, plan, verify
 import fused_quality
+from brackets import digest, plan, verify
 from measure import WARNED, evaluate
 
 
@@ -33,10 +33,24 @@ def capture(args, name):
     path = args.output / f"{name}.json"
     with TemporaryDirectory() as tmp:
         stats = Path(tmp) / "stats"
-        command = ["/usr/bin/time", "-o", stats, "-f", "%e %M", args.cli,
-                   "--check-frames", "--keep-order", "--cpu", "--alignment-mode",
-                   "auto", "--alignment-ref", "auto", "--input", *files]
-        proc = subprocess.run(command, text=True, capture_output=True)
+        command = [
+            "/usr/bin/time",
+            "-o",
+            stats,
+            "-f",
+            "%e %M",
+            args.cli,
+            "--check-frames",
+            "--keep-order",
+            "--cpu",
+            "--alignment-mode",
+            "auto",
+            "--alignment-ref",
+            "auto",
+            "--input",
+            *files,
+        ]
+        proc = subprocess.run(command, text=True, capture_output=True, check=False)
         if proc.returncode:
             raise ValueError(f"{name}: {proc.stderr}")
         report = json.loads(proc.stdout)
@@ -50,8 +64,12 @@ def capture(args, name):
 
 def normalize(report):
     """Express maps relative to frame zero, irrespective of the selected anchor."""
-    maps = [np.asarray(frame.get("projective_transform") or [*frame["transform"], [0, 0, 1]])
-            for frame in report["frames"]]
+    maps = [
+        np.asarray(
+            frame.get("projective_transform") or [*frame["transform"], [0, 0, 1]]
+        )
+        for frame in report["frames"]
+    ]
     first = np.linalg.inv(maps[0])
     return [m @ first for m in maps]
 
@@ -64,39 +82,53 @@ def project(matrix, points):
 def geometry(case, size, maps, statuses):
     """Score all observable geometry, including warnings and wrong stationary maps."""
     w, h = size
-    grid = [[x*w, y*h, 1] for x in np.linspace(.1, .9, 10) for y in np.linspace(.1, .9, 8)]
+    grid = [
+        [x * w, y * h, 1]
+        for x in np.linspace(0.1, 0.9, 10)
+        for y in np.linspace(0.1, 0.9, 8)
+    ]
     points = np.array(case.get("points", grid))
     truth = np.array(case["truth"])
     frames = evaluate(zip(maps, statuses, strict=True), truth, points)
     blank = case.get("blanks", [])
     # A failed frame zero contaminates all normalized comparisons.
     errors = [f["p95_px"] for i, f in enumerate(frames) if i and i not in blank]
-    silent = sum(f["p95_px"] > 2 and f["status"] not in WARNED and statuses[0] not in WARNED
-                 for i, f in enumerate(frames) if i and i not in blank)
-    row = dict(errors=errors, last=errors[-1], silent=silent, blanks=len(blank),
-               missed=sum(statuses[i] not in WARNED for i in blank))
+    silent = sum(
+        f["p95_px"] > 2 and f["status"] not in WARNED and statuses[0] not in WARNED
+        for i, f in enumerate(frames)
+        if i and i not in blank
+    )
+    row = {
+        "errors": errors,
+        "last": errors[-1],
+        "silent": silent,
+        "blanks": len(blank),
+        "missed": sum(statuses[i] not in WARNED for i in blank),
+    }
     if case.get("stations"):
         # One sharp donor per station. The target is the middle frame's subject pose.
         poses = np.array(case["stations"])
-        middle = len(poses)//2
-        donors = [project(np.linalg.inv(m) @ t, p[i:i+1])[0]
-                  for i, (m, t, p) in enumerate(zip(maps, truth, poses, strict=True))]
+        middle = len(poses) // 2
+        donors = [
+            project(np.linalg.inv(m) @ t, p[i : i + 1])[0]
+            for i, (m, t, p) in enumerate(zip(maps, truth, poses, strict=True))
+        ]
         target = project(np.linalg.inv(maps[middle]) @ truth[middle], poses[middle])
-        row["part"] = np.linalg.norm(donors-target, axis=1).tolist()
+        row["part"] = np.linalg.norm(donors - target, axis=1).tolist()
     return row
 
 
 def observed(case, maps):
     """Keep trackability visible. Include moving detail and never fit a consensus."""
-    row = dict(adjacent=[], lag5=[], unsupported=0, tracks=0)
+    row = {"adjacent": [], "lag5": [], "unsupported": 0, "tracks": 0}
     for i, j, matches in case["pairs"]:
         if not matches:
             row["unsupported"] += 1
             continue
         xy = np.array(matches)
         predicted = project(maps[j] @ np.linalg.inv(maps[i]), xy[:, :2])
-        error = np.linalg.norm(predicted-xy[:, 2:], axis=1)
-        row["adjacent" if j == i+1 else "lag5"].append(float(np.median(error)))
+        error = np.linalg.norm(predicted - xy[:, 2:], axis=1)
+        row["adjacent" if j == i + 1 else "lag5"].append(float(np.median(error)))
         row["tracks"] += len(matches)
     return row
 
@@ -109,12 +141,25 @@ def score(args, name):
     size = report["canvas"]
     maps = normalize(report)
     statuses = [f["status"] for f in report["frames"]]
-    if set(statuses) - {"stationary", "aligned", "reference", "provisional", "uncertain"}:
+    if set(statuses) - {
+        "stationary",
+        "aligned",
+        "reference",
+        "provisional",
+        "uncertain",
+    }:
         raise ValueError(f"Invalid Auto registration statuses for {name}")
     _, _, w, h = report["crop"]
-    row = dict(name=name, group=case["group"], frames=len(files), seconds=report["seconds"],
-               kib=report["kib"], warned=sum(s in WARNED for s in statuses),
-               crop=w*h/(size[0]*size[1]), fingerprint=fingerprint)
+    row = {
+        "name": name,
+        "group": case["group"],
+        "frames": len(files),
+        "seconds": report["seconds"],
+        "kib": report["kib"],
+        "warned": sum(s in WARNED for s in statuses),
+        "crop": w * h / (size[0] * size[1]),
+        "fingerprint": fingerprint,
+    }
     if "truth" in case:
         row.update(geometry(case, size, maps, statuses))
     else:
@@ -123,8 +168,14 @@ def score(args, name):
         with TemporaryDirectory() as tmp:
             sources = [cv2.imread(str(f)) for f in files]
             ref = cv2.imread(str(files[0].parent / "reference.png"))
-            output, support = fused_quality.render(args.cli, Path(tmp)/"fusion", sources,
-                                                   maps, np.array(case["truth"]), tuple(size))
+            output, support = fused_quality.render(
+                args.cli,
+                Path(tmp) / "fusion",
+                sources,
+                maps,
+                np.array(case["truth"]),
+                tuple(size),
+            )
             row.update(fused_quality.compare(output, ref, support))
     return row
 
@@ -151,7 +202,9 @@ def main():
             list(pool.map(lambda n: capture(args, n), names))
         if args.action != "capture":
             rows = list(pool.map(lambda n: score(args, n), names))
-            (args.output / "results.json").write_text(json.dumps(rows, indent=2, allow_nan=False)+"\n")
+            (args.output / "results.json").write_text(
+                json.dumps(rows, indent=2, allow_nan=False) + "\n"
+            )
 
 
 if __name__ == "__main__":
