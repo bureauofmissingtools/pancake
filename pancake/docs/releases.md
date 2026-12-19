@@ -87,7 +87,7 @@ preload header for Early Hints alongside the preload in the HTML.
 
 ## Manage Actions credentials
 
-The [Pancake project](https://app.infisical.com/organizations/b981c973-f95d-4b10-868f-b988ba5d6fd1/projects/secret-management/e53417c8-e23f-4138-857b-a95f9be8524f/overview) in the **Krishna Penukonda** organization holds the signing keys and Cloudflare token. The [shared action](../../.github/actions/pancake-secrets/action.yml) loads the full production environment from the root of `prod`. The initial `dev` copies contain the same live credentials. Protect both environments equally. Changes in one environment do not update the other.
+The [Pancake project](https://app.infisical.com/organizations/b981c973-f95d-4b10-868f-b988ba5d6fd1/projects/secret-management/e53417c8-e23f-4138-857b-a95f9be8524f/overview) in the **Bureau of Missing Tools** organization (`missingtools`) holds the signing keys and Cloudflare token. The [shared action](../../.github/actions/pancake-secrets/action.yml) loads the full production environment from the root of `prod`. The initial `dev` copies contain the same live credentials. Protect both environments equally. Changes in one environment do not update the other.
 
 Set the repository variable `INFISICAL_IDENTITY_ID` to the ID of the **GitHub Actions - tasercake** machine identity. It has the Viewer role on Pancake. [GitHub OIDC](https://infisical.com/docs/documentation/platform/identities/oidc-auth/github) exchanges a GitHub job token for a five-minute Infisical token with audience `https://app.infisical.com`. The identity accepts manual runs on `main` started by `tasercake` in repositories owned by `tasercake`. Treat any matching workflow with OIDC permission as trusted with all Pancake credentials.
 
