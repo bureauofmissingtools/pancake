@@ -395,8 +395,11 @@ shared by every frame.
 When two **Auto** alignment references disagree, Pancake checks both fits
 against the same visible detail in the anchor frame.
 
-If a frame cannot be aligned, Pancake keeps it in the stack at its original
-position or a nearby verified placement.
+If the fits still disagree, Pancake can use a provisional placement based
+on a verified frame. It compares matching detail in both directions before
+applying a measured shift. Otherwise it can reuse a recent placement or
+keep the original position. Check flagged frames for double edges, especially
+around moving limbs and antennae.
 
 ## File formats
 

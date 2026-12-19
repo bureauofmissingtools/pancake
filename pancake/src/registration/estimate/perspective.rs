@@ -247,6 +247,26 @@ pub(crate) fn prefer_reference_map(
     source: &Thumbnail,
     candidates: [Transform; 2],
 ) -> Option<usize> {
+    compare_maps(anchor, source, candidates, 1.0)
+}
+
+impl Thumbnail {
+    /// Prefer measured motion to the fallback only with reciprocal support.
+    /// Fine texture can disappear between focal planes, so also test a wider footprint.
+    pub(crate) fn supports_motion(&self, source: &Self, candidates: [Transform; 2]) -> bool {
+        compare_maps(self, source, candidates, 1.0)
+            .or_else(|| compare_maps(self, source, candidates, 4.0))
+            == Some(1)
+    }
+}
+
+/// Compare the same two maps on reserved cells in both image directions.
+fn compare_maps(
+    anchor: &Thumbnail,
+    source: &Thumbnail,
+    candidates: [Transform; 2],
+    spacing: f32,
+) -> Option<usize> {
     let grid = SharedGrid::new(anchor, source)?;
     let small = [
         usize::from(anchor.extent.width),
@@ -260,11 +280,12 @@ pub(crate) fn prefer_reference_map(
     let up = Transform::affine(Affine::IDENTITY.rescale_source(small, full).ok()?);
     let [first, second] = candidates.map(|map| down.compose(map).ok()?.compose(up).ok());
     let [first, second] = [first?, second?];
-    let forward = grid.preferred(anchor, source, [first, second])?;
+    let forward = grid.preferred(anchor, source, [first, second], spacing)?;
     let reverse = grid.preferred(
         source,
         anchor,
         [first.inverse().ok()?, second.inverse().ok()?],
+        spacing,
     )?;
     (forward == reverse).then_some(forward)
 }
@@ -293,6 +314,7 @@ impl SharedGrid {
         &self,
         image: &Thumbnail,
         seed: Affine,
+        spacing: f32,
     ) -> impl Iterator<Item = (usize, [f32; 2], Template)> {
         let [left, top, width, height] = self.area;
         (0_u16..6).flat_map(move |row| {
@@ -302,7 +324,7 @@ impl SharedGrid {
                     (top + (f32::from(row) + 0.5) * height / 6.0).round(),
                 ];
                 let (fixed, template) =
-                    choose_patch(image, seed, point, [width / 32.0, height / 32.0])?;
+                    choose_patch(image, seed, point, [width / 32.0, height / 32.0], spacing)?;
                 let fold = usize::from(row.saturating_add(column.saturating_mul(2)) % 3);
                 Some((fold, fixed, template))
             })
@@ -315,11 +337,12 @@ impl SharedGrid {
         fixed: &Thumbnail,
         moving: &Thumbnail,
         maps: [Transform; 2],
+        spacing: f32,
     ) -> Option<usize> {
         let [left, top, width, height] = self.area;
         let center = [0.5_f32.mul_add(width, left), 0.5_f32.mul_add(height, top)];
         let mut cells = self
-            .patches(fixed, Affine::IDENTITY)
+            .patches(fixed, Affine::IDENTITY, spacing)
             .filter(|(fold, ..)| *fold == 0)
             .filter_map(|(_, [x, y], template)| {
                 let [a, b] = maps.map(|map| {
@@ -377,7 +400,7 @@ impl SharedGrid {
         stride: u16,
     ) -> Option<([f32; 2], f32)> {
         let (held, training): (Vec<_>, Vec<_>) = self
-            .patches(fixed, Affine::IDENTITY)
+            .patches(fixed, Affine::IDENTITY, 1.0)
             .partition(|(fold, ..)| *fold == 0);
         if training.len() < 8 || held.len() < 5 {
             return None;
@@ -432,7 +455,7 @@ fn collect(
             f64::from(y - center[1]) / span,
         ]
     };
-    for (fold, fixed, template) in grid.patches(reference, seed) {
+    for (fold, fixed, template) in grid.patches(reference, seed, 1.0) {
         let guess = seed.point(fixed[0], fixed[1]);
         let search = Search {
             guess,
@@ -472,6 +495,7 @@ fn choose_patch(
     map: Affine,
     [x, y]: [f32; 2],
     [dx, dy]: [f32; 2],
+    spacing: f32,
 ) -> Option<([f32; 2], Template)> {
     [
         [x, y],
@@ -483,7 +507,8 @@ fn choose_patch(
     .into_iter()
     .filter_map(|at| {
         let at = at.map(f32::round);
-        Template::new(image, map, at).map(|template| (at, template))
+        Template::spaced(&|x, y| image.sample(x, y), map, at, spacing)
+            .map(|template| (at, template))
     })
     .max_by(|(_, a), (_, b)| a.variance.total_cmp(&b.variance))
 }
@@ -498,13 +523,24 @@ impl Template {
     fn read(
         sample: &impl Fn(f32, f32) -> Option<f32>,
         map: Affine,
+        center: [f32; 2],
+    ) -> Option<Self> {
+        Self::spaced(sample, map, center, 1.0)
+    }
+
+    /// Expand the sample footprint equally for the reference and moving patch.
+    fn spaced(
+        sample: &impl Fn(f32, f32) -> Option<f32>,
+        map: Affine,
         [x, y]: [f32; 2],
+        spacing: f32,
     ) -> Option<Self> {
         let [u, v] = map.point(x, y);
         let mut offsets = [[0.0; 2]; 25];
         let mut samples = [0.0; 25];
         for ([dx, dy], (offset, value)) in patch_offsets().zip(offsets.iter_mut().zip(&mut samples))
         {
+            let [dx, dy] = [dx * spacing, dy * spacing];
             *value = sample(x + dx, y + dy)?;
             let [sx, sy] = map.point(x + dx, y + dy);
             *offset = [sx - u, sy - v];
@@ -819,6 +855,39 @@ const fn finite_float(value: f64) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    /// Broader structures remain measurable when only one focal plane has fine texture.
+    /// # Errors
+    /// Returns invalid geometry or a conflict left unresolved despite clear evidence.
+    #[test]
+    fn broad_detail_resolves_competing_placements() -> Result<(), String> {
+        use super::{Affine, Thumbnail, Transform, compare_maps};
+        let make = |shift: f32, detail: f32| {
+            Thumbnail::from_test_luma([256, 192], |x, y| {
+                let x = f32::from(x) - shift;
+                let y = f32::from(y);
+                let base = 0.17_f32.mul_add((0.058 * x).sin(), 0.5);
+                let broad = 0.16_f32.mul_add((0.075 * y).cos(), base);
+                detail.mul_add((1.1_f32.mul_add(x, 0.7 * y)).sin(), broad)
+            })
+        };
+        let fixed = make(0.0, 0.0)?;
+        let source = make(5.0, 0.023)?;
+        let shift = Transform::affine(Affine::from_matrix([[1.0, 0.0, 5.0], [0.0, 1.0, 0.0]])?);
+        let maps = [Transform::IDENTITY, shift];
+        if !fixed.supports_motion(&source, maps)
+            || compare_maps(&fixed, &source, [shift, Transform::IDENTITY], 4.0) != Some(0)
+        {
+            return Err("Missed a translation visible across the broad structure.".to_owned());
+        }
+        let blank = Thumbnail::from_test_luma([256, 192], |_, _| 0.4)?;
+        if compare_maps(&fixed, &blank, maps, 4.0).is_some()
+            || compare_maps(&fixed, &source, [shift, shift], 4.0).is_some()
+        {
+            return Err("A blank or tied match broke a placement tie.".to_owned());
+        }
+        Ok(())
+    }
+
     /// A stationary patch needs one score at its central coordinate.
     /// # Errors
     /// Returns an incorrect match or a repeated evaluation of the same center.

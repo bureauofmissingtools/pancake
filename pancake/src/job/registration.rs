@@ -115,6 +115,25 @@ struct Reference {
     same_aspect: bool,
 }
 
+impl Reference {
+    /// Choose a temporary map without turning a failed link into a verified reference.
+    fn provisional_map(
+        &self,
+        source: &Thumbnail,
+        link: Link,
+        fallback: Transform,
+    ) -> Option<Transform> {
+        if link.reference != self.index || link.confidence <= 0.0 {
+            return None;
+        }
+        let back = self.common.inverse().ok()?;
+        let alternatives = [fallback.compose(back).ok()?, link.map.compose(back).ok()?];
+        self.thumbnail
+            .supports_motion(source, alternatives)
+            .then_some(link.map)
+    }
+}
+
 /// Evidence from one reference, projected into the common canvas.
 #[derive(Clone, Copy, Debug)]
 struct Link {
@@ -163,7 +182,7 @@ impl Candidate {
         self.next = None;
     }
 
-    /// Keep a nearby verified placement across a short gap without promoting it as a fit.
+    /// Keep a provisional placement across a short gap without promoting it as a fit.
     fn hold_placement(&mut self, index: usize, reference: usize, map: Transform) {
         let gap = index.checked_sub(reference);
         if self.evidence.status == RegistrationStatus::Uncertain
@@ -173,6 +192,27 @@ impl Candidate {
             self.common = map;
             self.evidence.status = RegistrationStatus::Provisional;
             self.evidence.reference = Some(reference);
+        }
+    }
+
+    /// Consider a fresh pairwise measurement without changing which sources are trusted.
+    fn place_from(
+        &mut self,
+        index: usize,
+        reference: &Reference,
+        source: &Thumbnail,
+        link: Option<Link>,
+    ) {
+        self.hold_placement(index, reference.index, reference.common);
+        // Never propagate a stale map. Beyond the hold window the measured
+        // displacement must beat original placement on this very frame.
+        if index > reference.index
+            && let Some(link) = link
+            && let Some(map) = reference.provisional_map(source, link, self.common)
+        {
+            self.common = map;
+            self.evidence.status = RegistrationStatus::Provisional;
+            self.evidence.reference = Some(reference.index);
         }
     }
 }
@@ -666,18 +706,24 @@ impl Alignment {
             return Ok(candidate);
         };
         candidate.resident = resident;
-        let (common, confidence, used) = match self
+        let Link {
+            map: common,
+            confidence,
+            reference: used,
+        } = match self
             .resolve_links(device, index, (&source, image), control)
             .await?
         {
             Ok(fit) => fit,
-            Err(issue) => {
+            Err((issue, local)) => {
                 candidate.fallback(issue);
                 if same_aspect
                     && let Some(reference) = &self.trusted
                     && reference.same_aspect
                 {
-                    candidate.hold_placement(index, reference.index, reference.common);
+                    let local = local
+                        .filter(|_| self.region.is_none() && self.sampling == Resampling::Cubic);
+                    candidate.place_from(index, reference, &source, local);
                 }
                 return Ok(candidate);
             }
@@ -714,9 +760,9 @@ impl Alignment {
         index: usize,
         (source, image): (&Thumbnail, &RgbImage),
         control: &JobControl,
-    ) -> Result<Result<(Transform, f32, usize), AlignmentIssue>, JobError> {
+    ) -> Result<Result<Link, (AlignmentIssue, Option<Link>)>, JobError> {
         let Some(trusted) = self.trusted.as_ref() else {
-            return Ok(Err(AlignmentIssue::ReferenceUnavailable));
+            return Ok(Err((AlignmentIssue::ReferenceUnavailable, None)));
         };
         let same_aspect = matches_canvas_aspect(self.canvas, image);
         let alternatives = [Some(trusted), self.fixed.as_ref(), self.nearby.as_ref()];
@@ -788,7 +834,12 @@ impl Alignment {
                 Err(issue)
             })
         };
-        Ok(selected.map(|link| (link.map, link.confidence, link.reference)))
+        Ok(selected.map_err(|issue| {
+            let local = fits.first().copied().filter(|link| {
+                issue == AlignmentIssue::ReferenceConflict && link.reference == trusted.index
+            });
+            (issue, local)
+        }))
     }
 
     /// Compare conflicting fits on the same measured detail from a verified reference.
@@ -1465,6 +1516,65 @@ mod tests {
                 || candidate.next.is_some()
             {
                 return Err(format!("Unexpected fallback at source {index}."));
+            }
+        }
+        Ok(())
+    }
+
+    /// Local motion may improve a provisional map but must never become a verified fit.
+    /// # Errors
+    /// Returns invalid fixtures, false confidence or a failure to track the local displacement.
+    #[test]
+    fn provisional_motion_stays_unverified() -> Result<(), String> {
+        let make = |shift: f32| {
+            Thumbnail::from_test_luma([256, 192], |x, y| {
+                let x = f32::from(x) - shift;
+                let y = f32::from(y);
+                let intensity = 0.17_f32.mul_add((0.23 * x).sin(), 0.5);
+                0.16_f32.mul_add((0.31 * y).cos(), intensity)
+            })
+        };
+        let reference = Reference {
+            index: 7,
+            thumbnail: Arc::new(make(0.0)?),
+            detail: None,
+            common: link(7, 14.0)?.map,
+            same_aspect: true,
+        };
+        let source = make(5.0)?;
+        let motion = link(7, 19.0)?;
+        let mut candidate = Candidate::original(RegistrationStatus::Stationary);
+        candidate.fallback(AlignmentIssue::ReferenceConflict);
+        candidate.place_from(8, &reference, &source, Some(motion));
+        if candidate.common != motion.map
+            || candidate.evidence.status != RegistrationStatus::Provisional
+            || candidate.evidence.confidence != 0.0
+            || candidate.evidence.issue != Some(AlignmentIssue::ReferenceConflict)
+            || candidate.next.is_some()
+        {
+            return Err("The local shift was lost or promoted as a verified placement.".to_owned());
+        }
+        let blank = Thumbnail::from_test_luma([256, 192], |_, _| 0.4)?;
+        if reference
+            .provisional_map(&blank, motion, reference.common)
+            .is_some()
+            || reference
+                .provisional_map(&source, link(7, 9.0)?, reference.common)
+                .is_some()
+            || reference
+                .provisional_map(&source, link(6, 19.0)?, reference.common)
+                .is_some()
+        {
+            return Err("An unsupported motion displaced the provisional frame.".to_owned());
+        }
+        for (image, expected) in [(&source, motion.map), (&blank, Transform::IDENTITY)] {
+            let mut late = Candidate::original(RegistrationStatus::Stationary);
+            late.fallback(AlignmentIssue::ReferenceConflict);
+            late.place_from(22, &reference, image, Some(motion));
+            if late.common != expected || late.next.is_some() {
+                return Err(
+                    "A distant placement needs fresh, independent motion evidence.".to_owned(),
+                );
             }
         }
         Ok(())
