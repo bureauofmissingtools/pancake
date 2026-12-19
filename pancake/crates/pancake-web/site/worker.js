@@ -9,6 +9,7 @@ const resultBackings = new Map();
 const retainedFiles = new Map();
 const captureIds = new Map();
 const retouch = new Map();
+const exportsInProgress = new Map();
 const projectNames = new Map();
 const journals = new Map();
 const pendingCheckpoints = new Map();
@@ -164,6 +165,11 @@ self.addEventListener("message", ({ data }) => {
         case "clear-result-effect":
             releaseEffect();
             break;
+        case "cancel-retouch-export": {
+            const exporting = exportsInProgress.get(data.id);
+            if (exporting) exporting.cancelled = true;
+            break;
+        }
         case "retouch-start":
         case "retouch-input":
         case "retouch-samples":
@@ -174,6 +180,7 @@ self.addEventListener("message", ({ data }) => {
         case "retouch-export":
         case "retouch-saved":
         case "retouch-alternate":
+            if (data.type === "retouch-export") exportsInProgress.set(data.id, data);
             retouchTail = retouchTail.then(async () => {
                 if (data.input?.action !== "capture" || data.input.text === "initial") return edit(data);
                 let success = false;
@@ -194,6 +201,9 @@ self.addEventListener("message", ({ data }) => {
                 } else {
                     postMessage({ type: "retouch-error", document: data.document, message: diagnostic(error) });
                 }
+            }).finally(() => {
+                if (data.type === "retouch-export") exportsInProgress.delete(data.id);
+                if (data.previewId) postMessage({ type: "retouch-settled", previewId: data.previewId });
             });
             break;
         case "clear":
@@ -798,7 +808,7 @@ async function edit(command) {
                 try {
                     const stack = await cachedResult(result);
                     const files = retainedFiles.get(result);
-                    if (stack && files) await linkCaptures(editor, stack, files);
+                    if (stack && files) await linkCaptures(editor, stack, files, command);
                 } finally {
                     prepared = Array.from(editor.save_point());
                     if (prepared.some((point, index) => point !== actual[index])) {
@@ -807,10 +817,15 @@ async function edit(command) {
                     }
                 }
             }
+            if (command.cancelled) return;
             const bytes = localProject
                 ? editor.local_copy()
-                : editor.export(JSON.stringify(artifact), name,
-                    (completed, total) => postMessage({ type: "export-progress", id, completed, total }));
+                : await editor.export(JSON.stringify(artifact), name, async (completed, total) => {
+                    postMessage({ type: "export-progress", id, completed, total });
+                    await yieldToInput();
+                    return !command.cancelled;
+                });
+            if (command.cancelled) return;
             sendBytes({ type: "retouch-file", document, id, revision: editor.revision(), savePoint: prepared }, bytes);
             return;
         }
@@ -826,25 +841,27 @@ async function edit(command) {
             return;
     }
     const event = retouchState(editor, command);
+    event.previewId = command.previewId;
     if (image) {
         const detail = Uint32Array.from(command.detail || []);
         const selecting = command.input?.action === "capture";
-        if (selecting) postMessage(event);
+        const aligning = command.input?.action === "align-drag" && event.state.aligning;
+        if (selecting || aligning) postMessage(event);
         else sendRaster(event, editor.preview(...size, detail, "after"));
         const sourceChanged = selecting || event.opening || type === "retouch-start" ||
             previousComparison !== editor.comparison_state();
         if (event.opening || type === "retouch-start" || type === "retouch-view") {
-            sendRaster({ type: "retouch-comparison", document, detailed: event.detailed, original: true },
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed, original: true },
                 editor.preview(...size, detail, "before"));
         }
         const sourceVisible = Boolean(event.state.pinned_donor || event.state.suggested_donor) || previousComparison !== editor.comparison_state();
-        if (event.detailed && sourceChanged && sourceVisible) {
-            sendRaster({ type: "retouch-comparison", document, detailed: false,
+        if (event.detailed && sourceChanged && sourceVisible && !aligning) {
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.outputBounds, detailed: false,
                 label: event.state.comparison_label },
                 editor.preview(...size, new Uint32Array(), "source"));
         }
         if (sourceVisible && (sourceChanged || type === "retouch-view")) {
-            sendRaster({ type: "retouch-comparison", document, detailed: event.detailed,
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed,
                 label: event.state.comparison_label },
                 editor.preview(...size, detail, "source"));
         }
@@ -870,9 +887,10 @@ function retouchState(editor, { type, document, operation, detail }) {
     };
 }
 
-async function linkCaptures(editor, stack, files) {
+async function linkCaptures(editor, stack, files, command) {
     const links = [];
     for (const [index, file] of files.entries()) {
+        if (command?.cancelled) throw new Error("Export cancelled.");
         let digest = editor.known_fingerprint(index);
         if (!digest.length) {
             try {
@@ -886,16 +904,30 @@ async function linkCaptures(editor, stack, files) {
     editor.catalog(stack, JSON.stringify(links));
 }
 
+// Amortize synchronous FileReader overhead during sequential validation and paging.
+// A single read-ahead window per file also bounds retained memory for large projects.
+function fileRanges(file) {
+    const reader = new FileReaderSync();
+    let start = 0, bytes = new Uint8Array();
+    return (at, count) => {
+        if (at < start || at + count > start + bytes.length) {
+            start = at;
+            bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(at, at + Math.max(count, 512 * 1024))));
+        }
+        return bytes.subarray(at - start, at - start + count);
+    };
+}
+
 async function openRetouchFile(file, originals) {
     if (file.size > 1024 * 1024 * 1024) throw new Error("The workfile exceeds this browser's supported size.");
-    const reader = new FileReaderSync();
+    const range = fileRanges(file);
     let offset = 0;
     const read = limit => {
-        const bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(offset, offset + limit)));
+        const bytes = range(offset, limit);
         offset += bytes.length;
         return bytes;
     };
-    const header = new Uint8Array(reader.readAsArrayBuffer(file.slice(0, 8)));
+    const header = range(0, 8);
     if ([3, 5].includes(header[6])) {
         const hint = BrowserRetouch.linked_cache_hint(read);
         offset = 0;
@@ -910,7 +942,7 @@ async function openRetouchFile(file, originals) {
     return BrowserRetouch.open_backed(read, (start, size) => ({
         read(at, count) {
             if (at < 0 || at + count > size) throw new Error("Retouch storage page is outside the original donor.");
-            return new Uint8Array(reader.readAsArrayBuffer(file.slice(start + at, start + at + count)));
+            return range(start + at, count);
         },
         dispose() {},
     }));
@@ -976,9 +1008,12 @@ async function writeCheckpoints() {
         const [document, { snapshot, updated }] = pendingCheckpoints.entries().next().value;
         pendingCheckpoints.delete(document);
         try {
-            if (navigator.storage?.getDirectory) await writeCheckpoint(document, snapshot, updated);
+            if (!navigator.storage?.getDirectory) throw new Error("Local recovery storage is unavailable.");
+            postMessage({ type: "retouch-recovery-status", document, message: "Saving recovery copy…" });
+            await writeCheckpoint(document, snapshot, updated);
+            if (!pendingCheckpoints.has(document)) postMessage({ type: "retouch-recovery-status", document, message: "" });
         } catch (error) {
-            postMessage({ type: "retouch-error", document, message: "Recovery could not be saved. " + diagnostic(error) });
+            postMessage({ type: "retouch-recovery-status", document, message: "Recovery could not be saved. " + diagnostic(error) });
         } finally {
             snapshot.free();
         }
@@ -986,14 +1021,55 @@ async function writeCheckpoints() {
     writingCheckpoint = false;
 }
 
+function yieldToInput() {
+    if (globalThis.scheduler?.yield) return scheduler.yield();
+    return new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => { port1.close(); port2.close(); resolve(); };
+        port2.postMessage(null);
+    });
+}
+
+// A recovered editor can still be reading pages long after a newer journal was
+// published, including in a different tab. Hold shared leases for the worker's
+// lifetime. Only journals created with this protocol are eligible for cleanup.
+const journalLeases = new Map();
+function retainJournal(name) {
+    if (!navigator.locks || !name.startsWith("leased-")) return;
+    if (!journalLeases.has(name)) {
+        const ready = new Promise((resolve, reject) => {
+            navigator.locks.request("pancake-recovery-" + name, { mode: "shared" }, () => {
+                resolve();
+                return new Promise(() => {});
+            }).catch(reject);
+        });
+        journalLeases.set(name, ready);
+    }
+    return journalLeases.get(name);
+}
+
+async function pruneJournals(parent, current) {
+    if (!navigator.locks) return;
+    for await (const [name, directory] of parent.entries()) {
+        if (directory.kind !== "directory" || name === current || !/^leased-[0-9a-f-]{36}$/.test(name)) continue;
+        await navigator.locks.request("pancake-recovery-" + name, { ifAvailable: true }, async lock => {
+            // A different worker may have published and closed since our transaction.
+            if (lock && (await latestCheckpoint())?.name !== name) {
+                await parent.removeEntry(name, { recursive: true });
+            }
+        });
+    }
+}
+
 async function writeCheckpoint(document, snapshot, updated) {
     let journal = journals.get(document);
     if (!journal) {
-        journal = { name: crypto.randomUUID(), assets: 0 };
+        journal = { name: (navigator.locks ? "leased-" : "") + crypto.randomUUID(), assets: 0 };
         journals.set(document, journal);
     }
     const root = await navigator.storage.getDirectory();
     const parent = await root.getDirectoryHandle("pancake-retouch-recovery", { create: true });
+    await retainJournal(journal.name);
     const directory = await parent.getDirectoryHandle(journal.name, { create: true });
     for (let index = journal.assets; index < snapshot.asset_count(); index++) {
         const file = await directory.getFileHandle("asset-" + index, { create: true });
@@ -1001,10 +1077,23 @@ async function writeCheckpoint(document, snapshot, updated) {
         try {
             let offset = 0;
             handle.truncate(0);
-            snapshot.write_asset(index, (bytes) => {
-                if (handle.write(bytes, { at: offset }) !== bytes.length) throw new Error("Recovery storage is full.");
-                offset += bytes.length;
-            });
+            const stream = snapshot.stream(index);
+            try {
+                let start = performance.now();
+                for (;;) {
+                    const bytes = stream.next_chunk();
+                    if (!bytes.length) break;
+                    if (handle.write(bytes, { at: offset }) !== bytes.length) throw new Error("Recovery storage is full.");
+                    offset += bytes.length;
+                    if (performance.now() - start >= 8) {
+                        await yieldToInput();
+                        if (journals.get(document) !== journal) return;
+                        start = performance.now();
+                    }
+                }
+            } finally {
+                stream.free();
+            }
             handle.flush();
         } finally {
             handle.close();
@@ -1012,6 +1101,7 @@ async function writeCheckpoint(document, snapshot, updated) {
         journal.assets = index + 1;
     }
     const store = await recoveryDb();
+    if (journals.get(document) !== journal) return;
     await new Promise((resolve, reject) => {
         const transaction = store.transaction("checkpoints", "readwrite");
         transaction.oncomplete = resolve;
@@ -1020,30 +1110,33 @@ async function writeCheckpoint(document, snapshot, updated) {
             name: journal.name, count: snapshot.asset_count(), header: snapshot.header(), updated,
         }, "latest");
     });
+    if (!journal.published) {
+        journal.published = true;
+        void pruneJournals(parent, journal.name).catch(() => {});
+    }
 }
 
-async function recoverEdits(after = 0) {
+async function latestCheckpoint() {
     const store = await recoveryDb();
-    const entry = await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
         const request = store.transaction("checkpoints").objectStore("checkpoints").get("latest");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
+}
+
+async function recoverEdits(after = 0) {
+    const entry = await latestCheckpoint();
     if (!entry || (after && (entry.updated || 0) <= after)) return null;
+    await retainJournal(entry.name);
     const root = await navigator.storage.getDirectory();
     const parent = await root.getDirectoryHandle("pancake-retouch-recovery");
     const directory = await parent.getDirectoryHandle(entry.name);
-    const handles = [];
-    try {
-        for (let index = 0; index < entry.count; index++) {
-            const file = await directory.getFileHandle("asset-" + index);
-            handles.push(await file.createSyncAccessHandle());
-        }
-        return BrowserRetouch.recover(entry.header, handles.map(handle => (offset, count) => {
-            const data = new Uint8Array(count);
-            return data.subarray(0, handle.read(data, { at: offset }));
-        }));
-    } finally {
-        for (const handle of handles) handle.close();
+    // Immutable File snapshots outlive this call and allow random reads after restoration.
+    const readers = [];
+    for (let index = 0; index < entry.count; index++) {
+        const file = await (await directory.getFileHandle("asset-" + index)).getFile();
+        readers.push(fileRanges(file));
     }
+    return BrowserRetouch.recover(entry.header, readers);
 }

@@ -27,7 +27,7 @@ pub use captures::{CaptureCatalog, OriginalCapture, fingerprint};
 pub use captures::{decode_capture_file, fingerprint_file};
 pub use editor::{Editor, Input, Update};
 pub use mask::{Brush, Dab, Mask, OPAQUE, Refinement};
-pub use project::{LinkedProject, MAX_PROJECT_BYTES, ProjectSource};
+pub use project::{AssetStream, LinkedProject, MAX_PROJECT_BYTES, ProjectSource};
 pub use render::{Region, View};
 pub use restack::Variant;
 pub use storage::{DONOR_RESIDENT_LIMIT, PAGE_PIXELS, RasterBacking};
@@ -359,6 +359,8 @@ pub struct Document {
     assets: Vec<Asset>,
     /// Logical bytes used by the catalog.
     asset_bytes: usize,
+    /// Bound recursive reads when a composite samples previous lazy clone sources.
+    lazy_sources: usize,
     /// Published edit states.
     revisions: Vec<Revision>,
     /// Most recent committed state.
@@ -419,6 +421,7 @@ impl Document {
             stack_project: None,
             capture_version: 0,
             asset_bytes,
+            lazy_sources: 0,
             assets: vec![Asset {
                 name: "Original stack".into(),
                 data: RasterData::Resident(image),
@@ -773,9 +776,21 @@ impl Document {
     /// # Errors
     /// Returns a rendering or donor admission error.
     pub fn freeze(&mut self, name: &str) -> Result<Donor, String> {
-        let image = Arc::new(self.render()?);
         let base = self.asset(0)?;
-        self.add_with_encoding(name, image, base.map, base.encoding)
+        if self.lazy_sources >= 8 {
+            let image = Arc::new(self.render()?);
+            return self.add_with_encoding(name, image, base.map, base.encoding);
+        }
+        let id = self.add_backed(
+            name,
+            base.map,
+            base.encoding,
+            base.data.size(),
+            base.data.profile().map(<[u8]>::to_vec),
+            Box::new(render::Frozen(self.draft())),
+        )?;
+        self.lazy_sources = self.lazy_sources.saturating_add(1);
+        Ok(id)
     }
 
     /// Apply one completed brush gesture.
@@ -898,6 +913,7 @@ impl Document {
             capture_version: self.capture_version,
             assets: self.assets.clone(),
             asset_bytes: self.asset_bytes,
+            lazy_sources: self.lazy_sources,
             revisions: vec![Revision {
                 parent: None,
                 name: "Preview".into(),

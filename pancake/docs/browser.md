@@ -152,7 +152,10 @@ A pressure-sensitive pen can control diameter through **Options**.
 **Save** updates the writable file you previously chose when the browser
 still has access. When the browser cannot write that file, Save keeps an
 editable copy in this browser's storage. Use **File → Recover edits** to find
-the latest local copy or recovery checkpoint. Use **Save project as…** to
+the latest local copy or completed recovery checkpoint. Large donor images
+are read from browser storage as needed. Keep the site data until you have
+saved a copy elsewhere. A storage error leaves the previous completed
+checkpoint available. Use **Save project as…** to
 pick a new destination, or **File → Download editable project** to take a
 portable copy with you. A browser download is reported when requested.
 

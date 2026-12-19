@@ -53,19 +53,29 @@ const PROJECT: usize = usize::MAX;
 /// Bound concurrent allocations made by a regional resample or fusion.
 const COMPUTE_BYTES: usize = 2 * 1024 * 1024 * 1024;
 
+/// Cached pixels or a cold file that only the editor worker may read.
+type StackSource = (Option<Arc<StackResult>>, PathBuf);
+
+/// Resolve a cold cache outside the Slint event thread.
+/// # Errors
+/// Returns missing or corrupt cached stack data.
+fn load_stack((resident, path): StackSource) -> Result<Arc<StackResult>, String> {
+    if let Some(stack) = resident {
+        return Ok(stack);
+    }
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    StackResult::read_cache(std::io::BufReader::new(file)).map(Arc::new)
+}
+
 /// Requests for the native editor's backing thread.
 #[derive(Debug)]
 enum Work {
     /// Prepare a finished result, optionally selecting the area that brought it into Retouch.
-    Start(
-        Arc<StackResult>,
-        Box<pancake::project::Project>,
-        Option<Bounds>,
-    ),
+    Start(StackSource, Box<pancake::project::Project>, Option<Bounds>),
     /// Edit, view, or navigate one committed document.
     Input(Input),
     /// Use a compatible retained render as the active source.
-    Alternate(Arc<StackResult>),
+    Alternate(StackSource),
     /// Ordered coalesced pointer samples, rendered only once when caught up.
     Samples(Vec<Input>),
     /// Import or publish an explicitly chosen file.
@@ -162,6 +172,8 @@ struct Comparison {
 /// Distinguish a change in geometry from a change that invalidates both resolutions.
 #[derive(Clone, Copy)]
 enum ComparisonUpdate {
+    /// Only the moving source needs new pixels during manual alignment.
+    Align,
     /// Reuse the current comparison.
     Keep,
     /// Render the same source for a new viewport.
@@ -286,7 +298,7 @@ struct Project {
     /// Paths protected against aliasing by an export destination.
     original_paths: Arc<[PathBuf]>,
     /// Latest logical crash checkpoint.
-    journal: Option<recovery::Journal>,
+    journal: Option<recovery::Writer>,
     /// Last saved revision, when there is one.
     saved: [usize; 4],
 }
@@ -470,7 +482,7 @@ impl Project {
     ///
     /// # Errors
     /// Returns failed registration or invalid capture data.
-    fn save_captures(&mut self) -> Result<(), String> {
+    fn save_captures(&mut self, delivery: Option<&Publication>) -> Result<(), String> {
         let Some(stack) = self.base.clone() else {
             return Ok(());
         };
@@ -480,6 +492,9 @@ impl Project {
             .iter()
             .enumerate()
             .map(|(index, path)| {
+                if let Some(publication) = delivery {
+                    publication.check_cancelled()?;
+                }
                 let name = path
                     .file_name()
                     .unwrap_or(path.as_os_str())
@@ -584,6 +599,7 @@ impl Project {
         match work {
             Work::Input(input) => self.edit(&input),
             Work::Alternate(other) => {
+                let other = load_stack(other)?;
                 if let Some(base) = self.base.as_ref() {
                     self.editor.pin_alternate(base, &other)?;
                 } else {
@@ -627,7 +643,7 @@ impl Project {
             return Err("The Retouch revision changed. Reopen the export sheet.".into());
         }
         if artifact == Artifact::Project {
-            self.save_captures()?;
+            self.save_captures(Some(delivery))?;
         }
         let path = delivery.stage(|path, progress| {
             encoding::prepare(&self.editor, artifact, path, &self.original_paths, progress)
@@ -706,7 +722,7 @@ impl Project {
     /// Returns an unavailable capture catalog or failure to link any new original.
     fn relink_all(&mut self, paths: &[PathBuf]) -> Result<(), String> {
         if self.editor.document().capture_catalog().is_none() {
-            self.save_captures()?;
+            self.save_captures(None)?;
         }
         let mut linked = 0_usize;
         for path in paths {
@@ -787,6 +803,8 @@ pub(super) struct Jobs {
     send: Sender<Request>,
     /// Completed actions released after their wake-up callback.
     patches: Receiver<Reply>,
+    /// Publication progress for each independently retained document.
+    recovery: Receiver<(usize, String)>,
     /// Active document identity, or closed editor.
     active: Option<usize>,
     /// Standalone workfile available after leaving Retouch.
@@ -812,12 +830,21 @@ impl Jobs {
     pub(super) fn new(window: &ComponentInstance, profile: &Path) -> Result<Self, String> {
         let (send, input) = std::sync::mpsc::channel();
         let (output, patches) = std::sync::mpsc::channel();
+        let (updates, recovery) = std::sync::mpsc::channel();
+        let wake = window.as_weak();
+        let report: Reporter = Arc::new(move |document, message| {
+            if updates.send((document, message)).is_ok() {
+                let _wake = wake.upgrade_in_event_loop(|window| {
+                    let _result = window.invoke("retouch-updated", &[]);
+                });
+            }
+        });
         let weak = window.as_weak();
         let directory = profile.join("retouch-recovery");
         let _owner = thread::Builder::new()
             .name("pancake-retouch".into())
             .spawn(move || {
-                run(&input, &directory, |patch| {
+                run(&input, &directory, &report, |patch| {
                     output.send(patch).map_err(|error| error.to_string())?;
                     weak.upgrade_in_event_loop(|window| {
                         let _result = window.invoke("retouch-updated", &[]);
@@ -829,6 +856,7 @@ impl Jobs {
         Ok(Self {
             send,
             patches,
+            recovery,
             active: None,
             standalone: false,
             dirty: BTreeSet::new(),
@@ -913,7 +941,7 @@ impl Jobs {
         &mut self,
         window: &ComponentInstance,
         document: usize,
-        stack: Arc<StackResult>,
+        stack: StackSource,
         recipe: Box<pancake::project::Project>,
         area: Option<Bounds>,
     ) -> UiResult {
@@ -1125,10 +1153,30 @@ impl Jobs {
     }
 }
 
+/// Only absolute previews are replaceable. Never skip an authored edit or relative move.
+fn replaceable(work: &Work) -> Option<&str> {
+    match work {
+        Work::View => Some("viewport"),
+        Work::Input(input)
+            if matches!(
+                (input.action.as_str(), input.text.as_str()),
+                ("mask", "preview-feather") | ("align-drag", "move")
+            ) =>
+        {
+            Some(&input.action)
+        }
+        _ => None,
+    }
+}
+
+/// The storage worker wakes the UI independently of painting and rendering.
+type Reporter = Arc<dyn Fn(usize, String) + Send + Sync>;
+
 /// Keep worker events sequential and deliver stable project snapshots.
 fn run(
     input: &Receiver<Request>,
     directory: &Path,
+    report: &Reporter,
     mut send: impl FnMut(Reply) -> Result<(), String>,
 ) {
     let mut projects = BTreeMap::new();
@@ -1137,6 +1185,14 @@ fn run(
         if matches!(request.work, Work::Forget) {
             let _deleted = projects.remove(&request.document);
             continue;
+        }
+        while let Some(kind) = replaceable(&request.work) {
+            let Ok(next) = input.try_recv() else { break };
+            if next.document != request.document || replaceable(&next.work) != Some(kind) {
+                pending = Some(next);
+                break;
+            }
+            request = next;
         }
         if matches!(&request.work, Work::Input(event) if event.action == "move") {
             let Work::Input(first) = request.work else {
@@ -1184,7 +1240,7 @@ fn run(
             }
             _ => None,
         };
-        let outcome = apply(&mut projects, request, directory);
+        let outcome = apply(&mut projects, request, directory, report);
         if send(Reply {
             capture,
             document,
@@ -1206,11 +1262,15 @@ fn apply(
     projects: &mut BTreeMap<usize, Project>,
     request: Request,
     directory: &Path,
+    report: &Reporter,
 ) -> Result<Patch, String> {
     let mut compare = match &request.work {
         Work::Start(..) | Work::Open { .. } | Work::Recover => ComparisonUpdate::Source,
         Work::View => ComparisonUpdate::Viewport,
         Work::Input(input) if input.action == "capture" => ComparisonUpdate::Capture,
+        Work::Input(input) if input.action == "align-drag" && input.text == "move" => {
+            ComparisonUpdate::Align
+        }
         _ => ComparisonUpdate::Keep,
     };
     let mut render = true;
@@ -1220,7 +1280,7 @@ fn apply(
         Work::Start(base, recipe, area) => {
             let project = match projects.entry(request.document) {
                 std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert(Project::from_stack(base, *recipe)?)
+                    slot.insert(Project::from_stack(load_stack(base)?, *recipe)?)
                 }
                 std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             };
@@ -1264,14 +1324,14 @@ fn apply(
             let before = project.editor.document().save_point();
             let previous_source = project.editor.comparison_state();
             render = project.command(command)?;
-            if !matches!(compare, ComparisonUpdate::Capture)
+            if !matches!(compare, ComparisonUpdate::Capture | ComparisonUpdate::Align)
                 && project.editor.comparison_state() != previous_source
             {
                 compare = ComparisonUpdate::Source;
             }
             let after = project.editor.document().save_point();
             if after != before && after != project.saved {
-                recovery_error = journal(project, directory).err();
+                recovery_error = journal(project, directory, request.document, report).err();
             }
         }
     }
@@ -1358,7 +1418,7 @@ fn render_display(
 ) -> Result<Display, String> {
     let detail = detail.and_then(|[x, y, w, h]| Bounds::new(x, y, w, h).ok());
     let bounds = detail.unwrap_or_else(|| editor.document().crop());
-    let raster = (!matches!(compare, ComparisonUpdate::Capture))
+    let raster = (!matches!(compare, ComparisonUpdate::Capture | ComparisonUpdate::Align))
         .then(|| editor.preview(viewport, detail).map(|(_, raster)| raster))
         .transpose()?;
     let original = matches!(
@@ -1403,15 +1463,27 @@ fn render_display(
 ///
 /// # Errors
 /// Returns profile or recovery storage errors.
-fn journal(project: &mut Project, directory: &Path) -> Result<(), String> {
+fn journal(
+    project: &mut Project,
+    directory: &Path,
+    document: usize,
+    report: &Reporter,
+) -> Result<(), String> {
     if project.journal.is_none() {
-        project.journal = Some(recovery::Journal::new(directory)?);
+        let report = Arc::clone(report);
+        project.journal = Some(recovery::Writer::start(directory, move |message| {
+            report(document, message);
+        })?);
     }
     project
         .journal
         .as_mut()
         .ok_or("Recovery is unavailable.")?
-        .write(project.editor.document())
+        .submit(
+            project
+                .editor
+                .recovery_snapshot(project.linked.values().copied()),
+        )
 }
 
 /// Update only the views for which the worker supplied new pixels.
@@ -1451,6 +1523,11 @@ fn present_display(window: &ComponentInstance, display: Display) -> UiResult {
 /// # Errors
 /// Returns a window update or preview transfer error.
 pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
+    while let Ok((key, message)) = session.retouch.recovery.try_recv() {
+        if session.retouch.active == Some(key) {
+            text(window, "retouch-recovery-status", &message)?;
+        }
+    }
     while let Ok(Reply {
         capture,
         document: key,
@@ -1585,9 +1662,8 @@ pub(super) fn present_target(session: &Session, window: &ComponentInstance) -> U
 ///
 /// # Errors
 /// Returns a failed visible model binding.
-fn capture_rows(session: &Session, window: &ComponentInstance, stack: &StackResult) -> UiResult {
-    let rows = stack
-        .sources()
+fn capture_rows(session: &Session, window: &ComponentInstance, sources: &[PathBuf]) -> UiResult {
+    let rows = sources
         .iter()
         .map(|path| {
             session
@@ -1625,8 +1701,8 @@ pub(super) fn toggle(session: &mut Session, window: &ComponentInstance, _: &[Val
         .and_then(|index| session.results.get(index).map(|result| (index, result)))
     {
         let recipe = super::projects::edit_recipe(session, index)?;
-        let stack = result.stack.load()?;
-        capture_rows(session, window, &stack)?;
+        let stack = result.stack.snapshot();
+        capture_rows(session, window, result.stack.sources())?;
         session
             .retouch
             .start(window, result.editor, stack, recipe, None)
@@ -1653,8 +1729,8 @@ fn quality_area(session: &mut Session, window: &ComponentInstance, args: &[Value
         pancake_workspace::quality_review::area(Some(stack.frame_review()), region)?;
     let area = Bounds::new(x, y, width, height)?;
     let recipe = super::projects::edit_recipe(session, index)?;
-    let stack = stack.load()?;
-    capture_rows(session, window, &stack)?;
+    capture_rows(session, window, stack.sources())?;
+    let stack = stack.snapshot();
     session
         .retouch
         .start(window, result.editor, stack, recipe, Some(area))
@@ -1697,7 +1773,7 @@ pub(super) fn focus_unsaved(session: &mut Session, window: &ComponentInstance) -
             .get(index)
             .ok_or("Edited result is unavailable.")?
             .stack
-            .load()?;
+            .snapshot();
         session.show_result(window, index)?;
         let recipe = super::projects::edit_recipe(session, index)?;
         session
@@ -1728,7 +1804,7 @@ pub(super) fn input(session: &mut Session, window: &ComponentInstance, args: &[V
             }
             session
                 .retouch
-                .request(window, Work::Alternate(other.stack.load()?))?;
+                .request(window, Work::Alternate(other.stack.snapshot()))?;
             window.set_property("retouch-active-result", i32::try_from(index)?.into())?;
             Ok(())
         }
@@ -1821,6 +1897,39 @@ mod tests {
 
     use super::{BTreeSet, PathBuf, Project, ProjectCopies};
 
+    /// Check notification order and that recovery opens the newest submitted revision.
+    /// # Errors
+    /// Returns a failed write, missing event, or stale checkpoint.
+    #[test]
+    fn retouch_writer_drains_latest_snapshot() -> Result<(), Box<dyn std::error::Error>> {
+        let folder = tempfile::tempdir()?;
+        let (notices, messages) = std::sync::mpsc::channel();
+        let writer = super::recovery::Writer::start(folder.path(), move |status| {
+            let _sent = notices.send(status);
+        })?;
+        let bounds = pancake::registration::Bounds::new(0, 0, 32, 16)?;
+        let image = Arc::new(RgbImage::new(32, 16, vec![0.5; 32 * 16 * 3])?);
+        let mut editor = pancake::retouch::Editor::new(Document::new(image, bounds)?);
+        for width in 1..=6 {
+            editor.select_rectangle(pancake::registration::Bounds::new(0, 0, width, 4)?)?;
+            writer.submit(editor.document().clone())?;
+        }
+        drop(writer);
+        let received = messages.into_iter().collect::<Vec<_>>();
+        if received.is_empty()
+            || received
+                .chunks(2)
+                .any(|pair| !matches!(pair, [begin, end] if !begin.is_empty() && end.is_empty()))
+        {
+            return Err(format!("Unexpected recovery events {received:?}").into());
+        }
+        let restored = super::recovery::open(folder.path())?;
+        if restored.revision() != editor.document().revision() || restored.selection().is_none() {
+            return Err("Recovery dropped the last selection.".into());
+        }
+        Ok(())
+    }
+
     /// Stamps must detect a same-size replacement without locking the destination.
     /// # Errors
     /// Returns a fixture creation, identity or atomic replacement error.
@@ -1874,7 +1983,7 @@ mod tests {
         {
             return Err("Retouch admitted a capture whose bytes changed after stacking.".into());
         }
-        project.save_captures()?;
+        project.save_captures(None)?;
         let saved = project
             .editor
             .document()

@@ -121,6 +121,32 @@ impl RasterData {
         }
     }
 
+    /// Copy one sequential slice without disturbing the interactive page cache.
+    /// # Errors
+    /// Rejects an invalid range or unavailable backing file.
+    pub(super) fn read_range(&self, first: usize, pixels: &mut [[f32; 3]]) -> Result<(), String> {
+        match self {
+            Self::Resident(image) => {
+                let chunk = image
+                    .samples()
+                    .as_chunks::<3>()
+                    .0
+                    .get(first..first.saturating_add(pixels.len()))
+                    .ok_or("Invalid asset range.")?;
+                pixels.copy_from_slice(chunk);
+            }
+            Self::Paged(paged) => {
+                for (page, chunk) in pixels.chunks_mut(PAGE_PIXELS).enumerate() {
+                    paged.backing.read(
+                        first.saturating_add(page.saturating_mul(PAGE_PIXELS)),
+                        chunk,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Visit one bounded page of pixels at a time during project publication.
     ///
     /// # Errors

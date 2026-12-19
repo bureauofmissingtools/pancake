@@ -376,14 +376,24 @@ impl BrowserRetouch {
     /// # Errors
     /// Returns failure if a manifest, chunk, or checksum is unavailable.
     pub fn recover(header: &[u8], readers: &Array) -> Result<Self, JsValue> {
-        let document = Document::read_checkpoint(header, |index| {
-            let index = u32::try_from(index).map_err(|error| error.to_string())?;
-            let read = readers
-                .get(index)
-                .dyn_into::<Function>()
-                .map_err(|_| "Recovery is missing an image chunk.")?;
-            Ok(RecoveryReader { read, offset: 0 })
-        })
+        let document = Document::read_checkpoint_backed(
+            header,
+            |index| {
+                let index = u32::try_from(index).map_err(|error| error.to_string())?;
+                let read = readers
+                    .get(index)
+                    .dyn_into::<Function>()
+                    .map_err(|_| "Recovery is missing an image chunk.")?;
+                Ok(RecoveryReader { read, offset: 0 })
+            },
+            |index, prefix| {
+                let index = u32::try_from(index).map_err(|error| error.to_string())?;
+                let mut backing = BrowserBacking::new(readers.get(index))
+                    .map_err(|error| browser_storage_error(&error))?;
+                backing.1 = u32::try_from(prefix).map_err(|error| error.to_string())?;
+                Ok(Box::new(backing))
+            },
+        )
         .map_err(js_error)?;
         let mut editor = Self::new(document);
         editor.saved = [usize::MAX; 4];
@@ -392,8 +402,8 @@ impl BrowserRetouch {
 
     /// Freeze metadata and asset references while the editor can keep painting.
     #[must_use]
-    pub fn checkpoint(&self) -> BrowserCheckpoint {
-        BrowserCheckpoint(self.editor.document().clone())
+    pub fn checkpoint(&mut self) -> BrowserCheckpoint {
+        BrowserCheckpoint(self.editor.recovery_snapshot(self.frames.values().copied()))
     }
 
     /// Open the exact region identified by the stack's quality report.
@@ -826,7 +836,11 @@ impl BrowserRetouch {
     ///
     /// # Errors
     /// Returns unavailable masks, invalid names or encoding failures.
-    pub fn export(
+    #[expect(
+        clippy::future_not_send,
+        reason = "The worker retains the JavaScript progress callback across render bands"
+    )]
+    pub async fn export(
         &self,
         recipe: &str,
         destination: &str,
@@ -837,11 +851,16 @@ impl BrowserRetouch {
         artifact
             .validate_path(Path::new(destination))
             .map_err(js_error)?;
-        delivery::encode(&self.editor, artifact, |completed, total| {
-            progress
-                .call2(&JsValue::UNDEFINED, &completed.into(), &total.into())
-                .is_ok()
+        delivery::encode_cooperative(&self.editor, artifact, async |completed, total| {
+            let Ok(value) = progress.call2(&JsValue::UNDEFINED, &completed.into(), &total.into())
+            else {
+                return false;
+            };
+            JsFuture::from(Promise::resolve(&value))
+                .await
+                .is_ok_and(|reply| reply.as_bool() != Some(false))
         })
+        .await
         .map_err(js_error)
     }
 }
@@ -942,7 +961,7 @@ thread_local! {
 
 /// Send-safe locator for a storage handle in this browser worker's event loop.
 #[derive(Debug)]
-struct BrowserBacking(u32);
+struct BrowserBacking(u32, u32);
 
 impl BrowserBacking {
     /// Remember the callback object without sharing browser values across threads.
@@ -961,7 +980,7 @@ impl BrowserBacking {
         BACKINGS.with_borrow_mut(|handles| {
             let _previous = handles.insert(id, handle);
         });
-        Ok(Self(id))
+        Ok(Self(id, 0))
     }
 
     /// Stream the decoded f32 source to an OPFS file in small byte chunks.
@@ -991,6 +1010,13 @@ impl BrowserBacking {
             let handle = handles
                 .get(&self.0)
                 .ok_or_else(|| js_error("Donor storage has been released."))?;
+            if handle.is_function() && name == "read" {
+                return handle.unchecked_ref::<Function>().call2(
+                    &JsValue::UNDEFINED,
+                    first,
+                    second,
+                );
+            }
             let callback =
                 Reflect::get(handle, &JsValue::from_str(name))?.dyn_into::<Function>()?;
             callback.call2(handle, first, second)
@@ -1004,6 +1030,7 @@ impl RasterBacking for BrowserBacking {
         let offset = first
             .checked_mul(12)
             .and_then(|value| u32::try_from(value).ok())
+            .and_then(|value| value.checked_add(self.1))
             .ok_or("Donor offset exceeds browser storage.")?;
         let count = pixels
             .len()
@@ -1075,6 +1102,16 @@ impl BrowserCheckpoint {
         Ok(header)
     }
 
+    /// Start a cooperative recovery write that can yield to an interaction between chunks.
+    /// # Errors
+    /// Returns an invalid donor index.
+    pub fn stream(&self, index: usize) -> Result<CheckpointStream, JsValue> {
+        self.0
+            .asset_stream(index)
+            .map(CheckpointStream)
+            .map_err(js_error)
+    }
+
     /// Send one immutable donor to an OPFS writer in bounded chunks.
     ///
     /// # Errors
@@ -1083,6 +1120,21 @@ impl BrowserCheckpoint {
         let mut output = std::io::BufWriter::new(RecoveryWriter(append));
         self.0.write_asset(index, &mut output).map_err(js_error)?;
         std::io::Write::flush(&mut output).map_err(js_error)
+    }
+}
+
+/// Sequential worker-side encoder with an incremental asset checksum.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct CheckpointStream(pancake::retouch::AssetStream);
+
+#[wasm_bindgen]
+impl CheckpointStream {
+    /// Encode the next bounded range, or return zero bytes after its checksum.
+    /// # Errors
+    /// Returns a failed donor read.
+    pub fn next_chunk(&mut self) -> Result<Vec<u8>, JsValue> {
+        self.0.next_chunk().map_err(js_error)
     }
 }
 

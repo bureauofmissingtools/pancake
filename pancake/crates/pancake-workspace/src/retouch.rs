@@ -113,13 +113,13 @@ impl Context {
         text(window, "retouch-selection-mode", &self.selection_mode)?;
         window.set_property("retouch-tone-paint", self.tone_paint.into())?;
         window.set_property("retouch-revision", self.revision.into())?;
-        names(
+        source_names(
             window,
             "retouch-revisions",
             self.history
                 .into_iter()
                 .enumerate()
-                .map(|(index, title)| format!("{index} · {title}").into())
+                .map(|(index, title)| format!("{index} · {title}"))
                 .collect(),
         )
     }
@@ -164,6 +164,9 @@ struct Previews {
     /// Pending tone changes ready to apply.
     #[serde(default)]
     tone_preview: bool,
+    /// Sequence of the last adjustment processed by this editor.
+    #[serde(default)]
+    tone_serial: i32,
 }
 
 /// Present a 16-bit mask value as a slider percentage.
@@ -221,6 +224,10 @@ fn source_names(window: &ComponentInstance, property: &str, labels: Vec<String>)
 /// Returns malformed state or a missing Slint view binding.
 pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
     let state: State = serde_json::from_str(serialized)?;
+    window.set_property("retouch-tone-ack", state.previews.tone_serial.into())?;
+    if matches!(window.get_property("tone-waiting")?, Value::Bool(true)) {
+        return Ok(());
+    }
     state.context.present(window)?;
     text(
         window,
@@ -248,16 +255,17 @@ pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
         "retouch-redo-action",
         state.history.redo_action.as_deref().unwrap_or(""),
     )?;
-    let (versions, indices): (Vec<SharedString>, Vec<i32>) = state
-        .versions
-        .into_iter()
-        .map(|(name, id)| (name.into(), id))
-        .unzip();
-    names(window, "retouch-versions", versions)?;
-    window.set_property(
-        "retouch-version-ids",
-        ModelRc::new(VecModel::from(indices)).into(),
-    )?;
+    let (versions, indices): (Vec<String>, Vec<i32>) = state.versions.into_iter().unzip();
+    source_names(window, "retouch-versions", versions)?;
+    if !matches!(window.get_property("retouch-version-ids")?, Value::Model(current)
+        if current.row_count() == indices.len() && current.iter().zip(&indices)
+            .all(|(row, id)| i32::try_from(row).ok() == Some(*id)))
+    {
+        window.set_property(
+            "retouch-version-ids",
+            ModelRc::new(VecModel::from(indices)).into(),
+        )?;
+    }
     window.set_property("retouch-undo", state.history.undo.into())?;
     window.set_property("retouch-redo", state.history.redo.into())?;
     window.set_property("retouch-brush-size", f32::from(state.brush.diameter).into())?;
@@ -320,7 +328,14 @@ pub fn picture(
     bounds: [usize; 4],
     detail: bool,
 ) -> UiResult {
+    if matches!(window.get_property("tone-waiting")?, Value::Bool(true)) {
+        return Ok(());
+    }
     if detail {
+        if region(window, "retouch-detail-placement")? != Some(bounds) {
+            window.set_property("retouch-compare-detail", Image::default().into())?;
+            window.set_property("retouch-before-detail", Image::default().into())?;
+        }
         let placement = ["x", "y", "width", "height"]
             .into_iter()
             .zip(bounds)
@@ -389,7 +404,14 @@ pub fn original(window: &ComponentInstance, image: Image, detail: bool) -> UiRes
 /// # Errors
 /// Returns malformed viewport coordinates or a missing view binding.
 pub fn detail(window: &ComponentInstance) -> UiResult<Option<[usize; 4]>> {
-    let request = Struct::try_from(window.get_property("retouch-detail-request")?)
+    region(window, "retouch-detail-request")
+}
+
+/// Read one requested or displayed rectangle.
+/// # Errors
+/// Rejects negative coordinates or a malformed region.
+fn region(window: &ComponentInstance, property: &str) -> UiResult<Option<[usize; 4]>> {
+    let request = Struct::try_from(window.get_property(property)?)
         .map_err(|_| "Invalid retouch viewport.")?;
     let axis = |field| -> UiResult<usize> {
         let value = request
