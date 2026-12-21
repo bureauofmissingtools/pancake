@@ -1,0 +1,67 @@
+name: Sync organization agent instructions
+
+on:
+  schedule:
+    - cron: '13 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: sync-org-agents
+
+jobs:
+  sync:
+    permissions:
+      contents: write
+    uses: bureauofmissingtools/.github/.github/workflows/sync-org-agents.yml@c0670f331ecbb6aa4dd6ef37c59d396d405b6958
+    with:
+      review: true
+
+  review:
+    needs: sync
+    if: needs.sync.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agent-instructions
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: ${{ needs.sync.outputs.branch }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the sync branch before opening a PR
+        id: verify
+        run: |
+          [[ "$BRANCH" =~ ^sync/org-agents-[a-f0-9]{16}$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$BRANCH" | jq -er '
+            select(.ahead_by == 1 and (.files | length) == 1)
+            | select(.files[0].filename == "AGENTS.md" and .files[0].status == "modified")
+            | .commits[0]
+            | select(.author.login == "github-actions[bot]" and .commit.verification.verified)
+            | .sha')
+          hash=$(gh api "repos/$GITHUB_REPOSITORY/contents/AGENTS.md?ref=$sha" \
+            -H 'Accept: application/vnd.github.raw+json' | sha256sum | cut -c1-16)
+          [[ "$BRANCH" == "sync/org-agents-$hash" ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Open the PR with a Pancake-only token so required checks run
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.ORG_AGENTS_PR_TOKEN }}
+        run: |
+          number=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" -f state=all --jq '.[0].number // empty')
+          if [[ -z "$number" ]]; then
+            number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" \
+              -f base=main -f head="$BRANCH" -f title='Sync Bureau of Missing Tools agent instructions' \
+              -f body='Update the shared section of AGENTS.md and preserve repository guidance.' --jq '.number')
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number" >> "$GITHUB_STEP_SUMMARY"
+      - name: Request a squash merge after required checks pass
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.verify.outputs.sha }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state == "open" and .auto_merge == null' | grep -qx true; then
+            gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$SHA"
+          fi
