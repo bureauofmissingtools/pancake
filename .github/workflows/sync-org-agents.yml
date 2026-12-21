@@ -1,0 +1,48 @@
+name: Sync organization agent instructions
+
+on:
+  schedule:
+    - cron: '13 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: sync-org-agents
+
+jobs:
+  sync:
+    permissions:
+      contents: write
+    uses: bureauofmissingtools/.github/.github/workflows/sync-org-agents.yml@c0670f331ecbb6aa4dd6ef37c59d396d405b6958
+    with:
+      review: true
+
+  review:
+    needs: sync
+    if: needs.sync.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open the sync pull request when organization policy allows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.sync.outputs.branch }}
+        run: |
+          existing=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state all --json url --jq '.[0].url')
+          if [[ -n "$existing" ]]; then
+            echo "$existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! result=$(gh pr create -R "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title 'Sync Bureau of Missing Tools agent instructions' \
+            --body 'Update the shared AGENTS.md section. Keep local instructions unchanged.' 2>&1); then
+            if [[ "$result" != *"not permitted to create or approve pull requests"* ]]; then
+              echo "$result" >&2
+              exit 1
+            fi
+            echo "::warning::Actions cannot open PRs under current policy. Use the comparison link in the summary."
+            result="https://github.com/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1"
+          fi
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
