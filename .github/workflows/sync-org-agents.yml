@@ -21,28 +21,47 @@ jobs:
     if: needs.sync.outputs.branch != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: agent-instructions
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
+    env:
+      BRANCH: ${{ needs.sync.outputs.branch }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Open the sync pull request when organization policy allows
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ needs.sync.outputs.branch }}
+      - name: Verify the sync branch before opening a PR
+        id: verify
         run: |
-          existing=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state all --json url --jq '.[0].url')
-          if [[ -n "$existing" ]]; then
-            echo "$existing" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          [[ "$BRANCH" =~ ^sync/org-agents-[a-f0-9]{16}$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$BRANCH" | jq -er '
+            select(.ahead_by == 1 and (.files | length) == 1)
+            | select(.files[0].filename == "AGENTS.md" and .files[0].status == "modified")
+            | .commits[0]
+            | select(.author.login == "github-actions[bot]" and .commit.verification.verified)
+            | .sha')
+          hash=$(gh api "repos/$GITHUB_REPOSITORY/contents/AGENTS.md?ref=$sha" \
+            -H 'Accept: application/vnd.github.raw+json' | sha256sum | cut -c1-16)
+          [[ "$BRANCH" == "sync/org-agents-$hash" ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Open the PR with a Pancake-only token so required checks run
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.ORG_AGENTS_PR_TOKEN }}
+        run: |
+          number=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" -f state=all --jq '.[0].number // empty')
+          if [[ -z "$number" ]]; then
+            number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" \
+              -f base=main -f head="$BRANCH" -f title='Sync Bureau of Missing Tools agent instructions' \
+              -f body='Update the shared section of AGENTS.md and preserve repository guidance.' --jq '.number')
           fi
-          if ! result=$(gh pr create -R "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
-            --title 'Sync Bureau of Missing Tools agent instructions' \
-            --body 'Update the shared AGENTS.md section. Keep local instructions unchanged.' 2>&1); then
-            if [[ "$result" != *"not permitted to create or approve pull requests"* ]]; then
-              echo "$result" >&2
-              exit 1
-            fi
-            echo "::warning::Actions cannot open PRs under current policy. Use the comparison link in the summary."
-            result="https://github.com/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number" >> "$GITHUB_STEP_SUMMARY"
+      - name: Request a squash merge after required checks pass
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.verify.outputs.sha }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state == "open" and .auto_merge == null' | grep -qx true; then
+            gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$SHA"
           fi
-          echo "$result" >> "$GITHUB_STEP_SUMMARY"
