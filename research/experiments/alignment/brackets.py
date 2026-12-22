@@ -18,6 +18,7 @@ import optical
 
 HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE / "regression.json").read_text())
+SPLITS = tuple(PINS["encoded_corpus_sha256"])
 HOPPER = "https://pancake-demos.penukonda.me/pancake/v1/stacks/hopper/r-0c2c5c0e72d65a22/frames"
 KINDS = (
     "static",
@@ -235,6 +236,56 @@ def synthetic(folder, kind, seed, repeat):
     return files, {"truth": truth, "stations": stations, "blanks": blanks}
 
 
+def long_motion(folder, kind, seed):
+    """Move the sharp band across a flexible subject during a handheld sweep."""
+    rng = np.random.default_rng(seed)
+    w, h, n = 480, 360, 31
+    texture = sum(
+        cv2.resize(
+            rng.normal(0, 0.07, (h // step, w // step)).astype(np.float32),
+            (w, h),
+            interpolation=cv2.INTER_CUBIC,
+        )
+        for step in (2, 8, 33, 51)
+    )
+    base = np.clip(texture + 0.53, 0.04, 0.96)
+    blur = cv2.GaussianBlur(base, (0, 0), 5.0)
+    depth = cv2.resize(rng.uniform(0, 1, (5, 6)), (w, h), interpolation=cv2.INTER_CUBIC)
+    files, truth, stations = [], [], []
+    for i, t in enumerate(np.linspace(0, 1, n)):
+        sharp = np.exp(-0.5 * ((depth - t) / 0.10) ** 2)
+        scene = (blur + sharp * (base - blur)).astype(np.float32)
+        swing = (
+            0.18 * np.cos(t * 17) if kind == "wind" else 0.12 * np.sin(t * 20 + seed)
+        )
+        stations.append(part(scene, kind, t, swing))
+        pose = np.eye(3)
+        if i:
+            pose = measure.pose(
+                w,
+                h,
+                shift=rng.normal(0, 5, 2) + [t * 37, -t * 21],
+                scale=1 + t * 0.075,
+                angle=rng.normal(0, 0.011),
+            )
+        image = cv2.warpPerspective(
+            scene,
+            pose,
+            (w, h),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REFLECT_101,
+        )
+        path = folder / f"{i:04d}.png"
+        fused_quality.png(path, (np.clip(image, 0, 1) * 255).round().astype(np.uint8))
+        files.append(path)
+        truth.append(pose.tolist())
+    return files, {
+        "truth": truth,
+        "stations": stations,
+        "donor_frames": list(range(0, n, 5)),
+    }
+
+
 def plan(split):
     """Expand every seed, including cases with missing detail."""
     if split == "field":
@@ -242,6 +293,12 @@ def plan(split):
             yield Path(name).name, "field", (name, pin)
         return
     spec = PINS[split]
+    if split == "long-motion":
+        for i in range(spec["replicates"] * len(spec["kinds"])):
+            kind = spec["kinds"][i % len(spec["kinds"])]
+            seed = spec["first_seed"] + i
+            yield f"{kind}-{seed}", "synthetic", (kind, seed)
+        return
     for j in range(spec.get("replicates", 0)):
         for k, kind in enumerate(KINDS):
             seed = spec["first_seed"] + 100 * j + k
@@ -273,9 +330,9 @@ def verify(cache, split):
 
 
 def prepare(args):
-    raw = args.data / "raw"
+    raw = args.data / "raw" if args.data else None
     cache = args.cache / args.split
-    if args.split not in {"field", "unseen"}:
+    if args.split not in {"field", "unseen", "long-motion"}:
         if PINS["influx_revision"] != optical.REVISION:
             raise ValueError("InFlux revision changed")
         # Download the single shared metadata file before starting any video workers.
@@ -284,7 +341,7 @@ def prepare(args):
             video_root, optical.CALIBRATION, optical.CALIBRATION_SHA256
         )
         annotations = json.loads(meta.read_text())
-    if args.split != "field":
+    if args.split not in {"field", "long-motion"}:
         catalog = HERE.parents[2] / "bokehforge/src/bokehforge/data/sources.json"
         entry = next(
             d for d in json.loads(catalog.read_text())["datasets"] if d["id"] == "D29"
@@ -307,7 +364,9 @@ def prepare(args):
         name, group, params = case
         folder = cache / name
         folder.mkdir(parents=True, exist_ok=True)
-        if group == "synthetic":
+        if args.split == "long-motion":
+            files, info = long_motion(folder, *params)
+        elif group == "synthetic":
             files, info = synthetic(folder, *params)
         elif group == "legacy":
             files, truth, points, _ = measure.fixture(*params, folder, None)
@@ -361,9 +420,7 @@ def prepare(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "split", choices=["dev", "holdout", "confirmation", "unseen", "field"]
-    )
+    parser.add_argument("split", choices=SPLITS)
     parser.add_argument("cache", type=Path)
     parser.add_argument("--photos", type=Path)
     parser.add_argument(
@@ -371,7 +428,9 @@ if __name__ == "__main__":
     )
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
-    if not args.data or (args.split == "field" and not args.photos):
-        parser.error("Specify --data and (for field) --photos.")
+    if not args.data and args.split not in {"long-motion", "field"}:
+        parser.error("Specify --data or BOKEHFORGE_DATA_ROOT.")
+    if args.split == "field" and not args.photos:
+        parser.error("Specify --photos for field.")
     cv2.setNumThreads(1)
     prepare(args)

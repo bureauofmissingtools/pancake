@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use pancake::config::{AlignmentMode, BitDepth, JobSettings, Method};
-use pancake::job::{SourcePixel, StackReview};
+use pancake::job::{RegistrationStatus, SourcePixel, StackReview};
 use pancake::registration::Transform;
 use pancake_ui::{Accent, LiveMode, follow_start, thumbnail_band};
 use serde::Deserialize;
@@ -279,31 +279,42 @@ pub fn alignment(
     name: impl Fn(usize) -> Option<String>,
 ) -> UiResult {
     crate::quality_review::publish(window, review, name)?;
-    let label = review.map_or_else(String::new, |review| {
-        let failures = review
+    let label = review.map_or_else(String::new, alignment_label);
+    text(window, "alignment-warning-label", &label)
+}
+
+/// Describe the placements used by the selected stack in the status bar.
+fn alignment_label(review: &StackReview) -> String {
+    let failures = review
+        .frames
+        .iter()
+        .filter(|frame| frame.fallback_issue().is_some())
+        .count();
+    let provisional = review
+        .frames
+        .iter()
+        .filter(|frame| frame.status == RegistrationStatus::Provisional)
+        .count();
+    match failures {
+        0 if review.crop_limited => "Crop limited".to_owned(),
+        0 if review
             .frames
             .iter()
-            .filter(|frame| frame.fallback_issue().is_some())
-            .count();
-        match failures {
-            0 if review.crop_limited => "Crop limited".to_owned(),
-            0 if review
-                .frames
-                .iter()
-                .any(|frame| frame.size != review.canvas) =>
-            {
-                match review.frame_warning_count() {
-                    1 => "1 frame with warnings".to_owned(),
-                    count => format!("{count} frames with warnings"),
-                }
+            .any(|frame| frame.size != review.canvas) =>
+        {
+            match review.frame_warning_count() {
+                1 => "1 frame with warnings".to_owned(),
+                count => format!("{count} frames with warnings"),
             }
-            0 if review.frame_warning_count() > 0 => "Partial coverage".to_owned(),
-            0 => String::new(),
-            1 => "1 frame unaligned".to_owned(),
-            count => format!("{count} frames unaligned"),
         }
-    });
-    text(window, "alignment-warning-label", &label)
+        0 if review.frame_warning_count() > 0 => "Partial coverage".to_owned(),
+        0 => String::new(),
+        1 if provisional == 1 => "1 provisional fit".to_owned(),
+        count if count == provisional => format!("{count} provisional fits"),
+        count if provisional > 0 => format!("{count} alignment warnings"),
+        1 => "1 frame unaligned".to_owned(),
+        count => format!("{count} frames unaligned"),
+    }
 }
 
 /// Expose the renderer's viewport in physical pixels.
@@ -696,4 +707,36 @@ pub fn accent_colors(dark: bool, accent: Accent) -> UiResult<([u8; 3], [u8; 3])>
         .ok_or("Missing workspace field color.")?;
     let field = Accent::parse(if dark { dark_field } else { light_field })?;
     Ok(accent.presentation(field, dark))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StackReview, alignment_label};
+    use pancake::job::RegistrationStatus;
+
+    /// A provisional placement still needs review, even though alignment was applied.
+    /// # Errors
+    /// Returns invalid geometry or a misleading summary.
+    #[test]
+    fn report_provisional_placements() -> Result<(), String> {
+        let mut review: StackReview = serde_json::from_str(
+            r#"{"canvas":[200,100],"frames":[{"status":"provisional","size":[200,100],
+            "confidence":0,"transform":[[1,0,5],[0,1,10]]}]}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        let mut frame = review.frames.first().ok_or("Missing frame.")?.clone();
+        for expected in [
+            "1 provisional fit",
+            "2 provisional fits",
+            "3 alignment warnings",
+        ] {
+            let label = alignment_label(&review);
+            if label != expected {
+                return Err(format!("Expected {expected}, got {label}."));
+            }
+            review.frames.push(frame.clone());
+            frame.status = RegistrationStatus::Uncertain;
+        }
+        Ok(())
+    }
 }

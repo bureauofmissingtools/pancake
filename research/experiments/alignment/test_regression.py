@@ -43,7 +43,7 @@ class ScoringTests(unittest.TestCase):
             self.assertEqual(build(), build())
 
     def test_no_leakage(self):
-        splits = ("dev", "holdout", "confirmation", "unseen")
+        splits = ("dev", "holdout", "confirmation", "unseen", "long-motion")
         for key in ("renders", "videos"):
             families = [
                 {
@@ -60,6 +60,16 @@ class ScoringTests(unittest.TestCase):
         ]
         for first, second in combinations(seeds, 2):
             self.assertTrue(first.isdisjoint(second))
+
+    def test_focus_donors_can_be_many_frames_apart(self):
+        truth = [np.eye(3)] * 31
+        case = {
+            "truth": truth,
+            "stations": [[[i, j] for j in range(7)] for i in range(31)],
+            "donor_frames": list(range(0, 31, 5)),
+        }
+        result = regression.geometry(case, [480, 360], truth, ["aligned"] * 31)
+        self.assertEqual(result["part"], [15, 10, 5, 0, 5, 10, 15])
 
     def test_reanchoring_does_not_change_pose(self):
         a = measure.pose(100, 80, shift=(7, 12), angle=0.03)

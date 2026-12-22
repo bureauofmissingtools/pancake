@@ -7,6 +7,7 @@ use super::{
     warp_async,
 };
 
+mod adjacent;
 mod perspective;
 mod stationary;
 

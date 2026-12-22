@@ -401,11 +401,16 @@ shared by every frame.
 When two **Auto** alignment references disagree, Pancake checks both fits
 against the same visible detail in the anchor frame.
 
-If the fits still disagree, Pancake can use a provisional placement based
-on a verified frame. It compares matching detail in both directions before
-applying a measured shift. Otherwise it can reuse a recent placement or
-keep the original position. Check flagged frames for double edges, especially
-around moving limbs and antennae.
+If the fits still disagree, Pancake checks matching detail in both
+directions before applying a provisional shift. In long Parfait sweeps
+it can follow small camera movements from one frame to the next, even
+when the sharp detail has moved out of focus in the reference. This can
+reduce the shared crop. If the measurements fail, Pancake can reuse a
+recent verified placement or keep the original position.
+
+Check flagged frames for double edges, especially around moving limbs
+and antennae. Correcting camera shake cannot always bring parts that
+moved on their own into the same position.
 
 ## File formats
 

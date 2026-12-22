@@ -5,6 +5,40 @@ use crate::registration::{Bounds, Transform};
 
 mod native;
 
+/// Check observed contrast in broad windows on a separate sampling grid.
+/// A moving subject or a lone repeated edge must not decide the whole frame.
+pub(super) fn agrees_across_frame(fixed: &Thumbnail, moving: &Thumbnail, map: Affine) -> bool {
+    let Some(grid) = SharedGrid::new(fixed, moving) else {
+        return false;
+    };
+    let [_, _, width, height] = grid.area;
+    let mut total = 0_usize;
+    let mut good = 0_usize;
+    let mut quadrants = 0_u8;
+    for (_, [x, y], patch) in grid.patches(fixed, Affine::IDENTITY, width.min(height) / 56.0) {
+        if patch.variance < 0.0016 {
+            continue;
+        }
+        let Some(score) = patch.score(
+            &|u, v| {
+                let [sx, sy] = map.point(u, v);
+                moving.sample(sx, sy)
+            },
+            x,
+            y,
+        ) else {
+            continue;
+        };
+        total = total.saturating_add(1);
+        if score >= 0.85 {
+            good = good.saturating_add(1);
+            let zone = u32::from(x >= width * 0.5) | (u32::from(y >= height * 0.5) << 1_u32);
+            quadrants |= 1_u8.wrapping_shl(zone);
+        }
+    }
+    good >= 6 && good.saturating_mul(2) > total && quadrants.count_ones() >= 3
+}
+
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the registration job shares this item without exposing it as a public API"
