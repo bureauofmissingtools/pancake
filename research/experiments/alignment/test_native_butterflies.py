@@ -68,6 +68,71 @@ class NativeScoringTests(unittest.TestCase):
         self.assertEqual(shaft_metrics(region), (1, 0.8))
 
 
+def shaft_row(x):
+    """Fixed shaft trace relative to frame 40's right box at (1800, 815)."""
+    line = np.interp(x, [38, 238, 258, 298, 407], [285, 242, 236, 215, 179])
+    return np.rint(line).astype(int)
+
+
+def boundary_metrics(region):
+    """Measure native luma before sampling either side of the right antenna."""
+    x = np.arange(38, 408)
+    y = shaft_row(x)
+
+    def blur(sigma):
+        return cv2.GaussianBlur(region, (0, 0), sigma)
+
+    def sides(image, cols, start, stop):
+        distance = np.array([-1, 1])[:, None, None] * np.arange(start, stop)[:, None]
+        return image[y[cols] + distance, x[cols]]
+
+    # Compare sensor grain on plain orange, away from the wing shadow. Track
+    # adjacent 40 × 10 strips too, so a narrow ring cannot hide in the median.
+    high = cv2.blur(abs(region - blur(0.9)), (11, 11))
+    grain = sides(high, slice(130, 330), 30, 171)
+    near, far = np.median(grain[:, 5:60]), np.median(grain[:, 105:])
+    strips = np.median(grain[:, :140].reshape(2, 14, 10, 5, 40), axis=(2, 4))
+    step = np.percentile(abs(np.diff(strips, axis=1)), 97)
+    # The soft wing has no abrupt tonal edge here. Protect actual detail on
+    # the shaft independently, clipping the contribution of isolated glints.
+    wing = sides(abs(blur(1.7) - blur(5)), slice(95), 47, 103)
+    rod = (blur(0.65) - blur(2))[y + np.arange(-15, 16)[:, None], x]
+    rms = np.sqrt(np.minimum(rod**2, 40**2).mean())
+    return near, far, step, np.percentile(wing, 98), rms
+
+
+def tip_metrics(files, report, rgb):
+    """Compare the bright end of the right antenna with registered frame one."""
+    x, y, w, h = report["crop"]
+    # Coordinates on the reference canvas, padded for the broad filter.
+    pad = 100
+    left, top, width, height = 2314 - pad, 848 - pad, 176 + 2 * pad, 179 + 2 * pad
+    u, v = left - x, top - y
+    if u < 0 or v < 0 or u + width > w or v + height > h:
+        raise ValueError("Stack-06 crop clips the right antenna tip check")
+    first = report["frames"][0]
+    warp = first.get("projective_transform") or [*first["transform"], [0, 0, 1]]
+    matrix = np.array(warp) @ np.array([[1, 0, left], [0, 1, top], [0, 0, 1]])
+    photo = cv2.imread(str(files[0]), cv2.IMREAD_COLOR)
+    donor = cv2.warpPerspective(
+        cv2.cvtColor(photo.astype(np.float32), cv2.COLOR_BGR2GRAY),
+        matrix,
+        (width, height),
+        flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
+    )
+    patch = rgb[v : v + height, u : u + width].astype(np.float32)
+    result = cv2.cvtColor(patch, cv2.COLOR_RGB2GRAY) / 257
+
+    def detail(a):
+        band = cv2.GaussianBlur(a, (0, 0), 3) - cv2.GaussianBlur(a, (0, 0), 23)
+        return band[pad:-pad, pad:-pad].ravel()
+
+    a, b = detail(donor), detail(result)
+    if not a.std() or not b.std():
+        return 0.0, 0.0
+    return np.dot(a, b) / np.dot(a, a), np.corrcoef(a, b)[0, 1]
+
+
 def shaft_metrics(region):
     """Measure connected width and columns much wider than a single 15-30 px shaft."""
     dark = region < 85
@@ -128,6 +193,26 @@ def check_result(files, report, output):
         print(f"Stack-06 {side} antenna: connected {span:.1%}, wide {wide:.1%}")
         if span < 0.90 or wide > 0.10:
             failures.append(f"{side} antenna")
+        if side == "right":
+            patch = rgb[top - y : bottom - y, left - x : right - x].astype(np.float32)
+            luma = cv2.cvtColor(patch, cv2.COLOR_RGB2GRAY) / 257
+            near, far, step, wing, rod = boundary_metrics(luma)
+            print(
+                f"Stack-06 right antenna: grain near {near:.3f}, far {far:.3f}, "
+                f"step97 {step:.3f}, wing98 {wing:.3f}, shaft RMS {rod:.3f}"
+            )
+            # Allow a sub-code tolerance for very quiet backgrounds. Keep
+            # at least ~95% of the original shaft contrast (13.73 codes RMS).
+            if abs(near - far) > max(0.07, 0.2 * far) or step > 0.15:
+                failures.append("grain boundary")
+            if wing > 2:
+                failures.append("wing boundary")
+            if rod < 13:
+                failures.append("softened shaft")
+    gain, corr = tip_metrics(files, report, rgb)
+    print(f"Stack-06 right tip: gain {gain:.3f}, correlation {corr:.3f}")
+    if gain < 0.60 or corr < 0.90:
+        failures.append("soft antenna tip")
     # Frame 40 has the strongest repeatable wood detail here, although the wood
     # never fully resolves. Compare at fixed coordinates without refitting.
     anchor = cv2.imread(str(files[39]), cv2.IMREAD_UNCHANGED)
