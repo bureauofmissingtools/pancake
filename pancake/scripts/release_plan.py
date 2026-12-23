@@ -104,7 +104,7 @@ def changes_since(changes, release):
     return changes[:boundary]
 
 
-def allocate_version(releases, occupied, bump, channel):
+def allocate_version(releases, occupied, bump, channel, stable_version=""):
     """Bump from the last numeric tag and continue any newer release-candidate series."""
     versions = [version_key(tag) for tag in occupied | {release.tag for release in releases}
                 if tag.startswith("v") and re.fullmatch(VERSION_PATTERN, tag[1:])]
@@ -119,6 +119,12 @@ def allocate_version(releases, occupied, bump, channel):
     open_series = (version_key(release.tag)[:3] for release in releases
                    if release.prerelease and not version_key(release.tag)[3])
     target = max(target, *open_series, (0, 0, 0))
+    if stable_version:
+        if channel != "stable" or not re.fullmatch(VERSION_PATTERN, stable_version) or "-" in stable_version:
+            raise ValueError("An explicit version requires stable mode and X.Y.Z format")
+        if version_key("v" + stable_version)[:3] < target:
+            raise ValueError(f"Stable version must be at least {'.'.join(map(str, target))}")
+        return stable_version
     version = ".".join(map(str, target))
     if channel == "stable":
         return version
@@ -243,7 +249,7 @@ def prepare_source(source, version):
     return (*expected, ledger)
 
 
-def prepare(output, revision, mode, releases, repository):
+def prepare(output, revision, mode, releases, repository, stable_version=""):
     """Write the versioned candidate files and return the chosen version."""
     channel = "stable" if mode == "stable" else "prerelease"
     history, published, occupied = inventory(SOURCE, revision, releases, build_only=mode == "build-only")
@@ -253,7 +259,7 @@ def prepare(output, revision, mode, releases, repository):
         return None
 
     version_changes = changes_since(history, baseline(published, "stable"))
-    version = allocate_version(published, occupied, version_bump(version_changes), channel)
+    version = allocate_version(published, occupied, version_bump(version_changes), channel, stable_version)
     candidate_files = prepare_source(SOURCE, version)
     output.mkdir(parents=True, exist_ok=True)
     (output / "candidate-files.txt").write_text(
@@ -273,8 +279,9 @@ def main():
     parser.add_argument("revision")
     parser.add_argument("mode", choices=("build-only", "prerelease", "stable"))
     parser.add_argument("repository")
+    parser.add_argument("--stable-version", default="")
     args = parser.parse_args()
-    version = prepare(args.output, args.revision, args.mode, json.load(sys.stdin), args.repository)
+    version = prepare(args.output, args.revision, args.mode, json.load(sys.stdin), args.repository, args.stable_version)
     if version is not None:
         print(version)
 
