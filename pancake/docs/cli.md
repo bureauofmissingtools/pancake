@@ -88,6 +88,8 @@ later files as `not_attempted`.
 
 `--inspect-pixel X Y` returns the dominant source and original coordinates
 for a Parfait stack. Coordinates are zero-based in the reference canvas.
+Both pixel inspection and source attribution describe the underlying RGB
+blend. They exclude the final brightness adjustment for soft detail.
 `--registration-report` adds each source's alignment status and transform to the
 structured result.
 
@@ -117,6 +119,7 @@ The CLI writes each completed diagnostic path to standard error so progress outp
 ## Choose settings
 
 - Parfait is the default for focus stacks. When the sweep misses perfect focus, it favors narrower soft edges and looks for repeating patterns such as wood grain across adjacent rows and columns. Nearby sharp outlines help keep defocused color out of smooth backgrounds, while repeating fine texture can still contribute close to an outline. Where color changes gradually across a smooth area, Parfait reduces the contribution of blurred frames to limit color halos. It also balances small brightness differences on matching smooth surfaces. When two sharp copies of an isolated edge disagree by a few pixels, it favors the sharper contour and keeps the earlier one on a close tie. Input order can therefore affect the result. These decisions change the blend without moving registered frames. Use `--kernel-size` to adjust the focus neighborhood.
+  At the end of a stack or slab, Parfait can also restore broad brightness variations that agree in consecutive frames. It samples 4 × 4 blocks and uses the clearer observation of a matching pair. The correction fades near sharp outlines, missing coverage and large changes between frames. A pattern visible in only one frame can still look soft.
 - Use `--method exposure_fusion` for an exposure bracket shot at the same focus distance. Use `--pyramid-levels` to set the number of pyramid levels.
 - Alignment defaults to `auto`. Pancake selects a geometric model based on
   shared detail and always refines it at high precision. Aligned stacks crop

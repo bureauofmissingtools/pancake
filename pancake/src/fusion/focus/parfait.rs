@@ -11,6 +11,7 @@ use super::{FocusState, ImageShape, Submission, elementwise, reflect, upload};
 mod compatibility;
 mod filter;
 mod partial;
+pub(super) mod surface;
 mod texture;
 
 /// Radius of the edge-guided blend-weight filter in each axis.

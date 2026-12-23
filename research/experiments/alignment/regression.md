@@ -26,7 +26,7 @@ mkdir -p "$out"
 uv venv --python 3.13.2 "$out/env"
 py="$out/env/bin/python"
 uv pip sync --python "$py" "$bench/requirements-regression.txt"
-(cd "$bench" && "$py" -m unittest test_regression test_challengers test_native_butterflies)
+(cd "$bench" && "$py" -m unittest test_regression test_challengers test_native_butterflies test_soft_surfaces)
 base=$("$py" -c 'import json,sys;print(json.load(open(sys.argv[1]))["baseline"])' "$bench/regression.json")
 git worktree add --detach "$out/baseline-source" "$base"
 (cd "$out/baseline-source/pancake" && cargo build --locked --release -p pancake-cli)
@@ -174,10 +174,13 @@ The same render measures five patches of wood that never come fully into
 focus. Frame 40 has the strongest grain confirmed by the preceding frame
 in these patches. At the same canvas coordinates, subtract Gaussian blurs
 of encoded luma at 4 and 16 px standard deviation and center each patch.
-Require a regression slope of at least 0.50 against frame 40 and correlation
-of at least 0.65 for each of `wood-left` and `wood-inner`. Report the other
-three for comparison. This checks the contrast of the corresponding pattern.
+Require a regression slope of at least 0.85 against frame 40 and correlation
+of at least 0.90 for `wood-left`, `wood-inner` and `wood-far`. Both scores
+must reach 0.65 for `wood-right` and `wood-low`. This checks the contrast
+of the corresponding pattern.
 Unrelated noise can raise local variance without preserving that pattern.
+The [soft background check](soft_surfaces.md) extends this comparison to
+65 more patches in eight other brackets.
 
 Stack-17 checks whether recovering soft detail removes part of a moving
 leg against a gray background. In the 90 × 120 px rectangle starting at

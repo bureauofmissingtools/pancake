@@ -75,7 +75,7 @@ impl Inspection {
     /// The number of retained weight planes is bounded by overlap, independent
     /// of the number of slabs. A slab can share frames with both neighbors.
     pub(super) fn reserve(
-        area: usize,
+        dimensions: [usize; 2],
         kernel_size: u16,
         fusion_bytes: usize,
         size: usize,
@@ -88,10 +88,11 @@ impl Inspection {
             .saturating_add(size_of::<f32>().saturating_mul(shared))
             .saturating_add(size_of::<f64>().saturating_mul(overlap))
             .saturating_add(size_of::<f64>());
+        let area = dimensions[0].checked_mul(dimensions[1])?;
         let extra = area.checked_mul(overhead)?;
         let available = fusion_bytes.checked_sub(extra)?.checked_div(2)?;
         for tracking in [FocusTracking::SlabSources, FocusTracking::SlabMerge] {
-            ParfaitAccumulator::check_budget(area, kernel_size, available, tracking).ok()?;
+            ParfaitAccumulator::check_budget(dimensions, kernel_size, available, tracking).ok()?;
         }
         Some(available)
     }

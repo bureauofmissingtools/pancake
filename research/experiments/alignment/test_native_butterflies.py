@@ -153,7 +153,9 @@ def check_result(files, report, output):
             cv2.cvtColor(result, cv2.COLOR_RGB2GRAY) / 257,
         )
         print(f"Stack-06 {name}: gain {gain:.3f}, correlation {corr:.3f}")
-        if name in {"wood-left", "wood-inner"} and not (gain >= 0.50 and corr >= 0.65):
+        faint = name in {"wood-right", "wood-low"}
+        minimum_gain, minimum_corr = (0.65, 0.65) if faint else (0.85, 0.90)
+        if not (gain >= minimum_gain and corr >= minimum_corr):
             failures.append(name)
     if failures:
         raise SystemExit("Stack-06 failed " + ", ".join(failures))

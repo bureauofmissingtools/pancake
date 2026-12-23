@@ -375,19 +375,19 @@ impl Plan {
                 FocusTracking::Off
             } else if slabs.len() == 1 {
                 FocusTracking::Source
+            } else if let Ok(window) = u16::try_from(kernel_size)
+                && let Some(reserved) = Inspection::reserve(
+                    [width, height],
+                    window,
+                    fusion_bytes,
+                    slab_size,
+                    slab_overlap,
+                )
+            {
+                accumulator_bytes = reserved;
+                FocusTracking::SlabSources
             } else {
-                let area = width
-                    .checked_mul(height)
-                    .ok_or("Source map area overflow.")?;
-                if let Ok(window) = u16::try_from(kernel_size)
-                    && let Some(reserved) =
-                        Inspection::reserve(area, window, fusion_bytes, slab_size, slab_overlap)
-                {
-                    accumulator_bytes = reserved;
-                    FocusTracking::SlabSources
-                } else {
-                    FocusTracking::Off
-                }
+                FocusTracking::Off
             };
         let mask_bytes = Coverage::working_bytes(canvas).saturating_mul(2);
         let mask_budget = accumulator_bytes.saturating_sub(mask_bytes);
@@ -395,7 +395,7 @@ impl Plan {
             && settings.alignment == AlignmentMode::Auto
             && slabs.len() == 1
             && ParfaitAccumulator::check_budget(
-                width.saturating_mul(height),
+                [width, height],
                 u16::try_from(kernel_size).unwrap_or_default(),
                 mask_budget,
                 tracking,
@@ -437,7 +437,7 @@ impl Plan {
             .map(|count| frame_bytes.saturating_mul(count))
             .find(|&bytes| {
                 ParfaitAccumulator::check_budget(
-                    samples.len() / 3,
+                    [first.width(), first.height()],
                     window,
                     self.accumulator_bytes.saturating_sub(bytes),
                     self.tracking,

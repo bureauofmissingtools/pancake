@@ -880,6 +880,86 @@ pub fn soft_texture(device: &cubecl::Device) -> Result<(), String> {
     Ok(())
 }
 
+/// The strongest broad pattern is only a few codes above a sloped backdrop.
+/// Cover both focus directions and a warm subject with no blue headroom.
+/// # Errors
+/// Returns an excessive loss of the known signal, or a fusion error.
+pub fn faint_surface(device: &cubecl::Device) -> Result<(), String> {
+    let pattern = |x: f32, y: f32| {
+        let along = 0.091_f32.mul_add(x, 0.044 * y);
+        let across = 0.052_f32.mul_add(y, -0.108 * x);
+        2.2_f32.mul_add(along.cos(), 1.2 * across.sin())
+    };
+    let backdrop = |x: f32| 0.02_f32.mul_add(x, 110.0);
+    let samples =
+        (0_u16..155).flat_map(|y| (0_u16..207).map(move |x| (f32::from(x), f32::from(y))));
+    for reverse in [true, false] {
+        let mut focus = ParfaitAccumulator::new(device, 207, 155, 3, 4_194_304)?;
+        for index in 0_u16..12 {
+            let step = if reverse {
+                11_u16.saturating_sub(index)
+            } else {
+                index
+            };
+            let amplitude = [1.0, 0.92, 0.62, 0.35]
+                .get(usize::from(step))
+                .copied()
+                .unwrap_or(0.08);
+            let pixels = samples
+                .clone()
+                .map(|(x, y)| {
+                    let grain = 2.2_f32
+                        .mul_add(x, (-0.7_f32).mul_add(y, f32::from(step)))
+                        .sin();
+                    let v = (f32::mul_add(amplitude, pattern(x, y), backdrop(x)) + grain) / 255.0;
+                    // A changing dark border must not bias interior brightness.
+                    if reverse && x < 4.0 && step <= 1 {
+                        [0.0; 3]
+                    } else if reverse {
+                        [v; 3]
+                    } else {
+                        [v + 0.3, v, 0.0]
+                    }
+                })
+                .collect::<Vec<_>>();
+            focus.add_frame(pixels.as_flattened())?;
+        }
+        let image = focus.finish()?;
+        let mut projection = 0.0;
+        let mut energy = 0.0;
+        let mut bias = 0.0;
+        for ((x, y), rgb) in samples.clone().zip(image.as_chunks::<3>().0) {
+            if (64.0..159.0).contains(&x) && (48.0..107.0).contains(&y) {
+                let signal = pattern(x, y);
+                if !rgb.iter().all(|v| (0.0..=1.0).contains(v)) {
+                    return Err(format!("Out-of-range surface {rgb:?}"));
+                }
+                // Measure luma. Preserving hue at the blue limit redistributes
+                // the offset between the red and green channels.
+                let luma = 0.299_f32.mul_add(rgb[0], 0.587_f32.mul_add(rgb[1], 0.114 * rgb[2]));
+                let (scale, tint) = if reverse {
+                    (1.0, 0.0)
+                } else {
+                    (0.886, 0.299 * 0.3 * 255.0)
+                };
+                let value = luma.mul_add(255.0, -f32::mul_add(scale, backdrop(x), tint));
+                let expected = signal * scale;
+                bias += value - expected;
+                projection = value.mul_add(expected, projection);
+                energy = expected.mul_add(expected, energy);
+            }
+        }
+        let gain = projection / energy;
+        bias /= 95.0 * 59.0;
+        if !(0.85..=1.03).contains(&gain) || bias.abs() > 0.25 {
+            return Err(format!(
+                "Faint surface gain {gain}, bias {bias}, reverse={reverse}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A stack of diffuse observations must not tint the clear side of a modest edge.
 /// # Errors
 /// Returns an excessive mixture of the defocused foreground.
