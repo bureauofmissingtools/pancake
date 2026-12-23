@@ -8,7 +8,7 @@ function roundTrip(state) {
   return readView({ search: encodeView(state), hash: "" });
 }
 
-test("round-trips the comparison, lightbox and evaluation drafts", () => {
+test("round-trips the comparison, zoomed panes and evaluation drafts", () => {
   const state = {
     dataset: "test dataset", scene: "demo/leaf-1", source: "demo/leaf-1/frame-a",
     reference: "demo/leaf-1/ref-b", run: "run:1", stacker: "pancake",
@@ -16,12 +16,7 @@ test("round-trips the comparison, lightbox and evaluation drafts", () => {
     overlay: "damage", family: "tone", tiles: 32, opacity: 0, accent: "#0088cc",
     scenes: false, appearance: false, details: ["alignment", "family:tone"],
     evaluation: null,
-    lightbox: {
-      scene: "demo/leaf-2", run: "run:2", reference: "demo/leaf-2/ref-a",
-      image: { kind: "output", id: "openfocus" }, zoom: 2.25, pixels: false,
-      u: 0.3, v: 0.7, swipe: true, split: 0.22, explain: true,
-      details: ["damage-method"], benchmark: "focus-stack",
-    },
+    sourceCenter: { u: 0.3, v: 0.7 }, outputCenter: { u: 0.5, v: 0.6 },
   };
   assert.deepEqual(roundTrip(state), state);
 
@@ -40,7 +35,8 @@ test("round-trips the comparison, lightbox and evaluation drafts", () => {
 
 test("applies defaults to malformed and duplicate values and discards unrelated fields", () => {
   const search = "?overlay=legacy&tiles=4&opacity=31no&accent=%23bad&family=tone&family=range" +
-    "&lightbox=%7B%22zoom%22%3A0%7D&evaluation=null&rating=5&comment=private&__proto__=bad";
+    '&sourceCenter={"u":-1,"v":0.5}&outputCenter={"u":0.5}&lightbox={}' +
+    "&evaluation=null&rating=5&comment=private&__proto__=bad";
   assert.deepEqual(readView({ search, hash: "" }), defaults);
   assert.equal(encodeView({ ...defaults, rating: 5, comment: "private", opacity: "90" }), "");
   assert.equal(roundTrip({ ...defaults, opacity: 100 }).opacity, 100);
@@ -72,23 +68,14 @@ test("restores saved Synth selections from old query and fragment links", () => 
   assert.deepEqual(readView({ search, hash: "" }), expected);
   assert.deepEqual(readView({ search: "", hash: "#" + search }), expected);
 
-  const lightbox = {
-    scene: oldScene, run: expected.run, image: { kind: "frame", id: oldFrame }, reference: oldReference,
-    zoom: 2, pixels: false, u: 0.5, v: 0.5, swipe: true, split: 0.5, explain: false, details: [], benchmark: null,
-  };
-  const restored = roundTrip({ ...defaults, lightbox, evaluation: {
+  const restored = roundTrip({ ...defaults, evaluation: {
     scope: "scenes", targets: [oldScene, "D31/scene"], tools: [],
   } });
-  assert.deepEqual(restored.lightbox, {
-    ...lightbox, scene: expected.scene, image: { kind: "frame", id: expected.source }, reference: expected.reference,
-  });
   assert.deepEqual(restored.evaluation.targets, [expected.scene, "D31/scene"]);
   const selections = roundTrip({ ...defaults, evaluation: {
     scope: "datasets", targets: ["procedural", "D31", "procedural-custom"], tools: [],
   } });
   assert.deepEqual(selections.evaluation.targets, ["synth", "D31", "procedural-custom"]);
-  const output = { kind: "output", id: "lapstack@build" };
-  assert.deepEqual(roundTrip({ ...defaults, lightbox: { ...lightbox, image: output } }).lightbox.image, output);
 });
 
 test("keeps the selected damage map from links to the old picker", () => {

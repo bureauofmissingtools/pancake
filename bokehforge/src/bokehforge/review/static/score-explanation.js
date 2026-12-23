@@ -49,12 +49,10 @@ export function scoreExplanationKey(context) {
 }
 
 export class ScoreExplanation {
-  constructor(root, trigger, viewChanged) {
+  constructor(root, viewChanged) {
     this.root = root;
-    this.trigger = trigger;
     root.append(document.querySelector("#score-explanation-template").content.cloneNode(true));
     this.key = "";
-    this.open = !trigger;
     this.expanded = new Set();
     root.addEventListener("toggle", ({ target }) => {
       if (!(target instanceof HTMLDetailsElement) || !root.contains(target)) return;
@@ -64,28 +62,6 @@ export class ScoreExplanation {
       else this.expanded.delete(id);
       viewChanged();
     }, true);
-    const dismiss = root.querySelector(".score-explanation-dismiss");
-    if (trigger) {
-      trigger.onclick = () => {
-        this.setOpen(!this.open);
-        viewChanged("push");
-      };
-      dismiss.onclick = () => {
-        this.setOpen(false);
-        trigger.focus();
-        viewChanged("push");
-      };
-    } else {
-      dismiss.remove();
-    }
-  }
-
-  setOpen(open) {
-    this.open = open;
-    this.root.hidden = !(open && this.key);
-    if (!this.trigger) return;
-    this.trigger.setAttribute("aria-expanded", String(!this.root.hidden));
-    this.trigger.textContent = open && this.key ? "Hide explanation" : "Explain score";
   }
 
   expandedDetails() {
@@ -103,18 +79,11 @@ export class ScoreExplanation {
     }
   }
 
-  close() {
-    this.setOpen(false);
-    this.setExpandedDetails([]);
-    this.update(null);
-  }
-
   update(context) {
     const key = scoreExplanationKey(context);
     if (key === this.key) return;
     this.key = key;
-    if (this.trigger) this.trigger.hidden = !key;
-    this.setOpen(this.open);
+    this.root.hidden = !key;
     if (key) {
       const { explanation, alignment } = context.benchmark;
       this.showSummary(explanation, explanation.placements[0], alignment);
@@ -124,10 +93,6 @@ export class ScoreExplanation {
   showSummary(explanation, placement, alignment) {
     const comparison = placement?.comparison;
     const families = Object.entries(comparison?.families ?? {});
-    if (this.trigger) {
-      this.root.querySelector("[data-score-heading]").textContent =
-        "Benchmark score " + points.format(explanation.score) + " / 100";
-    }
     const summary = this.root.querySelector("[data-alignment-summary]");
     if (!placement) {
       summary.textContent = "The scorer could not place the delivery on the reference.";

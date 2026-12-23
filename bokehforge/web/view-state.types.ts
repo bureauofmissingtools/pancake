@@ -5,8 +5,7 @@ type Expect<T extends true> = T;
 
 type Overlay = Expect<Equal<ViewState["overlay"], "off" | "attention" | "damage">>;
 type Tiles = Expect<Equal<ViewState["tiles"], 8 | 32>>;
-type Image = Expect<Equal<NonNullable<ViewState["lightbox"]>["image"],
-  { kind: "frame"; id: string } | { kind: "output"; id: string }>>;
+type Center = Expect<Equal<ViewState["sourceCenter" | "outputCenter"], { u: number; v: number } | null>>;
 
 declare const state: ViewState;
 encodeView(state);

@@ -27,7 +27,7 @@ def srgb_samples(pixels, bits):
     return np.rint(linear * ((1 << bits) - 1)).astype(f"uint{bits}")
 
 
-# Only scaled previews use the lookup table. The full-size lightbox keeps exact
+# Only scaled previews use the lookup table. The full-size viewer keeps exact
 # 8-bit display values. A 16-bit linear step is < 0.06 of an 8-bit sRGB step.
 _DISPLAY_LUT = srgb_samples(np.linspace(0, 1, 65536, dtype=np.float32), 8)
 WEBP = features.check("webp")
