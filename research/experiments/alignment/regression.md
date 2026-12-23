@@ -26,7 +26,7 @@ mkdir -p "$out"
 uv venv --python 3.13.2 "$out/env"
 py="$out/env/bin/python"
 uv pip sync --python "$py" "$bench/requirements-regression.txt"
-(cd "$bench" && "$py" -m unittest test_regression test_challengers test_native_butterflies)
+(cd "$bench" && "$py" -m unittest test_regression test_challengers test_native_butterflies test_soft_surfaces)
 base=$("$py" -c 'import json,sys;print(json.load(open(sys.argv[1]))["baseline"])' "$bench/regression.json")
 git worktree add --detach "$out/baseline-source" "$base"
 (cd "$out/baseline-source/pancake" && cargo build --locked --release -p pancake-cli)
@@ -151,17 +151,17 @@ the 960 px field benchmark. Keep the summaries separate.
   "$out/baseline" target/release/pancake-cli "$out/originals")
 ```
 
-For a direct check of the fused result, render the pinned 40-frame Stack-06
-with Parfait. This uses a temporary 16-bit TIFF and the registration report
-from the same run.
+For a direct check of fusion, render the pinned Stacks 06 and 17 with
+Parfait. Each run uses its own temporary 16-bit TIFF and registration
+report.
 
 ```sh
 (cd pancake && "$py" "$bench/test_native_butterflies.py" \
   /path/to/pancake-sample-images --cli target/release/pancake-cli)
 ```
 
-Require median residuals of at most 5 original pixels for adjacent and
-five-frame pairs, with support for at least 39 and 34 pairs respectively.
+On Stack-06 require median residuals of at most 5 original pixels for adjacent
+and five-frame pairs, with support for at least 39 and 34 pairs respectively.
 Two annotated rectangles in frame 40 cover the dark antenna shafts
 against the orange background. In each rectangle a connected stroke
 below 85 on the 8-bit gray scale must span at least 90% of its width.
@@ -169,6 +169,24 @@ At most 10% of columns may have dark pixels spanning more than 40 pixels
 vertically. A changed anchor or a crop that clips a rectangle requires
 review. The test detects broad duplication and broken shafts. Inspect
 the bright tips, wing crossing and closely spaced edges separately.
+
+The same render measures five patches of wood that never come fully into
+focus. Frame 40 has the strongest grain confirmed by the preceding frame
+in these patches. At the same canvas coordinates, subtract Gaussian blurs
+of encoded luma at 4 and 16 px standard deviation and center each patch.
+Require a regression slope of at least 0.85 against frame 40 and correlation
+of at least 0.90 for `wood-left`, `wood-inner` and `wood-far`. Both scores
+must reach 0.65 for `wood-right` and `wood-low`. This checks the contrast
+of the corresponding pattern.
+Unrelated noise can raise local variance without preserving that pattern.
+The [soft background check](soft_surfaces.md) extends this comparison to
+65 more patches in eight other brackets.
+
+Stack-17 checks whether recovering soft detail removes part of a moving
+leg against a gray background. In the 90 × 120 px rectangle starting at
+(1707, 1862) in frame 20, every row must retain at least 16 pixels below
+90 on the 8-bit gray scale. The camera recovery baseline has 21 at its
+narrowest. Both brackets were used during development.
 
 ## Scores and acceptance
 

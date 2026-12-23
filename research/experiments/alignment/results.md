@@ -214,3 +214,188 @@ The added `long-motion` test also passed the existing thresholds. Across
 The worst frame in `leg-248621` rose from 0.71 to 1.31 px. Of the 168
 sharp subject landmarks, 80 were over 5 px from the middle pose in both
 builds. This is a remaining limitation for independently moving limbs.
+
+## Soft texture after camera recovery
+
+With the camera placements from `97c429f7`, the wood behind Stack-06 still
+looked smooth. Frames 39 and 40 show a similar pattern in the two principal
+wood patches. On the left, frame 1 had the single largest Parfait contribution
+at 82.5% of pixels and frame 40 at 4.4%. Frame 40 has the strongest repeatable
+pattern here. Even averaging all 40 frames with the same placements gave
+0.135 gain on the left. Registration alone could not explain the loss.
+
+Parfait now measures repeated changes in brightness on neighboring scan
+lines at several spacings. It averages this evidence across a patch, limits
+its contribution when colors disagree with the running image and checks
+for reversals before treating a difference as an exposure shift. A version
+without the color check restored more contrast on some patterns but also
+copied a displaced wing into Stack-05. Checking the color of the receiving
+pixel across a wider region also prevented an interruption in a blurred
+leg on Stack-17. With these checks in place, frame 1 contributes the most
+at 22.3% of pixels in the left patch and frames 38–40 at 63.3%.
+
+The [native check](regression.md#optional-original-resolution-check)
+compares each patch with the same pixels in frame 40. Gain measures the
+contrast of the corresponding pattern in the tested frequency band.
+For comparison, the last column uses an existing Zerene PMax render
+mapped into frame 40 coordinates with its recorded registration.
+
+| Stack-06 region | Earlier gain | New gain | New correlation | PMax gain |
+| --- | ---: | ---: | ---: | ---: |
+| Left | 0.005 | 0.543 | 0.774 | 0.86 |
+| Inner | 0.069 | 0.564 | 0.733 | 0.84 |
+| Far | 0.010 | 0.003 | 0.014 | 0.65 |
+| Right | 0.075 | 0.175 | 0.426 | 0.80 |
+| Low | 0.007 | 0.560 | 0.649 | 0.89 |
+
+Both antenna shafts retained 100% connected width with no wide columns.
+The Stack-17 leg retained at least 21 dark pixels in every tested row,
+matching the earlier minimum. The far patch lost what little contrast it
+had and the right patch is still weak. Independently moving parts can
+still soften, and coarse noise can resemble texture. Both stacks were
+used during development.
+
+Across all 20 native butterfly stacks, the ordered inputs, registration
+reports for all 661 frames and crops matched the camera recovery run.
+Stack-01 gained texture on the wood and the soft wing. A patch on the
+upper wing of Stack-09 lost detail near (2491, 777) in the cropped image.
+The repeated antenna tips on Stack-01 remain visible.
+
+To isolate fusion on the 101 Infinigen D29 cases, run the benchmark's
+`score` step against identical saved registration reports with each CLI.
+Mean gradient MAE fell from 0.008282 to 0.008275 and mean linear RGB MAE
+from 0.018493 to 0.018483. Gradient error decreased on 79 cases and
+increased on 22. RGB error decreased on 71 and increased on 30. The
+largest increases were 0.0000084 on `d29-04` for gradient error and
+0.000085 on `d29-06` for RGB error. These are existing regression sets.
+
+## Recovering broad contrast on soft surfaces
+
+The baseline here is `21706c52`, including the repeating texture change
+above. Parfait could already recognize repeated reversals of brightness.
+But a broad ridge or a small patch of irregular grain often failed those
+profile checks. A single weight decided how much of the entire source
+pixel to keep. When the grain supplied too little evidence, many blurrier
+observations diluted the contrast.
+
+### What accounts for the gap
+
+I checked the Lapstack source at `33aa58b9f3d8d4280873cfc8d44288c106d926c3`
+(`lapstack-core/src/pyramid.rs` and `fuse.rs`) and the installed Zerene
+Stacker 1.04 build T2026-05-04-0750 (static JVM inspection and the batch
+log). The comparison uses the saved outputs of Lapstack CPU and Zerene
+PMax on the same originals.
+
+- Lapstack scored squared luminance over a weighted 3 × 3 neighborhood
+  independently on each of six Laplacian levels. The winner supplied
+  the signed RGB detail. It used variance and entropy for the residual.
+- PMax compared squared brightness detail per position and level, keeping
+  the signed components together. Its finest level can use neighborhood
+  energy to suppress grit. This describes PMax only.
+- In both methods a soft pattern can win on a coarse level without also
+  winning a high-frequency comparison. Frame 39 and 40 of Stack-06 had
+  median wood correlation 0.005 in the 1–2 px Gaussian difference band,
+  0.951 at 4–8 px and 0.994 at 8–16 px. The finest variation was mostly
+  unrepeatable.
+
+For a controlled comparison, I held Pancake's camera transforms and base
+tone fixed and approximated the Lapstack selection rule on luma with
+cubic resampling. Replacing just levels 2–5 raised median wood gain from
+0.543 to 0.889. But 11.85% of the strongest 1% of edge pixels changed by
+over 12 codes on the 0–255 scale. Replacing all six levels raised gain to
+0.904 and fine RMS in a smooth patch from 0.48 to 4.49 codes. This was a
+diagnostic approximation, separate from the actual competitor renders.
+
+### What changed
+
+The [shared kernels](../../../pancake/src/fusion/focus/parfait/surface.rs)
+compare brightness patterns on a grid of 4 × 4 pixel averages. Each cell
+keeps the strongest positive cross product between consecutive frames.
+Both the surrounding patch and the smaller center must agree. The clearer
+member of that pair supplies a signed difference from regional illumination.
+The final pass subtracts the same component of the existing blend and
+applies a bounded correction. Color remains from the base blend, with a
+hue-preserving adjustment if one channel runs out of room.
+
+The pass uses at most two extra bytes per original pixel, independent of
+bracket length. It limits changes near resolved outlines in any frame,
+missing coverage, large temporal changes and unsupported patterns. Wider
+protection around contours removed a measured ghost on a pale moving
+leaf. Reducing the illumination radius near borders stopped dark padding
+from influencing distant areas of small images. These choices can leave
+some texture soft. In Stack-14 a faint transition remains below the
+subject near (1286, 2166) in the cropped output.
+
+### Measurements
+
+The five Stack-06 regions compare the 4–16 px luma band with frame 40.
+Each competitor uses its logged transformation into the corresponding
+output. A gain of 1 reproduces the source contrast. Correlation checks
+whether the variation is in the right place.
+
+| Wood region | Previous gain | New gain | New correlation | Lapstack gain | PMax gain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Far | 0.003 | 0.922 | 0.958 | 0.761 | 0.650 |
+| Left | 0.543 | 0.936 | 0.974 | 0.951 | 0.858 |
+| Inner | 0.564 | 0.980 | 0.993 | 0.914 | 0.842 |
+| Right | 0.175 | 0.791 | 0.807 | 0.873 | 0.799 |
+| Low | 0.560 | 0.812 | 0.809 | 0.970 | 0.887 |
+
+The [soft background check](soft_surfaces.md) scores 65 additional patches
+in eight other brackets. The error is RMS difference divided by the RMS
+of the original pattern. A flat result scores 1. The rightmost column
+gives each bracket equal weight because 43 patches come from Stacks 01
+and 02.
+
+| Method | Median gain | Median correlation | Median error ↓ | Mean of bracket median errors ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Previous Parfait | 0.443 | 0.681 | 0.747 | 0.768 |
+| New Parfait | 0.939 | 0.993 | 0.142 | 0.311 |
+| Lapstack | 1.046 | 0.973 | 0.251 | 0.325 |
+| Zerene PMax | 1.035 | 0.958 | 0.322 | 0.375 |
+
+With equal bracket weight, new Parfait still trails both in contrast gain
+(0.841 against 0.999 and 0.997). The single Stack-15 tile has error 0.772
+against 0.133 and 0.245. On 112 quiet control patches the median 1–3 px
+RMS went from 0.099 to 0.100 code, compared with 1.198 and 0.914. These
+are development photos. The test measures fidelity to available source
+detail, not to a hypothetical sharp photograph.
+
+All 20 native butterfly brackets retained their crops and all 661 frame
+placements. The Stack-06 shaft tests retained 100% connected width on
+both sides with no wide columns. The Stack-17 leg kept its minimum width
+of 21 dark pixels. These tests exclude the clubs and cannot rule out a
+double tip.
+
+### Motion and other regression checks
+
+I repeated 39 controlled brackets, including camera shake, wind, wings,
+legs and moving antennae. For 18 moving whole parts, F1 compares the
+output to the best matching observed silhouette at 40% contrast.
+In 20 moving split-focus cases, each of seven stations is sharp somewhere
+in the bracket, but no frame resolves all seven. The common-pose column
+counts recovered stations in one observed pose per case. Joined counts
+connected paths on the 17 eligible shafts. Duplicate columns have more
+than one foreground run at 50% contrast after closing gaps up to three
+rows. A connected path can still include two different poses.
+
+| Method | Moving F1 ↑ | Common pose / 140 ↑ | Joined / 17 ↑ | Duplicate columns ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Previous Parfait | 0.876 | 82 | 6 | 3.2% |
+| New Parfait | 0.876 | 82 | 6 | 3.2% |
+| Lapstack | 0.695 | 86 | 12 | 16.1% |
+| Zerene PMax | 0.700 | 85 | 13 | 19.1% |
+
+All four recovered 140 stations if allowed to select a different pose
+at each station. There was no per-case motion flag at a 0.005 tolerance
+against previous Parfait. In extra crossings over textured backgrounds,
+the largest measured change on the tested silhouettes was 0.008 on a
+0–255 scale. Combining separately focused segments along a single
+consistent moving path remains an open problem.
+
+On 101 Infinigen D29 renders with fixed registration, mean gradient MAE
+rose from 0.008275 to 0.008277 and linear RGB MAE from 0.018483 to
+0.018494. RGB error increased in 64 scenes, decreased in 23 and tied in
+14. The largest increase was 0.000179. All four splits passed the
+existing comparisons. These sets have been examined during development,
+including to diagnose the border issue.

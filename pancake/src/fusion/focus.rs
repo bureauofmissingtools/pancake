@@ -76,6 +76,8 @@ struct FocusState {
     energy: TensorHandle,
     /// Current frame focus map.
     weights: TensorHandle,
+    /// Cross-frame evidence at one sample per 4×4 block.
+    surface: Option<TensorHandle>,
     /// Running total weight.
     scores: TensorHandle,
     /// Running weighted mean of the RGB pixels.
@@ -104,10 +106,20 @@ impl ParfaitAccumulator {
     /// Host and device working set, including four reusable scalar scratch planes.
     const BYTES_PER_PIXEL: usize = 72;
 
+    /// Both Gaussian stencils and the optional grid of broad detail.
+    fn overhead(dimensions: [usize; 2], kernel_size: u16) -> usize {
+        let window = kernel_size | 1;
+        let coefficients = window.saturating_add(parfait::Context::width(window));
+        usize::from(coefficients)
+            .saturating_mul(8)
+            .saturating_add(parfait::surface::elements(dimensions).saturating_mul(size_of::<f32>()))
+    }
+
     /// Validate a reference grid, the focus window, and a logical memory budget.
     ///
     /// The 72-byte per-pixel budget includes five scalar planes (four scratch
-    /// planes and the running score). Both Gaussian stencils are budgeted separately.
+    /// planes and the running score). Both Gaussian stencils and eight floats
+    /// per complete 4×4 cell on images at least 64×64 are budgeted separately.
     /// Runtime pools and compiler overhead are outside this logical budget.
     ///
     /// # Errors
@@ -133,32 +145,30 @@ impl ParfaitAccumulator {
     /// # Errors
     /// Returns an unaddressable layout or a working-data limit error.
     pub(crate) fn check_budget(
-        area: usize,
+        dimensions: [usize; 2],
         kernel_size: u16,
         bytes: usize,
         tracking: FocusTracking,
     ) -> Result<(), String> {
-        let window = kernel_size | 1;
-        let coefficients = window.saturating_add(parfait::Context::width(window));
-        let overhead = usize::from(coefficients).saturating_mul(8);
+        let overhead = Self::overhead(dimensions, kernel_size);
         let additional = match tracking {
             FocusTracking::Off => 0,
             FocusTracking::Source | FocusTracking::SlabMerge => 12,
             FocusTracking::SlabSources => 20,
         };
         crate::validate_working_budget(
-            area,
+            dimensions[0].saturating_mul(dimensions[1]),
             Self::BYTES_PER_PIXEL.saturating_add(additional),
             bytes.saturating_sub(overhead),
         )
     }
 
     /// Minimum fusion bytes for the standard focus accumulator before diagnostics.
-    pub(crate) fn minimum_bytes(area: usize, kernel: u16) -> usize {
-        let window = kernel | 1;
-        let coefficients = window.saturating_add(parfait::Context::width(window));
-        area.saturating_mul(Self::BYTES_PER_PIXEL)
-            .saturating_add(usize::from(coefficients).saturating_mul(8))
+    pub(crate) fn minimum_bytes(dimensions: [usize; 2], kernel: u16) -> usize {
+        dimensions[0]
+            .saturating_mul(dimensions[1])
+            .saturating_mul(Self::BYTES_PER_PIXEL)
+            .saturating_add(Self::overhead(dimensions, kernel))
     }
 
     /// Validate the normal stack first, keeping source inspection within its working budget.
@@ -177,13 +187,13 @@ impl ParfaitAccumulator {
         }
         let kernel_size = u16::try_from(kernel_size).map_err(|error| error.to_string())?;
         Self::check_budget(
-            shape.area,
+            dimensions,
             kernel_size,
             max_working_bytes,
             FocusTracking::Off,
         )?;
         let tracking =
-            if Self::check_budget(shape.area, kernel_size, max_working_bytes, tracking).is_err() {
+            if Self::check_budget(dimensions, kernel_size, max_working_bytes, tracking).is_err() {
                 FocusTracking::Off
             } else {
                 tracking
@@ -352,6 +362,7 @@ impl ParfaitAccumulator {
     /// Returns an empty-stack or invalid readback error.
     pub(crate) async fn finish_async(self) -> Result<(Vec<f32>, Option<Vec<u32>>), String> {
         let state = self.state?.ok_or("focus accumulator has no frames")?;
+        parfait::surface::restore(&state, self.shape);
         let inspection = if self.tracking == FocusTracking::Source
             && let Some(inspection) = state.inspection
         {
@@ -453,6 +464,7 @@ impl FocusState {
                 .then(|| super::buffers::upload_full_coverage(&client, shape.area)),
             luma: empty(&client, shape.area),
             partial: empty(&client, shape.area),
+            surface: parfait::surface::allocate(&client, shape),
             energy: empty(&client, shape.area),
             weights: empty(&client, shape.area),
             scores: empty(&client, shape.area),
@@ -480,6 +492,7 @@ impl FocusState {
             usize::from(kernel_size) / 2,
             submission,
         );
+        parfait::surface::accumulate(self, shape, frame, coverage, submission.first);
         let inspection = self
             .inspection
             .iter()
@@ -488,7 +501,8 @@ impl FocusState {
             .sync_buffers(
                 [&self.image.handle, &self.scores.handle]
                     .into_iter()
-                    .chain(inspection),
+                    .chain(inspection)
+                    .chain(self.surface.iter().map(|grid| &grid.handle)),
             )
             .await
             .map_err(|error| error.to_string())

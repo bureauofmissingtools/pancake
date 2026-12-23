@@ -53,6 +53,29 @@ fn shared_slope(
     f32::min(u * v, f32::min(u * u - da * da, v * v - db * db))
 }
 
+/// At the crest of a soft pattern its contrast can look like an exposure
+/// change. An offset that reverses on both sides belongs to the pattern.
+#[cube(expand_only)]
+fn reversal(
+    frame: &Tensor<f32>,
+    image: &Tensor<f32>,
+    totals: &Tensor<f32>,
+    coverage: &ComptimeOption<Box<[u32]>>,
+    pixel: usize,
+    offset: f32,
+    step: usize,
+) -> f32 {
+    let a = pixel - step;
+    let b = pixel + step;
+    if covered(coverage, a) && covered(coverage, b) && totals[a] > 0.0 && totals[b] > 0.0 {
+        let left = tone(image, a) - tone(frame, a);
+        let right = tone(image, b) - tone(frame, b);
+        f32::min(offset * left, offset * right)
+    } else {
+        0.0_f32
+    }
+}
+
 /// Estimate compatibility in flat fields without averaging across an edge.
 #[cube(expand_only)]
 fn backdrop(
@@ -113,9 +136,52 @@ fn backdrop(
             let smooth =
                 1.0 - contrast_gate(worst * worst, 6.0_f32 / 255.0_f32, 10.0_f32 / 255.0_f32);
             matched = smooth * detail * agreement * f32::max(gradient, reliable) * persistent;
+            if matched > 0.0 {
+                let mut reversed = 0.0_f32;
+                if x >= 40 && x + 40 < width {
+                    reversed = reversal(frame, image, totals, coverage, pixel, offset, 40);
+                }
+                if y >= 40 && y + 40 < height {
+                    let check = reversal(frame, image, totals, coverage, pixel, offset, 40 * width);
+                    reversed = f32::max(reversed, check);
+                }
+                matched *= 1.0 - contrast_gate(reversed, 1.0_f32 / 255.0_f32, 4.0_f32 / 255.0_f32);
+            }
         }
     }
     matched
+}
+
+/// A displaced contour can coincide with the backdrop at one pixel.
+/// Test the center and the limits of the same footprint that supplied
+/// the texture vote. Ignore sites with no previous observation.
+#[cube(expand_only)]
+pub(super) fn same_surface(
+    frame: &Tensor<f32>,
+    image: &Tensor<f32>,
+    totals: &Tensor<f32>,
+    coverage: &ComptimeOption<Box<[u32]>>,
+    pixel: usize,
+    width: usize,
+    height: usize,
+) -> f32 {
+    let x = pixel % width;
+    let y = pixel / width;
+    let mut delta = endpoints(frame, image, pixel);
+    for axis in 0_usize..2 {
+        let stride = if axis == 0 { 1_usize } else { width };
+        let pos = if axis == 0 { x } else { y };
+        let length = if axis == 0 { width } else { height };
+        let before = pixel - stride * usize::min(pos, 32);
+        let after = pixel + stride * usize::min(length - 1 - pos, 32);
+        if covered(coverage, before) && totals[before] > 0.0 {
+            delta = f32::max(delta, endpoints(frame, image, before));
+        }
+        if covered(coverage, after) && totals[after] > 0.0 {
+            delta = f32::max(delta, endpoints(frame, image, after));
+        }
+    }
+    1.0 - contrast_gate(delta * delta, 20.0_f32 / 255.0_f32, 40.0_f32 / 255.0_f32)
 }
 
 /// Require matching colors on both sides before considering motion.

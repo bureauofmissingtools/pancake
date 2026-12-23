@@ -134,24 +134,43 @@ fn parfait_retains_partially_focused_edges() -> Result<(), String> {
     cases::parfait_partial_focus_contract(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
 }
 
+/// A broad texture survives even when the sweep never brings it fully into focus.
+/// # Errors
+/// Returns a lost signal or a device failure.
+#[test]
+fn parfait_keeps_soft_texture() -> Result<(), String> {
+    cases::soft_texture(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
+/// Retain broad, faint contrast despite competing smoother observations.
+/// # Errors
+/// Returns a fusion failure or insufficient signal.
+#[test]
+fn parfait_keeps_faint_surfaces() -> Result<(), String> {
+    cases::faint_surface(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
 /// Include the partial-focus scratch plane in both preflight and allocation.
 /// # Errors
 /// Returns an incorrect admission decision at either side of the exact limit.
 #[test]
 fn partial_focus_budget_matches_preflight() -> Result<(), String> {
     let device = cubecl::Device::Hip(cubecl::device::AmdDevice::default());
-    let estimate = pancake::job::MemoryEstimate::for_stack(
-        [256, 9],
-        2,
-        pancake::config::JobSettings::default(),
-    )?;
-    let bytes = 256 * 9 * 72 + (3 + 257) * 8;
-    if estimate.fusion_bytes != bytes
-        || ParfaitAccumulator::new(&device, 256, 9, 3, bytes.saturating_sub(1)).is_ok()
-    {
-        return Err("Parfait omitted scratch from the working budget.".into());
+    for (height, cells) in [(9, 0), (64, 64 * 16), (67, 64 * 16)] {
+        let estimate = pancake::job::MemoryEstimate::for_stack(
+            [256, height],
+            2,
+            pancake::config::JobSettings::default(),
+        )?;
+        let bytes = 256 * height * 72 + cells * 8 * 4 + (3 + 257) * 8;
+        if estimate.fusion_bytes != bytes
+            || ParfaitAccumulator::new(&device, 256, height, 3, bytes.saturating_sub(1)).is_ok()
+        {
+            return Err("Parfait preflight and allocation disagree on scratch space.".into());
+        }
+        let _accumulator = ParfaitAccumulator::new(&device, 256, height, 3, bytes)?;
     }
-    ParfaitAccumulator::new(&device, 256, 9, 3, bytes).map(|_| ())
+    Ok(())
 }
 
 /// Run the shared skirt mass fixture on CPU.

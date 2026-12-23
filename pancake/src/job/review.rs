@@ -124,9 +124,10 @@ impl MemoryEstimate {
             )
         };
         let fusion_bytes = match settings.method {
-            Method::Parfait => {
-                ParfaitAccumulator::minimum_bytes(area, window.map_err(|error| error.to_string())?)
-            }
+            Method::Parfait => ParfaitAccumulator::minimum_bytes(
+                dimensions,
+                window.map_err(|error| error.to_string())?,
+            ),
             Method::ExposureFusion => {
                 exposure::minimum_bytes(dimensions, levels.map_err(|error| error.to_string())?)?
             }
