@@ -12,6 +12,10 @@ on:
           - prerelease
           - stable
           - check-secrets
+      stable_version:
+        description: Optional stable version (X.Y.Z). Leave empty for automatic numbering.
+        type: string
+        default: ''
       cold_build:
         description: Bypass the package caches and retain Cargo timings in build-only mode
         type: boolean
@@ -91,6 +95,7 @@ jobs:
         id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
+          STABLE_VERSION: ${{ inputs.stable_version }}
           GH_REPO: ${{ github.repository }}
           MODE: ${{ inputs.mode }}
         run: |
@@ -102,7 +107,7 @@ jobs:
           bash scripts/check.sh release-ready "${args[@]}"
           version=$(
             gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" | jq 'add' |
-              python3 -B scripts/release_plan.py "$output" "$GITHUB_SHA" "$MODE" "$GH_REPO"
+              python3 -B scripts/release_plan.py "$output" "$GITHUB_SHA" "$MODE" "$GH_REPO" --stable-version="$STABLE_VERSION"
           )
           if [[ -z "$version" ]]; then
             printf 'ready=false\n' >> "$GITHUB_OUTPUT"

@@ -51,6 +51,18 @@ class ReleasePlanTests(unittest.TestCase):
         self.assertEqual(allocate_version([initial], set(), "major", "stable"), "0.4.0")
         self.assertEqual(allocate_version([stable], set(), "major", "stable"), "2.0.0")
 
+    def test_explicit_stable_version_respects_reserved_versions_and_open_series(self):
+        tags = {"v0.7.4"}
+        self.assertEqual(allocate_version([], tags, "minor", "stable", "1.0.0"), "1.0.0")
+        for invalid in ("0.7.4", "0.7.5", "v1.0.0", "1.0.0-rc.1", "01.0.0", "bad"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                allocate_version([], tags, "minor", "stable", invalid)
+        with self.assertRaises(ValueError):
+            allocate_version([], tags, "minor", "prerelease", "1.0.0")
+        preview = PublishedRelease("v1.1.0-rc.1", "preview", True)
+        with self.assertRaises(ValueError):
+            allocate_version([preview], tags, "minor", "stable", "1.0.0")
+
     def test_prepare_uses_git_history_for_the_version_and_candidate(self):
         base = Change("a" * 40, "Previous release", "", True)
         feature = Change("b" * 40, "Add browser demo stacks (#129)", "", True)
