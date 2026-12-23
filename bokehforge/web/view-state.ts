@@ -11,25 +11,7 @@ const tileSize = v.picklist([8, 32]);
 const opacity = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100));
 const unit = v.pipe(v.number(), v.minValue(0), v.maxValue(1));
 const details = v.pipe(v.array(v.pipe(v.string(), v.regex(/^(?:alignment|damage-method|family:[a-z][a-z0-9_-]{0,39})$/))), v.maxLength(32));
-const image = v.variant("kind", [
-  v.object({ kind: v.literal("frame"), id }),
-  v.object({ kind: v.literal("output"), id }),
-]);
-const lightbox = v.object({
-  scene: id,
-  run: v.nullable(id),
-  reference: v.nullable(id),
-  image,
-  zoom: v.pipe(v.number(), v.minValue(1), v.maxValue(12)),
-  pixels: v.boolean(),
-  u: unit,
-  v: unit,
-  swipe: v.boolean(),
-  split: unit,
-  explain: v.boolean(),
-  details,
-  benchmark: v.nullable(id),
-});
+const center = v.nullable(v.object({ u: unit, v: unit }));
 const optionName = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9_-]{0,47}$/));
 const tool = v.object({
   id,
@@ -100,7 +82,8 @@ const params = {
   details: param(details, [], json, JSON.stringify),
   appearance: param(v.boolean(), false, flag, value => value ? "1" : "0"),
   evaluation: param(v.nullable(evaluation), null, json, JSON.stringify),
-  lightbox: param(v.nullable(lightbox), null, json, JSON.stringify),
+  sourceCenter: param(center, null, json, JSON.stringify),
+  outputCenter: param(center, null, json, JSON.stringify),
 };
 
 export type ViewState = DecodedValueMap<typeof params>;
@@ -130,11 +113,6 @@ export function readView({ search, hash }: Address): ViewState {
   state.reference = synthScene(state.reference);
   if (state.evaluation?.targets) {
     state.evaluation.targets = state.evaluation.targets.map(state.evaluation.scope === "datasets" ? synthDataset : synthScene);
-  }
-  if (state.lightbox) {
-    state.lightbox.scene = synthScene(state.lightbox.scene);
-    state.lightbox.reference = synthScene(state.lightbox.reference);
-    if (state.lightbox.image.kind === "frame") state.lightbox.image.id = synthScene(state.lightbox.image.id);
   }
   return state;
 }

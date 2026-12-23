@@ -1,3 +1,4 @@
+import { PaneViewer } from "./pane-viewer.js";
 import { VirtualRail } from "./rail.js";
 import { ScoreExplanation } from "./score-explanation.js";
 import { ScoreOverlay } from "./score-overlay.js";
@@ -45,7 +46,7 @@ const catalogStages = {
 
 let scenes = [], visible = [], runs = [], scene = null, details = null;
 let sourceIndex = 0, referenceIndex = 0, runId = "", stackerId = "", formKey = "";
-let restoringView = null, runsLoaded = false, benchmarkTarget = null;
+let restoringView = null, runsLoaded = false;
 let comparisonReference, comparisonHoldKey = "";
 let sceneRequest, scoreRevision, stopping = "";
 let startingRun = false;
@@ -56,7 +57,7 @@ let catalogDatasets = new Map();
 let outputLoading = false;
 let runOptions = "", outputState = "", candidateState = "";
 let candidateScore = null, candidatePreview = null;
-let activeImage = null, imageVersion = "";
+let imageVersion = "";
 const readyThumbs = new Map();
 const panelImages = new WeakMap();
 const HOVER_EXIT_DELAY = 100;
@@ -139,31 +140,6 @@ function showMessage(node, message) {
   node.hidden = !message;
 }
 
-function roundUnit(value) {
-  return Math.round(Math.min(1, Math.max(0, value)) * 100000) / 100000;
-}
-
-function lightboxViewState() {
-  if (!activeImage?.gallery.scene || !$("image-dialog").open) return null;
-  const { params, gallery, actual, scale } = activeImage;
-  const { u, v } = lightboxAnchor();
-  return {
-    scene: gallery.scene,
-    run: gallery.run || null,
-    reference: gallery.referenceFrame?.id ?? null,
-    image: params.frame ? { kind: "frame", id: params.frame } : { kind: "output", id: params.stacker },
-    zoom: Math.round(scale * 100000) / 100000,
-    pixels: actual,
-    u: roundUnit(u),
-    v: roundUnit(v),
-    swipe: gallery.swipe,
-    split: roundUnit(gallery.split),
-    explain: lightboxExplanation.open,
-    details: lightboxExplanation.expandedDetails(),
-    benchmark: $("benchmark-details").open ? benchmarkTarget : null,
-  };
-}
-
 function remember(mode = "replace") {
   if (restoringView) return;
   viewUrl.write({
@@ -184,15 +160,13 @@ function remember(mode = "replace") {
     details: candidateExplanation.expandedDetails(),
     appearance: $("appearance").open,
     evaluation: $("new-run").open ? readEvaluation($("run-form")) : null,
-    lightbox: lightboxViewState(),
+    sourceCenter: sourceViewer.center,
+    outputCenter: outputViewer.center,
   }, mode);
 }
 
 function navigate(action, mode = "push") {
-  if (restoringView) {
-    restoringView.controller.abort();
-    restoringView = null;
-  }
+  restoringView = null;
   if (mode === "push") viewUrl.flush();
   action();
   remember(mode);
@@ -212,22 +186,20 @@ function restoreView(state) {
   clearMainHovers();
   setViewerCollapsed("source", state.sourceCollapsed);
   setViewerCollapsed("output", state.outputCollapsed);
-  restoringView?.controller.abort();
-  restoringView = { state, controller: new AbortController(), started: false, finishing: false };
-  for (const id of ["benchmark-details", "image-dialog", "appearance", "new-run"]) {
+  restoringView = { state, started: false };
+  sourceViewer.center = state.sourceCenter;
+  outputViewer.center = state.outputCenter;
+  for (const id of ["appearance", "new-run"]) {
     if ($(id).open) $(id).close();
   }
-  discardLightbox();
   $("scene-browser").hidePopover();
   candidateOverlay.hideTooltip();
-  lightboxOverlay.hideTooltip();
   $("accent-color").value = state.accent ?? localAccent;
   applyAccent($("accent-color").value);
   if (state.appearance) $("appearance").showModal();
   candidateExplanation.setExpandedDetails(state.details);
   Object.assign(overlaySettings, { mode: state.overlay, family: state.family, side: state.tiles, opacity: state.opacity });
   candidateOverlay.paint();
-  lightboxOverlay.paint();
   beginRestore();
 }
 
@@ -274,13 +246,12 @@ function restoreScenePicks(state) {
   selectSource(index < 0 ? Number(Boolean(comparisonReference)) : index);
 }
 
-async function finishRestore(restore) {
-  if (restoringView !== restore || restore.finishing) return;
-  restore.finishing = true;
-  const { state, controller: { signal } } = restore;
-  if (state.lightbox) await restoreLightbox(state.lightbox, signal);
-  if (signal.aborted) return;
-  if (!$("image-dialog").open && !$("appearance").open) {
+function finishRestore(restore) {
+  if (restoringView !== restore) return;
+  const { state } = restore;
+  sourceViewer.paint();
+  outputViewer.paint();
+  if (!$("appearance").open) {
     if (state.evaluation && (!state.evaluation.run || runs.some(run => run.id === state.evaluation.run))) {
       openRunDialog(state.evaluation.run, state.evaluation);
     }
@@ -362,7 +333,8 @@ function decodeHoverThumbnail(thumbnail, signal, reveal) {
 }
 
 class PanelHover {
-  constructor(layer, paint, score = null) {
+  constructor(layer, viewer, paint, score = null) {
+    this.viewer = viewer;
     this.layer = layer;
     this.paint = paint;
     this.score = score;
@@ -410,6 +382,7 @@ class PanelHover {
       this.layer.hidden = !preview;
       this.layer.replaceChildren(...(preview ? [preview.image] : []));
     }
+    if (preview) this.viewer.layout(this.layer);
     this.paint();
   }
 
@@ -470,6 +443,7 @@ function clearImageRequest(well) {
   const request = panelImages.get(well);
   panelImages.delete(well);
   if (request && !request.image.isConnected) request.image.removeAttribute("src");
+  if (request?.native && !request.native.isConnected) request.native.removeAttribute("src");
 }
 
 function holdPanelImage(well) {
@@ -477,7 +451,6 @@ function holdPanelImage(well) {
   const button = well.querySelector(".pane-image-button");
   if (button) {
     button.setAttribute("aria-disabled", "true");
-    button.onclick = null;
   } else {
     well.replaceChildren();
   }
@@ -492,7 +465,7 @@ function showImage(well, title, params, priority = "high") {
   if (current?.src === src && current.button.isConnected) {
     current.title = title;
     if (current.shown) {
-      current.button.setAttribute("aria-label", "Inspect " + title);
+      current.button.setAttribute("aria-label", "Zoom " + title);
       current.shown.alt = title;
     }
     return;
@@ -502,36 +475,34 @@ function showImage(well, title, params, priority = "high") {
   if (!button) {
     button = part("button", undefined, "pane-image-button");
     button.type = "button";
-    button.setAttribute("aria-label", "Inspect " + title);
+    button.setAttribute("aria-label", "Zoom " + title);
     button.setAttribute("aria-disabled", "true");
-    button.append(part("span", "Inspect", "expand"));
     well.append(button);
   }
   const image = promoted?.full ? promoted.image : previewElement(params, "panel", { title, priority });
-  const request = { src, button, image, title, shown: null, decoded: false };
+  delete button.dataset.previewOnly;
+  const request = { src, params, button, image, title, shown: null, decoded: false };
   panelImages.set(well, request);
   const reveal = (ready) => {
-    if (panelImages.get(well) !== request) return;
+    if (panelImages.get(well) !== request || (request.native && request.shown === request.native)) return;
     request.decoded = true;
     const show = () => {
-      ready.classList.add("pane-preview");
       ready.alt = request.title;
       const old = button.querySelector("img");
       if (old) old.replaceWith(ready);
       else button.prepend(ready);
       request.shown = ready;
-      button.classList.add("image-ready");
       button.removeAttribute("aria-disabled");
-      button.setAttribute("aria-label", "Inspect " + request.title);
-      button.onclick = () => navigate(() => openLightbox(request.title, params, request.shown));
+      (well === $("source-image") ? sourceViewer : outputViewer).layout(button);
       if (candidate) {
-        candidatePreview = { src, params, image: ready, host: button, contain: true };
+        candidatePreview = { src, params, image: ready, host: button };
         paintCandidateOverlay();
       }
     };
     if (candidate) candidateOverlay.stage("image", () => candidateScore, show);
     else show();
   };
+  request.reveal = reveal;
   const thumbnail = readyThumbs.get(imageURL(params, "thumb"));
   if (promoted) {
     reveal(promoted.image);
@@ -548,513 +519,20 @@ function showImage(well, title, params, priority = "high") {
   });
 }
 
-function cancelLightboxRequests(state) {
-  lightboxOverlay.cancelPresentation("image");
-  for (const image of state.requests) image.removeAttribute("src");
-  state.requests.clear();
-}
-
-function cancelReferenceRequests(gallery) {
-  for (const { image } of Object.values(gallery.referenceImages)) {
-    if (!image.complete) image.removeAttribute("src");
-  }
-}
-
-function lightboxImageKey({ params }) {
-  return params.frame ?? params.stacker;
-}
-
-function lightboxEntries(gallery, data) {
-  const images = data.frames.map((frame, index) => ({
-    title: sourceFrameTitle(frame, index), label: String(index + 1), params: { frame: frame.id },
-  }));
-  for (const output of data.outputs) {
-    if (output.status === "ready") images.push({
-      title: outputLabel(output),
-      params: outputParams(gallery.scene, gallery.run, output.stacker, output.artifact_revision),
-    });
-  }
-  const reference = data.references[gallery.reference];
-  for (const [index, frame] of data.references.entries()) {
-    if (frame !== reference) images.push({
-      title: referenceTitle(frame), label: `Ref. ${index + 1}`, params: { frame: frame.id },
-    });
-  }
-  if (reference) images.push({ title: referenceTitle(reference), label: "Reference", params: { frame: reference.id } });
-  return images;
-}
-
-function setLightboxGallery(gallery, data) {
-  const images = lightboxEntries(gallery, data);
-  const reference = data.references[gallery.reference];
-  const changed = images.length !== gallery.images.length || images.some((entry, index) =>
-    lightboxImageKey(entry) !== lightboxImageKey(gallery.images[index]) || entry.title !== gallery.images[index].title ||
-    entry.params.rev !== gallery.images[index].params.rev);
-  if (changed) gallery.images = images;
-  gallery.benchmarks = new Map(data.outputs.map(({ stacker, benchmark }) => [stacker, benchmark]));
-  if (gallery.referenceFrame?.id !== reference?.id) {
-    cancelReferenceRequests(gallery);
-    gallery.referenceImages = {};
-    gallery.referenceLayer.replaceChildren();
-    gallery.referenceFrame = reference;
-  }
-  if (activeImage?.gallery !== gallery) return;
-  if (changed) {
-    clearTimeout(gallery.hoverTimer);
-    clearLightboxHover(gallery);
-    fillLightboxStrip(gallery);
-    const current = gallery.images[lightboxIndex()];
-    if (current && current.params.rev !== activeImage.params.rev) selectLightboxEntry(current);
-  }
-  paintLightboxOverlays();
-}
-
-function openLightbox(title, params, previewImage, sceneId = scene?.id, options = {}) {
-  clearMainHovers();
-  releaseComparisonReference();
-  const previous = activeImage;
-  if (previous) closeLightboxRequests(previous);
-  const stage = part("div", undefined, "lightbox-stage");
-  const surface = part("div", undefined, "lightbox-surface");
-  const hoverLayer = part("div", undefined, "lightbox-hover");
-  const referenceLayer = part("div", undefined, "lightbox-reference");
-  for (const layer of [hoverLayer, referenceLayer]) {
-    layer.hidden = true;
-    layer.setAttribute("aria-hidden", "true");
-  }
-  surface.append(hoverLayer, referenceLayer);
-  stage.append(surface);
-  $("image-view").replaceChildren(stage);
-  const entry = { title, label: title, params };
-  const run = options.run ?? runId;
-  const currentScene = sceneId === scene?.id && run === runId;
-  const gallery = {
-    scene: sceneId, run, reference: options.reference ?? (currentScene ? referenceIndex : 0), images: [entry],
-    surface, hoverLayer, hover: null, referenceLayer, referenceImages: {},
-    baseEntry: entry, benchmarks: new Map(), swipe: options.swipe ?? false, split: options.split ?? 0.5, holdKey: "",
-  };
-  const data = options.data ?? (currentScene ? details : null);
-  if (data) setLightboxGallery(gallery, data);
-  else if (sceneId) loadLightboxGallery(gallery);
-  const dialog = $("image-dialog");
-  if (!dialog.open) dialog.showModal();
-  showLightboxImage(entry, gallery, stage, previewImage, options.viewport);
-  fillLightboxStrip(gallery);
-  $("image-view").focus();
-}
-
-async function restoreLightbox(saved, signal) {
-  if (!scenes.some(item => item.id === saved.scene)) return;
-  const run = saved.run && runs.some(item => item.id === saved.run) ? saved.run : "";
-  try {
-    const data = scene?.id === saved.scene && runId === run && details ? details :
-      await api(url("/api/scene", { scene: saved.scene, run }), undefined, { signal });
-    if (signal.aborted) return;
-    const reference = Math.max(0, data.references.findIndex(frame => frame.id === saved.reference));
-    const entry = lightboxEntries({ scene: saved.scene, run, reference }, data).find(({ params }) =>
-      (saved.image.kind === "frame" ? params.frame : params.stacker) === saved.image.id);
-    if (!entry) return;
-    openLightbox(entry.title, entry.params, undefined, saved.scene, {
-      run, reference, data, swipe: saved.swipe && Boolean(data.references.length), split: saved.split,
-      viewport: { actual: saved.pixels, scale: saved.zoom, position: { u: saved.u, v: saved.v } },
-    });
-    lightboxExplanation.setExpandedDetails(saved.details);
-    lightboxExplanation.setOpen(saved.explain);
-    const benchmark = data.outputs.find(output => output.stacker === saved.benchmark)?.benchmark;
-    if (benchmark?.status === "invalid_output" && benchmark.score === 0) {
-      openBenchmarkReason(saved.benchmark, benchmark.error || invalidDeliveryReason);
-    }
-  } catch {
-    // An unavailable gallery cannot be reconstructed. Keep its workspace view.
-  }
-}
-
-function lightboxScoresPending(gallery) {
-  return [...gallery.benchmarks.values()].some((benchmark) => benchmark?.status === "pending");
-}
-
-async function loadLightboxGallery(gallery) {
-  const revision = scoreRevision;
-  const request = new AbortController();
-  gallery.request = request;
-  const { signal } = request;
-  try {
-    const data = await api(url("/api/scene", { scene: gallery.scene, run: gallery.run }), undefined, { signal });
-    if (signal.aborted) return;
-    setLightboxGallery(gallery, data);
-    remember();
-    if (revision !== scoreRevision && lightboxScoresPending(gallery)) loadLightboxGallery(gallery);
-  } catch {
-    // Keep the current preview available if its scene cannot be loaded.
-  } finally {
-    if (gallery.request === request) gallery.request = null;
-  }
-}
-
-function lightboxIndex() {
-  return activeImage.gallery.images.findIndex((entry) => lightboxImageKey(entry) === lightboxImageKey(activeImage));
-}
-
-function fillLightboxStrip(gallery) {
-  lightboxRail.setItems(gallery.images);
-  lightboxRail.select(lightboxIndex());
-}
-
-function moveLightbox(step) {
-  const { images } = activeImage.gallery;
-  if (images.length < 2) return;
-  const index = lightboxIndex();
-  const next = index < 0 ? (step > 0 ? 0 : images.length - 1) : (index + step + images.length) % images.length;
-  selectLightboxEntry(images[next]);
-}
-
-function selectLightboxEntry(entry) {
-  const state = activeImage;
-  const { gallery, stage } = state;
-  clearTimeout(gallery.hoverTimer);
-  if (gallery.hover?.entry !== entry) clearLightboxHover(gallery);
-  if (lightboxImageKey(state) === lightboxImageKey(entry) && state.params.rev === entry.params.rev) {
-    paintLightboxOverlays();
-    return;
-  }
-  const { u, v } = lightboxAnchor();
-  cancelLightboxRequests(state);
-  // Keep the last rendered image and its label together until the next image loads.
-  showLightboxImage(entry, gallery, stage, undefined, {
-    image: state.image, scale: state.scale, actual: state.actual, position: { u, v },
+function requestNative(well, entering) {
+  const request = panelImages.get(well);
+  if (!request?.shown || request.native) return;
+  const { button } = request;
+  if (entering) delete button.dataset.previewOnly;
+  if (button.dataset.previewOnly) return;
+  const image = previewElement(request.params, "native", { priority: "high" });
+  request.native = image;
+  image.decode().then(() => request.reveal(image), () => {
+    if (panelImages.get(well) !== request) return;
+    request.native = null;
+    button.dataset.previewOnly = "Full resolution unavailable. Showing preview.";
+    if (button.ariaPressed === "true") button.title = button.dataset.previewOnly;
   });
-  lightboxRail.select(lightboxIndex());
-}
-
-function scheduleLightboxHoverReset(gallery) {
-  clearTimeout(gallery.hoverTimer);
-  if (!gallery.hover) return;
-  gallery.hoverTimer = setTimeout(() => {
-    if (activeImage?.gallery !== gallery || !$("image-dialog").open) return;
-    restoreLightboxBase(gallery);
-  }, HOVER_EXIT_DELAY);
-}
-
-function previewLightboxEntry(entry, thumbnail) {
-  const { gallery } = activeImage;
-  if (lightboxImageKey(entry) === lightboxImageKey(activeImage)) {
-    if (gallery.hover) restoreLightboxBase(gallery);
-    return;
-  }
-  const shown = gallery.hover?.shown;
-  clearLightboxHover(gallery);
-  const hover = { entry, shown, request: null, events: new AbortController(), unavailable: false };
-  gallery.hover = hover;
-  decodeHoverThumbnail(thumbnail, hover.events.signal, image => {
-    if (!hover.decoded && hover.shown?.entry !== entry) stageLightboxHover(gallery, hover, image);
-  });
-  requestLightboxHover();
-  paintLightboxOverlays();
-}
-
-function requestLightboxHover() {
-  const state = activeImage;
-  const hover = state.gallery.hover;
-  if (!hover || hover.events.signal.aborted) return;
-  const variant = state.actual || state.scale > 1 ? "native" : "fit";
-  if (hover.variant === variant || hover.variant === "native") return;
-  hover.variant = variant;
-  hover.unavailable = false;
-  if (hover.request && !hover.request.complete) hover.request.removeAttribute("src");
-  const image = previewElement(hover.entry.params, variant);
-  hover.request = image;
-  const { signal } = hover.events;
-  image.decode().then(() => {
-    if (signal.aborted || hover.request !== image) return;
-    hover.decoded = true;
-    stageLightboxHover(state.gallery, hover, image);
-  }, () => {
-    if (signal.aborted || hover.request !== image) return;
-    hover.unavailable = true;
-    paintLightboxOverlays();
-  });
-}
-
-function stageLightboxHover(gallery, hover, image) {
-  lightboxOverlay.stage("hover", () => lightboxScore(gallery, hover.entry), () => {
-    hover.shown = { entry: hover.entry, image };
-    paintLightboxOverlays();
-  });
-}
-
-function stopLightboxHover(hover) {
-  lightboxOverlay.cancelPresentation("hover");
-  hover.events.abort();
-  if (hover.request && !hover.request.complete) hover.request.removeAttribute("src");
-}
-
-function clearLightboxHover(gallery) {
-  if (!gallery.hover) return;
-  stopLightboxHover(gallery.hover);
-  gallery.hover = null;
-}
-
-function restoreLightboxBase(gallery) {
-  if (!gallery.hover) return;
-  stopLightboxHover(gallery.hover);
-  lightboxOverlay.stage("hover", () => lightboxScore(gallery, gallery.baseEntry), () => {
-    gallery.hover = null;
-    paintLightboxOverlays();
-  });
-}
-
-function setLightboxTitle(title) {
-  const heading = $("image-title");
-  if (heading.textContent !== title) {
-    heading.textContent = title;
-    heading.title = title;
-  }
-}
-
-function lightboxScore(gallery, { params }) {
-  const recorded = gallery.benchmarks.get(params.stacker);
-  return { params, benchmark: recorded?.artifact_revision === params.rev ? recorded : null };
-}
-
-function setLightboxImage(state, image) {
-  const { gallery, entry } = state;
-  lightboxOverlay.stage("image", () => lightboxScore(gallery, entry), () => {
-    const anchor = lightboxAnchor();
-    if (state.image) state.image.replaceWith(image);
-    else gallery.surface.prepend(image);
-    state.image = image;
-    gallery.baseEntry = entry;
-    const hover = gallery.hover;
-    if (hover && lightboxImageKey(hover.entry) === lightboxImageKey(state)) clearLightboxHover(gallery);
-    paintLightbox(anchor);
-  });
-}
-
-function showLightboxImage(entry, gallery, stage, previewImage, viewport = {}) {
-  const { title, params } = entry;
-  const state = {
-    entry, title, params, gallery, stage, image: null, requests: new Set(), scale: 1,
-    actual: false, position: null, nativeRequested: false, nativeLoaded: false, error: "",
-    ...viewport,
-  };
-  activeImage = state;
-  if (!state.image) gallery.baseEntry = entry;
-  const fallback = !state.image && ((previewImage?.complete && previewImage.naturalWidth &&
-                    (previewImage.currentSrc || previewImage.src)) ||
-    readyThumbs.get(imageURL(params, "thumb")));
-  if (fallback) {
-    const image = copyPreview(fallback);
-    image.alt = title;
-    state.requests.add(image);
-    image.decode().then(() => {
-      state.requests.delete(image);
-      if (activeImage !== state || state.image) return;
-      setLightboxImage(state, image);
-    }, () => state.requests.delete(image));
-  }
-  requestLightbox(state.actual || state.scale > 1 ? "native" : "fit");
-}
-
-function lightboxAnchor(x, y) {
-  const state = activeImage;
-  const view = $("image-view");
-  const rect = view.getBoundingClientRect();
-  const position = x === undefined && y === undefined ? state.position : null;
-  x ??= rect.left + view.clientWidth / 2;
-  y ??= rect.top + view.clientHeight / 2;
-  const image = state.image?.getBoundingClientRect();
-  return {
-    x: x - rect.left, y: y - rect.top,
-    u: position?.u ?? (image?.width ? (x - image.left) / image.width : 0.5),
-    v: position?.v ?? (image?.height ? (y - image.top) / image.height : 0.5),
-  };
-}
-
-function paintLightbox(anchor = lightboxAnchor()) {
-  const state = activeImage;
-  const view = $("image-view");
-  const image = state.image;
-  $("image-fit").disabled = state.scale === 1 && !state.actual;
-  $("zoom-out").disabled = $("image-fit").disabled;
-  $("zoom-in").disabled = state.scale >= 12;
-  $("pixel-mode").setAttribute("aria-pressed", state.actual);
-  requestLightboxHover();
-  if (!image?.naturalWidth) {
-    paintLightboxOverlays();
-    return;
-  }
-  const wide = view.clientWidth, tall = view.clientHeight;
-  const fit = Math.min(1, wide / image.naturalWidth, tall / image.naturalHeight);
-  const scale = state.actual ? 1 : fit * state.scale;
-  const width = Math.round(image.naturalWidth * scale);
-  const height = Math.round(image.naturalHeight * scale);
-  image.style.width = width + "px";
-  image.style.height = height + "px";
-  state.stage.style.width = Math.max(wide, width) + "px";
-  state.stage.style.height = Math.max(tall, height) + "px";
-  view.classList.toggle("pannable", width > wide || height > tall);
-  view.scrollLeft = Math.max(0, wide - width) / 2 + width * anchor.u - anchor.x;
-  view.scrollTop = Math.max(0, tall - height) / 2 + height * anchor.v - anchor.y;
-  paintLightboxOverlays();
-}
-
-function requestLightbox(variant) {
-  const state = activeImage;
-  const native = variant === "native";
-  if (native && (state.nativeRequested || state.nativeLoaded)) return;
-  if (native) state.nativeRequested = true;
-  state.error = "";
-  paintLightbox();
-  const image = previewElement(state.params, variant, { title: state.title, priority: "high" });
-  state.requests.add(image);
-  image.decode().then(() => {
-    state.requests.delete(image);
-    if (activeImage !== state || (!native && state.nativeLoaded)) return;
-    if (native) state.nativeLoaded = true;
-    state.error = "";
-    setLightboxImage(state, image);
-  }, () => {
-    state.requests.delete(image);
-    if (activeImage !== state || (!native && state.nativeLoaded)) return;
-    if (native) state.nativeRequested = false;
-    state.error = native ? "Full resolution unavailable" : "Image unavailable";
-    paintLightbox();
-  });
-}
-
-function requestReference(gallery, variant, priority) {
-  if (gallery.referenceImages[variant]) return;
-  const image = previewElement({ frame: gallery.referenceFrame.id }, variant, { priority });
-  const request = { image, ready: false, failed: false };
-  gallery.referenceImages[variant] = request;
-  const changed = () => {
-    if (activeImage?.gallery === gallery && gallery.referenceImages[variant] === request) paintLightboxOverlays();
-  };
-  image.decode().then(() => {
-    request.ready = true;
-    changed();
-  }, () => {
-    request.failed = true;
-    changed();
-  });
-}
-
-function visibleLightboxImage(gallery) {
-  const view = $("image-view").getBoundingClientRect();
-  const image = gallery.surface.getBoundingClientRect();
-  const left = Math.max(view.left, image.left);
-  const right = Math.min(view.right, image.right);
-  const top = Math.max(view.top, image.top);
-  const bottom = Math.min(view.bottom, image.bottom);
-  return { view, image, left, right, top, bottom };
-}
-
-function paintLightboxOverlays() {
-  const state = activeImage;
-  if (!state) return;
-  const { gallery } = state;
-  const held = Boolean(gallery.holdKey);
-  const comparing = held || gallery.swipe;
-  const hover = gallery.hover;
-  const shown = hover?.shown;
-  const previewing = Boolean(shown && state.image);
-  gallery.hoverLayer.hidden = !previewing;
-  if (previewing && gallery.hoverLayer.firstChild !== shown.image) gallery.hoverLayer.replaceChildren(shown.image);
-  else if (!previewing && gallery.hoverLayer.firstChild) gallery.hoverLayer.replaceChildren();
-  const reference = gallery.referenceFrame;
-  const toggle = $("reference-swipe");
-  toggle.disabled = !reference;
-  toggle.setAttribute("aria-pressed", gallery.swipe);
-  toggle.title = reference ? "Drag the divider or hold . to see the reference" : "This scene has no reference";
-  if (reference) {
-    requestReference(gallery, "fit", comparing ? "high" : "low");
-    if (comparing && (state.actual || state.scale > 1)) requestReference(gallery, "native", "high");
-  }
-  const { fit, native } = gallery.referenceImages;
-  const overlay = native?.ready ? native.image : fit?.ready ? fit.image : null;
-  const showing = comparing && overlay && state.image;
-  const layer = gallery.referenceLayer;
-  const divider = $("reference-divider");
-  layer.hidden = !showing;
-  divider.hidden = !showing || held;
-  const entry = previewing ? shown.entry : gallery.baseEntry;
-  const viewingReference = held && showing;
-  const score = lightboxScore(gallery, entry);
-  setLightboxTitle(viewingReference ? referenceTitle(reference) : entry.title);
-  renderLightboxBenchmark(viewingReference ? null : score.benchmark, entry.params.stacker);
-  let status = state.error;
-  if (hover) status = hover.unavailable && shown?.entry !== hover.entry ? "Preview unavailable" : "";
-  if (comparing && !overlay && fit?.failed && (!native || native.failed)) status = "Reference unavailable";
-  if ($("lightbox-status").textContent !== status) $("lightbox-status").textContent = status;
-  let clipLeft;
-  if (showing) {
-    if (layer.firstChild !== overlay) layer.replaceChildren(overlay);
-    if (held) {
-      layer.style.clipPath = "none";
-    } else {
-      const { view, image, left, right, top, bottom } = visibleLightboxImage(gallery);
-      const edge = left + (right - left) * gallery.split;
-      const cut = Math.min(1, Math.max(0, (edge - image.left) / image.width));
-      layer.style.clipPath = `inset(0 ${100 * (1 - cut)}% 0 0)`;
-      divider.style.left = `${edge - view.left}px`;
-      divider.style.top = `${top - view.top}px`;
-      divider.style.height = `${Math.max(0, bottom - top)}px`;
-      $("reference-slider").setAttribute("aria-valuenow", Math.round(gallery.split * 100));
-      clipLeft = edge;
-    }
-  }
-  const output = state.params.stacker ? lightboxScore(gallery, state.entry) : null;
-  const context = viewingReference ? null : {
-    ...score, host: gallery.surface,
-    image: previewing ? shown.image : state.image, contain: previewing, clipLeft,
-  };
-  lightboxExplanation.update(context);
-  lightboxOverlay.update(output, context);
-}
-
-function closeLightboxRequests(state) {
-  clearTimeout(state.gallery.hoverTimer);
-  cancelLightboxRequests(state);
-  clearLightboxHover(state.gallery);
-  cancelReferenceRequests(state.gallery);
-  state.gallery.request?.abort();
-}
-
-function releaseReference(event) {
-  const gallery = activeImage?.gallery;
-  if (!gallery?.holdKey || (event && gallery.holdKey !== (event.code || event.key))) return;
-  gallery.holdKey = "";
-  paintLightboxOverlays();
-}
-
-function zoomLightbox(scale, x, y) {
-  const state = activeImage;
-  const anchor = lightboxAnchor(x, y);
-  state.position = null;
-  state.actual = false;
-  state.scale = Math.max(1, Math.min(12, scale));
-  if (state.scale > 1) requestLightbox("native");
-  paintLightbox(anchor);
-  remember("continuous");
-}
-
-function lightboxScale() {
-  const state = activeImage;
-  if (!state.actual || !state.image) return state.scale;
-  const view = $("image-view");
-  return Math.max(1, state.image.naturalWidth / view.clientWidth, state.image.naturalHeight / view.clientHeight);
-}
-
-function setPixelMode(actual) {
-  if (!actual) {
-    zoomLightbox(1);
-    return;
-  }
-  activeImage.position = null;
-  activeImage.actual = true;
-  requestLightbox("native");
-  paintLightbox();
-  remember("continuous");
 }
 
 function railItem(className) {
@@ -1071,15 +549,6 @@ function extendThumbnailTarget(tile, button) {
   });
 }
 
-function inspectButton(title, params, image, sceneId) {
-  const button = part("button", undefined, "inspect-thumb");
-  button.type = "button";
-  button.title = "Inspect " + title;
-  button.setAttribute("aria-label", button.title);
-  button.onclick = () => navigate(() => openLightbox(title, params, image, sceneId));
-  return button;
-}
-
 function sceneEntry(item, index) {
   const row = railItem("scene-row");
   const button = part("button", undefined, "scene-entry");
@@ -1093,9 +562,7 @@ function sceneEntry(item, index) {
   const text = part("span", undefined, "scene-entry-text");
   text.append(part("strong", item.name), part("small", `${datasetName(item.dataset)} · ${number.format(item.frames)} frames`));
   button.append(preview, text);
-  const inspect = inspectButton(`scene preview · ${item.name}`, params, image, item.id);
-  preview.ondblclick = inspect.onclick;
-  row.append(button, inspect);
+  row.append(button);
   return row;
 }
 
@@ -1112,41 +579,11 @@ function sourceEntry(item, index) {
   const params = { frame: frame.id };
   const image = createThumbnail(params);
   button.append(image, part("span", reference ? "Reference" : String(frameIndex + 1).padStart(3, "0")));
-  const inspect = inspectButton(title, params, image);
   trackPanelHover(tile, sourceHover, () => index === sourceIndex ? null : { params, item }, image);
-  button.ondblclick = inspect.onclick;
   const filename = part("span", frame.name, "frame-filename");
   filename.setAttribute("aria-hidden", "true");
   filename.title = frame.name;
-  tile.append(button, inspect, filename);
-  extendThumbnailTarget(tile, button);
-  return tile;
-}
-
-function lightboxStripEntry(entry) {
-  const gallery = activeImage.gallery;
-  const tile = railItem("lightbox-tile");
-  tile.title = entry.title;
-  const button = part("button", undefined, "thumb preview-thumbnail");
-  button.type = "button";
-  button.setAttribute("aria-label", entry.title);
-  const thumbnail = createThumbnail(entry.params);
-  button.append(thumbnail, part("span", entry.label ?? entry.title));
-  tile.addEventListener("pointerenter", (event) => {
-    if (event.pointerType !== "touch" && !event.buttons && activeImage?.gallery === gallery) {
-      clearTimeout(gallery.hoverTimer);
-      if (gallery.hover?.entry !== entry) previewLightboxEntry(entry, thumbnail);
-    }
-  });
-  tile.addEventListener("pointerleave", (event) => {
-    if (event.pointerType !== "touch" && activeImage?.gallery === gallery) {
-      scheduleLightboxHoverReset(gallery);
-    }
-  });
-  button.onclick = () => {
-    if (activeImage?.gallery === gallery) navigate(() => selectLightboxEntry(entry));
-  };
-  tile.append(button);
+  tile.append(button, filename);
   extendThumbnailTarget(tile, button);
   return tile;
 }
@@ -1179,6 +616,7 @@ function goTo(position) {
     return;
   }
   clearMainHovers();
+  if (!restoringView) sourceViewer.center = outputViewer.center = null;
   scene = next;
   cancelWarmup();
   details = null;
@@ -1215,8 +653,6 @@ async function loadScene() {
     const firstLoad = !details;
     details = data;
     loaded = true;
-    const gallery = activeImage?.gallery;
-    if (gallery?.scene === scene.id && gallery.run === runId) setLightboxGallery(gallery, data);
     outputLoading = false;
     showMessage($("scene-error"), "");
     const restore = restoringView?.started ? restoringView : null;
@@ -1253,11 +689,7 @@ function applyScores(revision) {
   if (revision === scoreRevision) return;
   scoreRevision = revision;
   candidateOverlay.scoresChanged(revision);
-  lightboxOverlay.scoresChanged(revision);
   if (!sceneRequest && pendingScores()) loadScene();
-  const gallery = activeImage?.gallery;
-  if (gallery && (gallery.scene !== scene?.id || gallery.run !== runId) &&
-      !gallery.request && lightboxScoresPending(gallery)) loadLightboxGallery(gallery);
 }
 
 function sourceFrameTitle(frame, index) {
@@ -1359,29 +791,6 @@ const benchmarkNumber = new Intl.NumberFormat(undefined, { minimumFractionDigits
 
 const invalidDeliveryReason = "The delivery failed the benchmark's image requirements.";
 
-function renderLightboxBenchmark(benchmark, stacker) {
-  const label = $("lightbox-benchmark");
-  const line = label.parentElement;
-  const info = label.nextElementSibling;
-  const invalid = benchmark?.status === "invalid_output" && benchmark.score === 0;
-  line.hidden = !benchmark;
-  info.hidden = !invalid;
-  const scored = benchmark?.score != null;
-  let text = "";
-  if (scored) {
-    const value = benchmarkNumber.format(benchmark.score);
-    text = `Score ${value} / 100`;
-    if (invalid) text += " · Invalid delivery";
-  } else if (benchmark) {
-    text = benchmark.status === "pending" ? "Scoring…" : "Benchmark score unavailable";
-  }
-  if (label.textContent !== text) label.textContent = text;
-  line.dataset.scored = scored;
-  label.title = [benchmark?.profile, invalid ? null : benchmark?.error].filter(Boolean).join(" · ");
-  info.dataset.reason = invalid ? benchmark.error || invalidDeliveryReason : "";
-  info.dataset.stacker = invalid ? stacker : "";
-}
-
 function renderCandidateScoreStatus(benchmark) {
   let text = "";
   if (benchmark?.status === "invalid_output") {
@@ -1393,16 +802,6 @@ function renderCandidateScoreStatus(benchmark) {
   }
   const status = $("candidate-score-status");
   if (status.textContent !== text) status.textContent = text;
-}
-
-function openBenchmarkReason(stacker, reason) {
-  benchmarkTarget = stacker;
-  $("benchmark-reason").textContent = reason;
-  $("benchmark-details").showModal();
-}
-
-function showBenchmarkReason(button) {
-  navigate(() => openBenchmarkReason(button.dataset.stacker, button.dataset.reason));
 }
 
 function readyOutputScore(stacker) {
@@ -1429,11 +828,12 @@ function paintCandidateOverlay() {
   const stacker = hover?.params.stacker ?? stackerId;
   const row = details?.outputs.find(output => output.stacker === stacker);
   $("comparison-reference").hidden = !reference;
+  if (reference) outputViewer.paint();
   $("candidate-title").textContent = reference ? "Reference" : "Stacker output";
   $("candidate-meta").textContent = reference ? reference.name ?? "" : row ? stackerLabel(stacker) : "";
   $("candidate-meta").title = reference ? [reference.name, details?.reference_semantics].filter(Boolean).join(" · ") :
     row ? outputDescription(row) : "";
-  const context = score ? { ...score, image: hover.image, host: candidateHover.layer, contain: true } : candidatePreview;
+  const context = score ? { ...score, image: hover.image, host: candidateHover.layer } : candidatePreview;
   candidateOverlay.update(candidateScore, reference ? null : context);
 }
 
@@ -1652,11 +1052,6 @@ function applyRuns(history) {
     changeRun(runs[0]?.id ?? "");
   } else if (changed(runId)) {
     loadScene();
-  }
-  const gallery = activeImage?.gallery;
-  if (gallery && (gallery.scene !== scene?.id || gallery.run !== runId) && changed(gallery.run)) {
-    gallery.request?.abort();
-    loadLightboxGallery(gallery);
   }
   renderRuns();
 
@@ -2095,24 +1490,21 @@ const sceneRail = new VirtualRail($("scene-list"), "y", 74, sceneEntry);
 const filmRail = new VirtualRail($("filmstrip"), "x", 112, sourceEntry, { itemPadding: 5 });
 const requestScoreOverlay = (mode, params, signal) =>
   api(url(mode === "attention" ? "/api/score-attention" : "/api/score-tiles", params), undefined, { signal });
-const candidateExplanation = new ScoreExplanation($("candidate-explanation"), null, remember);
-const lightboxExplanation = new ScoreExplanation($("lightbox-explanation"), $("lightbox-explain"), remember);
+const candidateExplanation = new ScoreExplanation($("candidate-explanation"), remember);
 const overlaySettings = { mode: "off", family: "all", side: 8, opacity: 100 };
 function changeOverlaySettings(changes) {
   navigate(() => {
     Object.assign(overlaySettings, changes);
     candidateOverlay.paint();
-    lightboxOverlay.paint();
   }, Object.hasOwn(changes, "opacity") ? "continuous" : "push");
 }
 const candidateOverlay = new ScoreOverlay(
   $("candidate-overlay"), $("candidate-image").parentElement, overlaySettings, changeOverlaySettings, requestScoreOverlay,
 );
-const lightboxOverlay = new ScoreOverlay(
-  $("lightbox-overlay"), $("image-view").parentElement, overlaySettings, changeOverlaySettings, requestScoreOverlay,
-);
-const sourceHover = new PanelHover($("source-hover"), paintSourceCaption);
-const candidateHover = new PanelHover($("candidate-hover"), paintCandidateOverlay, {
+const sourceViewer = new PaneViewer($("source-viewport"), remember, requestNative);
+const outputViewer = new PaneViewer($("output-viewport"), remember, requestNative);
+const sourceHover = new PanelHover($("source-hover"), sourceViewer, paintSourceCaption);
+const candidateHover = new PanelHover($("candidate-hover"), outputViewer, paintCandidateOverlay, {
   overlay: candidateOverlay, lookup: hoverOutputScore, selected: () => candidateScore,
 });
 
@@ -2132,21 +1524,11 @@ for (const [viewer, hover] of [["source", sourceHover], ["output", candidateHove
     hover.clear();
   });
 }
-new ResizeObserver(paintCandidateOverlay).observe($("candidate-image"));
-const lightboxStrip = $("lightbox-strip");
-const lightboxRail = new VirtualRail(lightboxStrip, "x", 100, lightboxStripEntry, { itemPadding: 4 });
-lightboxStrip.addEventListener("pointerleave", (event) => {
-  const gallery = activeImage?.gallery;
-  if (event.pointerType !== "touch" && gallery) scheduleLightboxHoverReset(gallery);
-});
-
 $("scene-browser").addEventListener("toggle", ({ newState }) => {
   if (newState === "open") sceneRail.select(visible.indexOf(scene));
   remember();
 });
-for (const overlay of [candidateOverlay, lightboxOverlay]) {
-  overlay.opacity.addEventListener("change", () => viewUrl.flush());
-}
+candidateOverlay.opacity.addEventListener("change", () => viewUrl.flush());
 $("dataset").onchange = () => navigate(() => filterScenes(scene?.id));
 $("previous").onclick = () => navigate(() => moveScene(-1));
 $("next").onclick = () => navigate(() => moveScene(1));
@@ -2168,164 +1550,16 @@ $("run-form").onsubmit = startRun;
 $("run-form").addEventListener("input", () => remember("continuous"));
 $("run-form").addEventListener("change", () => remember());
 $("run-form").addEventListener("toggle", () => remember(), true);
-$("pixel-mode").onclick = () => setPixelMode(!activeImage.actual);
-$("image-fit").onclick = () => zoomLightbox(1);
-$("zoom-in").onclick = () => zoomLightbox(lightboxScale() * 1.5);
-$("zoom-out").onclick = () => zoomLightbox(lightboxScale() / 1.5);
-const lightboxView = $("image-view");
-$("reference-swipe").onclick = () => navigate(() => {
-  const gallery = activeImage.gallery;
-  gallery.swipe = !gallery.swipe;
-  paintLightboxOverlays();
-});
-const referenceSlider = $("reference-slider");
-function setReferenceSplit(split) {
-  activeImage.gallery.split = Math.max(0, Math.min(1, split));
-  paintLightboxOverlays();
-  remember("continuous");
-}
-function dragReference(event) {
-  const { left, right } = visibleLightboxImage(activeImage.gallery);
-  if (right > left) setReferenceSplit((event.clientX - left) / (right - left));
-}
-referenceSlider.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0) return;
-  referenceSlider.setPointerCapture(event.pointerId);
-  dragReference(event);
-});
-referenceSlider.addEventListener("pointermove", (event) => {
-  if (referenceSlider.hasPointerCapture(event.pointerId) && activeImage?.gallery.swipe && !activeImage.gallery.holdKey) {
-    dragReference(event);
-  }
-});
-referenceSlider.addEventListener("pointerup", () => {
-  viewUrl.flush();
-  lightboxView.focus({ preventScroll: true });
-});
-referenceSlider.addEventListener("keydown", (event) => {
-  const { split } = activeImage.gallery;
-  const next = { ArrowLeft: split - 0.05, ArrowRight: split + 0.05, Home: 0, End: 1 }[event.key];
-  if (next === undefined || event.ctrlKey || event.metaKey || event.altKey) return;
-  event.preventDefault();
-  event.stopPropagation();
-  setReferenceSplit(next);
-});
-lightboxView.addEventListener("scroll", () => {
-  if (!activeImage) return;
-  paintLightboxOverlays();
-  remember("continuous");
-}, { passive: true });
-lightboxView.addEventListener("wheel", (event) => {
-  if (event.shiftKey) {
-    activeImage.position = null;
-    return;
-  }
-  event.preventDefault();
-  const units = event.deltaMode ? 20 : 1;
-  const scale = Math.exp(Math.max(-1, Math.min(1, -event.deltaY * units / 300)));
-  zoomLightbox(lightboxScale() * scale, event.clientX, event.clientY);
-}, { passive: false });
-lightboxView.addEventListener("dblclick", (event) => {
-  zoomLightbox(lightboxScale() > 1 ? 1 : 2, event.clientX, event.clientY);
-});
-document.addEventListener("keydown", (event) => {
-  if (!activeImage || !$("image-dialog").open || $("benchmark-details").open ||
-      event.target.closest?.("input, select, .overlay-action-bar") || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key.toLowerCase() === "i") {
-    const button = $("lightbox-benchmark").nextElementSibling;
-    if (!button.hidden && !event.repeat) showBenchmarkReason(button);
-    return;
-  }
-  if (event.key === ".") {
-    if (activeImage.gallery.referenceFrame) {
-      event.preventDefault();
-      if (!event.repeat && !activeImage.gallery.holdKey) {
-        activeImage.gallery.holdKey = event.code || event.key;
-        paintLightboxOverlays();
-      }
-    }
-    return;
-  }
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    event.preventDefault();
-    navigate(() => moveLightbox(event.key === "ArrowLeft" ? -1 : 1), event.repeat ? "continuous" : "push");
-    return;
-  }
-  if (event.target === lightboxView &&
-      ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
-    activeImage.position = null;
-  }
-  const zoom = { "+": 1.5, "=": 1.5, "-": 1 / 1.5 }[event.key];
-  if (!zoom && event.key !== "0") return;
-  event.preventDefault();
-  zoomLightbox(zoom ? lightboxScale() * zoom : 1);
-});
-document.addEventListener("keyup", (event) => {
-  releaseReference(event);
-  releaseComparisonReference(event);
-});
-function releaseHeldReference() {
-  releaseReference();
-  releaseComparisonReference();
-}
-window.addEventListener("blur", releaseHeldReference);
+document.addEventListener("keyup", releaseComparisonReference);
+window.addEventListener("blur", () => releaseComparisonReference());
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) releaseHeldReference();
+  if (document.hidden) releaseComparisonReference();
 });
-let panStart = null;
-lightboxView.addEventListener("pointerdown", (event) => {
-  if (!lightboxView.classList.contains("pannable")) return;
-  if (event.pointerType === "touch") {
-    activeImage.position = null;
-    return;
-  }
-  if (event.button !== 0) return;
-  lightboxView.setPointerCapture(event.pointerId);
-  panStart = { x: event.clientX, y: event.clientY, left: lightboxView.scrollLeft, top: lightboxView.scrollTop };
-  lightboxView.classList.add("dragging");
-});
-lightboxView.addEventListener("pointermove", (event) => {
-  if (!panStart || !(event.buttons & 1)) return;
-  activeImage.position = null;
-  lightboxView.scrollTo(panStart.left + panStart.x - event.clientX, panStart.top + panStart.y - event.clientY);
-});
-function endLightboxPan() {
-  panStart = null;
-  lightboxView.classList.remove("dragging");
-}
-lightboxView.addEventListener("pointerup", () => {
-  endLightboxPan();
-  remember("continuous");
-  viewUrl.flush();
-});
-lightboxView.addEventListener("lostpointercapture", endLightboxPan);
-function discardLightbox() {
-  if (!activeImage) return;
-  closeLightboxRequests(activeImage);
-  activeImage = null;
-  lightboxExplanation.close();
-  lightboxOverlay.update(null, null);
-  endLightboxPan();
-  lightboxRail.setItems([]);
-  lightboxView.replaceChildren();
-}
-
-$("image-dialog").addEventListener("close", () => {
-  if ($("image-dialog").open || !activeImage) return;
-  discardLightbox();
-  remember("push");
-});
-for (const id of ["appearance", "new-run", "benchmark-details"]) {
+for (const id of ["appearance", "new-run"]) {
   $(id).addEventListener("close", () => {
-    if ($(id).open) return;
-    if (id === "benchmark-details") benchmarkTarget = null;
-    remember("push");
+    if (!$(id).open) remember("push");
   });
 }
-new ResizeObserver(() => {
-  if (activeImage) paintLightbox();
-}).observe(lightboxView);
-for (const button of document.querySelectorAll(".benchmark-info")) button.onclick = () => showBenchmarkReason(button);
 for (const button of document.querySelectorAll("[data-close]")) button.onclick = () => $(button.dataset.close).close();
 document.addEventListener("keydown", (event) => {
   if (!scene || document.querySelector("dialog[open]") || event.defaultPrevented || event.isComposing ||

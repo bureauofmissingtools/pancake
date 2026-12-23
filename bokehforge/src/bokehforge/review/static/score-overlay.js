@@ -330,24 +330,7 @@ export class ScoreOverlay {
       return;
     }
     this.canvas.style.opacity = this.settings.opacity / 100;
-    this.placeOverlay(context);
-  }
-
-  placeOverlay({ host, image, contain, clipLeft }) {
-    if (this.canvas.parentElement !== host) host.append(this.canvas);
-    const bounds = image.getBoundingClientRect();
-    const origin = host.getBoundingClientRect();
-    const fit = Math.min(bounds.width / image.naturalWidth, bounds.height / image.naturalHeight);
-    const width = contain ? image.naturalWidth * fit : bounds.width;
-    const height = contain ? image.naturalHeight * fit : bounds.height;
-    const left = bounds.left + (bounds.width - width) / 2;
-    const top = bounds.top + (bounds.height - height) / 2;
-    const inset = Math.max(0, (clipLeft ?? left) - left);
-    Object.assign(this.canvas.style, {
-      left: (left - origin.left) + "px", top: (top - origin.top) + "px",
-      width: width + "px", height: height + "px",
-      clipPath: inset ? "inset(0 0 0 " + inset + "px)" : "none",
-    });
-    this.canvas.hidden = this.legend.hidden = width <= inset || height <= 0;
+    if (this.canvas.parentElement !== context.host) context.host.append(this.canvas);
+    this.canvas.hidden = this.legend.hidden = false;
   }
 }

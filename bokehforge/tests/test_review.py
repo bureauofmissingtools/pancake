@@ -1349,7 +1349,7 @@ def test_zerene_uses_a_local_batch_and_normalizes_the_output(tmp_path, monkeypat
     assert result["rating"]["grade"] == 4
 
 
-def test_review_pushes_and_caches_the_unweighted_benchmark_score(tmp_path, monkeypatch):
+def prepare_scored_review(tmp_path, monkeypatch):
     root, store = tmp_path / "data", tmp_path / "review"
     raw = root / "raw/Demo"
     folder = raw / "a1_0"
@@ -1370,6 +1370,12 @@ def test_review_pushes_and_caches_the_unweighted_benchmark_score(tmp_path, monke
         tifffile.imwrite(delivery, np.full((6, 8, 3), 32000, dtype=np.uint16), photometric="rgb")
         return delivery
 
+    monkeypatch.setattr(runs, "_render", render)
+    return root, store
+
+
+def test_review_pushes_and_caches_the_unweighted_benchmark_score(tmp_path, monkeypatch):
+    root, store = prepare_scored_review(tmp_path, monkeypatch)
     started, gate = Event(), Event()
     calls = []
     score_saved = scores.score_saved_output
@@ -1380,7 +1386,6 @@ def test_review_pushes_and_caches_the_unweighted_benchmark_score(tmp_path, monke
         assert gate.wait(5)
         return score_saved(catalog, scene, path, details=details, device="cpu", **options)
 
-    monkeypatch.setattr(runs, "_render", render)
     monkeypatch.setattr(scores, "score_saved_output", delayed_score)
     app = open_review(root, store)
     reopened = None
@@ -1478,3 +1483,88 @@ def test_review_pushes_and_caches_the_unweighted_benchmark_score(tmp_path, monke
         app.scores.close()
         if reopened is not None:
             reopened.scores.close()
+
+
+def test_review_panes_zoom_and_pan_in_place(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as pw, ReviewServer(("127.0.0.1", 0)) as server:
+        if not Path(pw.chromium.executable_path).is_file():
+            pytest.skip("Playwright Chromium is not installed")
+        root, store = prepare_scored_review(tmp_path, monkeypatch)
+        server.app = app = open_review(root, store)
+        app.start({"scope": "scene", "scene": app.scenes[0]["id"], "stackers": ["pancake"]})
+        app.runs.worker.join(timeout=10)
+        browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900}, has_touch=True)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(f"http://127.0.0.1:{server.server_port}/")
+            source = page.locator("#source-image button")
+            output = page.locator("#candidate-image button")
+            for button in (source, output):
+                expect(button).to_have_attribute("aria-pressed", "false")
+            assert source.bounding_box()["x"] < output.bounding_box()["x"]
+            assert not page.locator("#image-dialog, .inspect-thumb").count()
+            page.locator('[data-damage="all"]').click()
+            heatmap = page.locator(".damage-canvas")
+            expect(heatmap).to_be_visible()
+
+            for button in (source, output):
+                image = button.locator("img")
+                fit = image.bounding_box()
+                x = fit["x"] + fit["width"] * 0.4
+                y = fit["y"] + fit["height"] / 2
+                page.mouse.click(x, y)
+                expect(button).to_have_attribute("aria-pressed", "true")
+                expect(button.locator('img[src*="size=native"]')).to_be_visible()
+                zoom = image.bounding_box()
+                assert zoom["width"] == pytest.approx(2 * fit["width"], abs=1)
+                assert zoom["x"] + zoom["width"] * 0.4 == pytest.approx(x, abs=1)
+                page.mouse.down()
+                page.mouse.move(x - 40, y, steps=4)
+                page.mouse.up()
+                expect(button).to_have_attribute("aria-pressed", "true")
+                assert image.bounding_box()["x"] == pytest.approx(zoom["x"] - 40, abs=1)
+                if button is source:
+                    expect(output).to_have_attribute("aria-pressed", "false")
+            assert heatmap.bounding_box() == output.locator("img").bounding_box()
+            page.keyboard.down(".")
+            expect(page.locator("#comparison-reference button")).to_have_attribute("aria-pressed", "true")
+            expect(heatmap).to_be_hidden()
+            page.keyboard.up(".")
+            expect(heatmap).to_be_visible()
+            page.reload()
+            expect(source).to_have_attribute("aria-pressed", "true")
+            expect(output).to_have_attribute("aria-pressed", "true")
+            before = source.locator("img").bounding_box()
+            source.press("Shift+ArrowRight")
+            assert source.locator("img").bounding_box()["x"] < before["x"]
+            source.press("Enter")
+            expect(source).to_have_attribute("aria-pressed", "false")
+            output.click()
+            expect(output).to_have_attribute("aria-pressed", "false")
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert source.bounding_box()["y"] < output.bounding_box()["y"]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.route("**/api/image?*size=native*", lambda route: route.abort())
+            page.locator(".frame-tile .thumb").nth(2).tap()
+            filename = f"image_ap_1.40_fd_{INFINIGEN_DISTANCES[1]:.2f}.png"
+            expect(source).to_have_accessible_name(f"Zoom source frame 2 · {filename}")
+            source.tap()
+            expect(source).to_have_attribute("aria-pressed", "true")
+            expect(source).to_have_attribute("title", "Full resolution unavailable. Showing preview.")
+            expect(source.locator("img")).to_be_visible()
+            source.tap()
+            expect(source).to_have_attribute("aria-pressed", "false")
+            assert not errors
+        finally:
+            browser.close()
+            server.shutdown()
+            worker.join()
+            app.runs.close()
+            app.scores.close()
+            app.events.close()

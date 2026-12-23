@@ -226,59 +226,8 @@
       <div class="run-actions"><button class="primary" id="start-run" type="submit">Start evaluation</button></div>
     </form>
   </dialog>
-  <dialog class="image-dialog" id="image-dialog" aria-labelledby="image-title">
-    <div class="dialog-heading">
-      <div class="lightbox-caption">
-        <h2 id="image-title" aria-live="polite"></h2>
-        <div class="benchmark-line lightbox-benchmark" hidden>
-          <span id="lightbox-benchmark" role="status"></span>
-          <button class="benchmark-info" type="button" aria-label="Why this output scored zero"
-            aria-keyshortcuts="I" aria-haspopup="dialog" aria-controls="benchmark-details"
-            title="Why this output scored zero (I)" hidden>i</button>
-          <button class="quiet score-explanation-trigger" id="lightbox-explain" type="button"
-            aria-expanded="false" aria-controls="lightbox-explanation" hidden>Explain score</button>
-        </div>
-      </div>
-      <div class="tools">
-        <button class="quiet zoom-button" id="zoom-out" type="button" aria-label="Zoom out">−</button>
-        <button class="quiet" id="image-fit" type="button" aria-label="Fit image">Fit</button>
-        <button class="quiet zoom-button" id="zoom-in" type="button" aria-label="Zoom in">+</button>
-        <button class="quiet" id="pixel-mode" type="button" aria-pressed="false">1:1 pixels</button>
-        <button class="quiet" id="reference-swipe" type="button" aria-pressed="false" disabled>Swipe reference</button>
-        <button class="quiet" data-close="image-dialog" type="button">Close</button>
-      </div>
-    </div>
-    <div class="lightbox-body">
-      <div class="image-view" id="image-view" role="region" aria-label="Image viewer" tabindex="0"></div>
-      <div class="reference-divider" id="reference-divider" hidden>
-        <button type="button" role="slider" id="reference-slider" aria-label="Reference reveal"
-          aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"
-          title="Drag to reveal the reference"></button>
-      </div>
-      <p id="lightbox-status" role="status"></p>
-      <div class="lightbox-inspector">
-        <div class="overlay-tools" id="lightbox-overlay" hidden></div>
-        <aside class="score-explanation lightbox-explanation" id="lightbox-explanation" aria-label="Score explanation" hidden></aside>
-      </div>
-    </div>
-    <div class="filmstrip lightbox-strip" id="lightbox-strip" role="list" aria-label="Scene images">
-      <div class="rail-track" role="presentation"></div>
-    </div>
-  </dialog>
-
-  <dialog id="benchmark-details" aria-labelledby="benchmark-details-title" aria-describedby="benchmark-reason">
-    <div class="dialog-heading">
-      <h2 id="benchmark-details-title">Why this output scored zero</h2>
-      <button class="quiet" type="button" data-close="benchmark-details">Close</button>
-    </div>
-    <p id="benchmark-reason"></p>
-  </dialog>
-
   <template id="score-explanation-template">
-    <div class="score-explanation-heading">
-      <h3 data-score-heading>Score details</h3>
-      <button class="quiet score-explanation-dismiss" type="button" aria-label="Close score explanation">Close</button>
-    </div>
+    <h3>Score details</h3>
     <p class="damage-help" data-alignment-summary></p>
     <details class="damage-method" data-alignment-details data-view-detail="alignment">
       <summary>How alignment was inferred</summary>

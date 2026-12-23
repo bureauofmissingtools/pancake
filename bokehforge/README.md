@@ -68,7 +68,7 @@ Stackroom is BokehForge’s local focus stack review app. Launch it from the rep
 uv run --project bokehforge --frozen bokehforge review
 ```
 
-See the [Stackroom guide](docs/review.md) for dataset selection, stacker setup, and rating export.
+Select a source frame on the left and a stacker output on the right. Click either image to zoom in, drag to pan, and click again to fit. See the [Stackroom guide](docs/review.md) for dataset selection, stacker setup, and rating export.
 Open **3D assets** to inspect a `.blend` file in Blender Cycles or a Gaussian PLY with Spark or the server renderer. Start Stackroom with `--splat-root PATH` to include a trusted asset or directory. [Blender viewer setup](docs/review.md#blender-cycles) covers installation and file preparation. The first Spark conversion uses Cargo on the server. Choose **Gaussian splat** or **Blender object** in the **Generate** sidebar to create a standalone PLY or editable Blender mesh from a prompt. Generation uses an OpenAI-compatible image service on a Linux host. Blender objects also need Blender and the Responses API. Gaussian splats need an NVIDIA GPU. [3D viewer and generation](docs/review.md#view-and-generate-3d-assets)
 
 ## Compare image-interest heatmaps
