@@ -282,6 +282,22 @@ impl Context {
             shape.area,
             shape.width,
         );
+        // Keep the prior separate so each pass fits WebGPU's eight
+        // storage bindings, including one reserved by the backend.
+        kernel::partial_prior::launch(
+            client,
+            groups.clone(),
+            dim,
+            frame.clone().into_arg(),
+            state.luma.clone().into_arg(),
+            state.image.clone().into_arg(),
+            state.scores.clone().into_arg(),
+            coverage_arg().into(),
+            shape.width,
+            shape.height,
+            self.probe,
+            submission.first,
+        );
         // Reuse the contextual plane for the per-pixel correction after its vote is read.
         measure_weights::launch(
             client,
@@ -292,14 +308,11 @@ impl Context {
             state.coefficients.clone().into_arg(),
             state.energy.clone().into_arg(),
             state.luma.clone().into_arg(),
-            state.image.clone().into_arg(),
-            state.scores.clone().into_arg(),
             coverage_arg().into(),
             shape.width,
             shape.height,
             self.probe,
             local_radius,
-            submission.first,
         );
         Self::smooth_log_votes(state, shape, frame, coverage);
         Self::blend(state, shape, frame, coverage, submission);
@@ -974,48 +987,32 @@ mod kernel {
         }
     }
 
-    /// Capture the logarithm of the focus weight for edge-guided regularization.
+    /// Replace the spread evidence in place with the color-checked prior.
+    /// The ordinary focus pass only reads this value for covered pixels.
     #[cube(launch, expand_only)]
-    pub(super) fn measure_weights(
+    pub(super) fn partial_prior(
         source: &Tensor<f32>,
-        local: &Tensor<f32>,
-        coefficients: &Tensor<f32>,
-        context: &mut Tensor<f32>,
-        logs: &mut Tensor<f32>,
+        evidence: &mut Tensor<f32>,
         image: &Tensor<f32>,
         totals: &Tensor<f32>,
         coverage: ComptimeOption<Box<[u32]>>,
         width: usize,
         height: usize,
         distance: usize,
-        radius: usize,
         #[comptime] first: bool,
     ) {
         let pixel = ABSOLUTE_POS;
-        if pixel >= local.len() {
+        if pixel >= evidence.len() {
             terminate!();
         }
-        let broad = 4.0 * context[pixel];
         if covered(&coverage, pixel) {
-            let (weight, correction) = focus_weight(
-                source,
-                local,
-                coefficients,
-                broad,
-                &coverage,
-                pixel,
-                width,
-                height,
-                distance,
-                radius,
-            );
             // A unit edge remains weaker than a flat observation. Only
             // repeated contrast with sufficient spatial support can beat
             // that fallback. Cap its vote below resolved detail (4096).
             let floor = 5.0_f32 / 255.0_f32;
             let square = floor * floor;
             let sixth = square * square * square;
-            let partial = logs[pixel];
+            let partial = evidence[pixel];
             let density = f32::max(0.0, partial - 1.0);
             let mut soft = f32::min(256.0, density * density);
             if soft > 0.0 {
@@ -1048,8 +1045,43 @@ mod kernel {
                 }
             }
             let edge = f32::min(1.0, partial) * (0.0005 * sixth * sixth);
-            let prior = f32::max(edge, soft * (sixth * sixth));
-            let weight = f32::max(weight, prior);
+            evidence[pixel] = f32::max(edge, soft * (sixth * sixth));
+        }
+    }
+
+    /// Capture the logarithm of the focus weight for edge-guided regularization.
+    #[cube(launch, expand_only)]
+    pub(super) fn measure_weights(
+        source: &Tensor<f32>,
+        local: &Tensor<f32>,
+        coefficients: &Tensor<f32>,
+        context: &mut Tensor<f32>,
+        logs: &mut Tensor<f32>,
+        coverage: ComptimeOption<Box<[u32]>>,
+        width: usize,
+        height: usize,
+        distance: usize,
+        radius: usize,
+    ) {
+        let pixel = ABSOLUTE_POS;
+        if pixel >= local.len() {
+            terminate!();
+        }
+        let broad = 4.0 * context[pixel];
+        if covered(&coverage, pixel) {
+            let (weight, correction) = focus_weight(
+                source,
+                local,
+                coefficients,
+                broad,
+                &coverage,
+                pixel,
+                width,
+                height,
+                distance,
+                radius,
+            );
+            let weight = f32::max(weight, logs[pixel]);
             // Some runtimes flush subnormal values to zero. Keep the weight
             // finite in log space even for extreme, scene-linear RGB.
             logs[pixel] = f32::ln(f32::max(f32::MIN_POSITIVE, weight));
