@@ -152,3 +152,65 @@ CPUs, GNU time reported a total of 38.88 versus 39.21 CPU seconds across
 ten runs per version. Maximum RSS was 138.0 versus 139.4 MiB. The host was
 shared. The parallel corpus runs had different scheduling and are unsuitable
 for estimating speedup.
+
+## Consecutive measurements through a conflict
+
+The next comparison starts from `5f8447c`, the guarded version above.
+On the original Stack-06, Auto picked frame 40 as the anchor. Frame 1 had
+a usable fit, but the sharp plane moved on. Comparing later images to
+frame 1 left long runs of held or original positions. Parfait then fused
+several copies of the head, legs and antennae.
+
+In a sweep longer than one reference can cover with its eight neighbors
+on either side, a conflict can now start a sequence of provisional
+measurements. A fresh direct measurement takes precedence when the two
+verified references have overlapping neighborhoods. Otherwise, the new
+path estimates translation, rotation, uniform scale and a brightness
+offset between consecutive luminance proxies. The brightness offset is
+used only for matching. The two directions must agree geometrically and
+match textured patches in at least three quadrants. A missing or rejected
+step ends the sequence. Only the immediately preceding proxy is retained.
+Each frame is warped once from its original pixels.
+
+The first version allowed steps of one eighth of the long edge. It worsened
+the InFlux development lag-five P95 on a handheld pan. Restricting each
+step to one sixteenth protected that case. Preserving direct measurements
+where reference neighborhoods overlap also prevented a regression on
+Stack-20. The reference search, warning rules and Parfait fusion are
+unchanged. This corrects a camera placement failure and cannot recover
+every independent change in subject pose.
+
+All five existing splits passed the paired checks against `5f8447c` across
+506 brackets and 6,427 frames. These splits are known regression cases.
+The original synthetic, legacy and Infinigen geometry scores were unchanged.
+
+| Measurement | Guarded | Consecutive recovery |
+| --- | ---: | ---: |
+| InFlux development adjacent pairs above 5 px | 51 / 201 | 44 / 201 |
+| InFlux development lag-five pairs above 5 px | 34 / 127 | 33 / 127 |
+| Butterflies at 960 px, adjacent pairs above 5 px | 97 / 641 | 6 / 641 |
+| Butterflies at 960 px, lag-five pairs above 5 px | 128 / 558 | 14 / 558 |
+| Butterflies at native size, adjacent pairs above 5 px | 212 / 641 | 35 / 641 |
+| Native adjacent median and P95 | 1.93 and 84.56 px | 1.08 and 5.18 px |
+| Native median retained area | 86.93% | 86.09% |
+
+For the native comparison, we fused all 661 pinned JPEGs in order with
+Parfait, Auto, cubic resampling and automatic crop on the GPU. We scored
+the registration report from each TIFF run. All 337 flagged frames kept
+their issue code. The per-stack median improved in 12 stacks and was
+unchanged in eight. Coverage still varies. Stack-06 retained 66.22% of
+the canvas, down from 78.43%. Stack-19 retained 65.85%, down from 74.50%.
+
+On Stack-06, the median tracking residual fell from 68.89 to 1.02 px for
+neighbors and from 132.38 to 2.97 px five frames apart. Two adjacent pairs
+still exceeded 5 px. In the [fused antenna check](regression.md#optional-original-resolution-check),
+the widest connected stroke on the left went from 61.8% to 100% of the
+measured width. Broad duplication on the right fell from 99.6% to 0% of
+columns. There is still a soft right tip and a small area of overlapping
+detail on the right shaft. The two interior rectangles exclude the tips.
+
+The added `long-motion` test also passed the existing thresholds. Across
+720 observable frame comparisons, camera P95 fell from 13.91 to 13.17 px.
+The worst frame in `leg-248621` rose from 0.71 to 1.31 px. Of the 168
+sharp subject landmarks, 80 were over 5 px from the middle pose in both
+builds. This is a remaining limitation for independently moving limbs.

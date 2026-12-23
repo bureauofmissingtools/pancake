@@ -143,6 +143,8 @@ impl Alignment {
             trusted: None,
             fixed: None,
             nearby: None,
+            long_sweep: false,
+            bridge: None,
             scale_factor: settings.scale_factor,
             region: settings.alignment_region,
             local_affine: settings.method == crate::config::Method::Parfait

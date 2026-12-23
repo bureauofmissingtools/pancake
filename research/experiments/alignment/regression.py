@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 import fused_quality
-from brackets import digest, plan, verify
+from brackets import SPLITS, digest, plan, verify
 from measure import WARNED, evaluate
 
 
@@ -109,9 +109,14 @@ def geometry(case, size, maps, statuses):
         # One sharp donor per station. The target is the middle frame's subject pose.
         poses = np.array(case["stations"])
         middle = len(poses) // 2
+        indices = case.get("donor_frames", range(len(poses)))
+        if len(poses) != len(maps) or len(indices) != len(poses[middle]):
+            raise ValueError(
+                "Expected one focus donor per station and one pose per frame"
+            )
         donors = [
-            project(np.linalg.inv(m) @ t, p[i : i + 1])[0]
-            for i, (m, t, p) in enumerate(zip(maps, truth, poses, strict=True))
+            project(np.linalg.inv(maps[i]) @ truth[i], poses[i, j : j + 1])[0]
+            for j, i in enumerate(indices)
         ]
         target = project(np.linalg.inv(maps[middle]) @ truth[middle], poses[middle])
         row["part"] = np.linalg.norm(donors - target, axis=1).tolist()
@@ -183,9 +188,7 @@ def score(args, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["capture", "score", "run"])
-    parser.add_argument(
-        "split", choices=["dev", "holdout", "confirmation", "unseen", "field"]
-    )
+    parser.add_argument("split", choices=SPLITS)
     parser.add_argument("cache", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("cli", type=Path)

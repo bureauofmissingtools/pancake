@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from brackets import plan
+from brackets import SPLITS, plan
 
 
 def stats(rows):
@@ -106,9 +106,7 @@ def paired(previous, current):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "split", choices=["dev", "holdout", "confirmation", "unseen", "field"]
-    )
+    parser.add_argument("split", choices=SPLITS)
     parser.add_argument("results", type=Path)
     parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()

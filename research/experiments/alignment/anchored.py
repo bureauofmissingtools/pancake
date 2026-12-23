@@ -111,7 +111,9 @@ def compare_anchors(split, cache, before, after):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("split", choices=["dev", "holdout", "confirmation", "unseen"])
+    parser.add_argument(
+        "split", choices=["dev", "holdout", "confirmation", "unseen", "long-motion"]
+    )
     for name in ("cache", "before", "after"):
         parser.add_argument(name, type=Path)
     compare_anchors(**vars(parser.parse_args()))

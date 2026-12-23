@@ -21,6 +21,9 @@ mod replay;
 /// Only a short interruption can use established placement from adjacent captures.
 const NEARBY_FRAMES: usize = 8;
 
+/// Two references this far apart can still share one nearby source.
+const SHARED_WINDOW: usize = 2 * NEARBY_FRAMES;
+
 /// Registration metadata shared between a candidate and the applied geometry.
 #[derive(Clone, Copy, Debug)]
 struct Evidence {
@@ -154,6 +157,17 @@ impl Link {
     }
 }
 
+/// A measured intermediate step. Never offered to the verified reference search.
+#[derive(Debug)]
+struct Bridge {
+    /// Last original with reciprocal support, in bracket order.
+    index: usize,
+    /// Unwarped luminance, discarded on the next admission.
+    thumbnail: Thumbnail,
+    /// Estimated placement before any manual adjustment.
+    common: Transform,
+}
+
 /// Pair evidence and allocations awaiting a successful warp.
 struct Candidate {
     /// Proposed map in the common canvas.
@@ -164,6 +178,8 @@ struct Candidate {
     resident: Option<ResidentRgb>,
     /// Reference to promote after applying this fit.
     next: Option<Reference>,
+    /// Temporary evidence to retain only if this placement was admitted.
+    bridge: Option<Bridge>,
 }
 
 impl Candidate {
@@ -179,6 +195,7 @@ impl Candidate {
             },
             resident: None,
             next: None,
+            bridge: None,
         }
     }
 
@@ -189,6 +206,7 @@ impl Candidate {
         self.evidence.issue = Some(reason);
         self.evidence.confidence = 0.0;
         self.next = None;
+        self.bridge = None;
     }
 
     /// Keep a provisional placement across a short gap without promoting it as a fit.
@@ -204,14 +222,14 @@ impl Candidate {
         }
     }
 
-    /// Consider a fresh pairwise measurement without changing which sources are trusted.
+    /// Return whether placement used a new measurement from a trusted source.
     fn place_from(
         &mut self,
         index: usize,
         reference: &Reference,
         source: &Thumbnail,
         link: Option<Link>,
-    ) {
+    ) -> bool {
         self.hold_placement(index, reference.index, reference.common);
         // Never propagate a stale map. Beyond the hold window the measured
         // displacement must beat original placement on this very frame.
@@ -222,7 +240,9 @@ impl Candidate {
             self.common = map;
             self.evidence.status = RegistrationStatus::Provisional;
             self.evidence.reference = Some(reference.index);
+            return true;
         }
+        false
     }
 }
 
@@ -269,6 +289,10 @@ pub(super) struct Alignment {
     fixed: Option<Reference>,
     /// One additional nearby fit available to bridge a failed link.
     nearby: Option<Reference>,
+    /// More frames than any one anchor can cover with short local links.
+    long_sweep: bool,
+    /// One extra proxy solely for consecutive provisional motion measurements.
+    bridge: Option<Bridge>,
     /// Estimation scale selected manually or derived from image dimensions.
     scale_factor: u32,
     /// Optional region with informative registration detail.
@@ -378,6 +402,8 @@ impl Alignment {
             fixed: trusted.clone(),
             trusted,
             nearby: None,
+            long_sweep: frames.count.saturating_sub(1) > SHARED_WINDOW,
+            bridge: None,
             scale_factor,
             region: settings.alignment_region,
             local_affine: settings.method == crate::config::Method::Parfait
@@ -726,16 +752,8 @@ impl Alignment {
             Ok(fit) => fit,
             Err((issue, local)) => {
                 candidate.fallback(issue);
-                if same_aspect
-                    && let Some(reference) = &self.trusted
-                    && reference.same_aspect
-                {
-                    let local = local.filter(|link| {
-                        self.region.is_none()
-                            && self.sampling == Resampling::Cubic
-                            && link.limited_motion(self.canvas)
-                    });
-                    candidate.place_from(index, reference, &source, local);
+                if same_aspect {
+                    self.place_provisional(&mut candidate, index, source, local, budget);
                 }
                 return Ok(candidate);
             }
@@ -754,6 +772,71 @@ impl Alignment {
             same_aspect,
         });
         Ok(candidate)
+    }
+
+    /// Preserve the ordinary single-reference fallback if consecutive evidence is missing.
+    fn place_provisional(
+        &self,
+        candidate: &mut Candidate,
+        index: usize,
+        source: Thumbnail,
+        local: Option<Link>,
+        budget: usize,
+    ) {
+        let Some(reference) = self.trusted.as_ref().filter(|r| r.same_aspect) else {
+            return;
+        };
+        let local = local.filter(|link| {
+            self.region.is_none()
+                && self.sampling == Resampling::Cubic
+                && link.limited_motion(self.canvas)
+        });
+        let measured = candidate.place_from(index, reference, &source, local);
+        // Prefer a fresh direct measurement while the verified reference
+        // and the fixed anchor still have overlapping nearby windows.
+        let distant = reference.index.abs_diff(self.anchor) > SHARED_WINDOW;
+        if candidate.evidence.issue == Some(AlignmentIssue::ReferenceConflict)
+            && self.local_affine
+            && self.long_sweep
+            && (!measured || distant || self.bridge.is_some())
+            // One previous plane plus both pyramids (under 1/3 plane each).
+            && source.retained_bytes().saturating_mul(2) <= budget
+            && self.region.is_none()
+            && let Some(map) = self.bridge_motion(reference, index, &source)
+        {
+            candidate.common = map;
+            candidate.evidence.status = RegistrationStatus::Provisional;
+            candidate.evidence.reference = index.checked_sub(1);
+            candidate.bridge = Some(Bridge {
+                index,
+                thumbnail: source,
+                common: map,
+            });
+        }
+    }
+
+    /// Bridge a conflict when the anchor and the active focus plane have
+    /// drifted apart. Every step needs fresh, two-way image evidence. A missing
+    /// link terminates the chain, even inside the ordinary placement window.
+    fn bridge_motion(
+        &self,
+        trusted: &Reference,
+        index: usize,
+        source: &Thumbnail,
+    ) -> Option<Transform> {
+        let previous = index.checked_sub(1)?;
+        let (thumbnail, placement) = if let Some(bridge) = &self.bridge {
+            (bridge.index == previous).then_some((&bridge.thumbnail, bridge.common))?
+        } else {
+            (trusted.index == previous).then_some((trusted.thumbnail.as_ref(), trusted.common))?
+        };
+        let delta = thumbnail.adjacent_motion(source)?;
+        let map = delta
+            .compose(placement)
+            .ok()?
+            .validate_canvas(self.canvas)
+            .ok()?;
+        bounded_bridge(self.canvas, delta, map).then_some(map)
     }
 
     /// Compare fixed and nearby links before retaining an anchor-space map.
@@ -1090,6 +1173,7 @@ impl Alignment {
             error,
             covered_pixels: None,
         });
+        self.bridge = candidate.bridge;
         if let Some(reference) = candidate.next {
             if reference.index == self.anchor {
                 self.fixed = Some(reference.clone());
@@ -1213,6 +1297,17 @@ fn native_detail(
 /// Bound the displacement of two anchor-space paths across the whole image.
 fn maps_agree(canvas: Bounds, a: Transform, b: Transform) -> bool {
     maps_agree_within(canvas, a, b, 0.001, 0.7)
+}
+
+/// Limit a repeated measurement more tightly than a single local correction.
+fn bounded_bridge(canvas: Bounds, delta: Transform, map: Transform) -> bool {
+    // Per-step motion is capped at 1/16 of the long edge. Also bound the
+    // accumulated displacement by the short edge to protect thin panoramas.
+    let short = canvas.width().min(canvas.height()).saturating_sub(1);
+    let limit = u16::try_from(short).map_or_default(f32::from) * 0.4;
+    maps_agree_within(canvas, delta, Transform::IDENTITY, 0.0625, 0.0)
+        && maps_agree_within(canvas, map, Transform::IDENTITY, 0.22, 0.0)
+        && maps_agree_within(canvas, map, Transform::IDENTITY, 0.0, limit)
 }
 
 /// Evaluate agreement at the four corners and center, including extrapolated motion.
@@ -1346,6 +1441,45 @@ mod tests {
         RegistrationStatus, Resampling, Thumbnail, Transform, select_link,
     };
 
+    /// Set up a verified pair with a distant fixed reference.
+    fn fixture(
+        canvas: Bounds,
+        good: Link,
+        local: Arc<Thumbnail>,
+        anchor: usize,
+        blank: Arc<Thumbnail>,
+    ) -> Alignment {
+        Alignment {
+            enabled: true,
+            canvas,
+            anchor,
+            trusted: Some(Reference {
+                index: good.reference,
+                thumbnail: local,
+                detail: None,
+                common: good.map,
+                same_aspect: true,
+            }),
+            fixed: Some(Reference {
+                index: anchor,
+                thumbnail: blank,
+                detail: None,
+                common: Transform::IDENTITY,
+                same_aspect: true,
+            }),
+            nearby: None,
+            long_sweep: true,
+            bridge: None,
+            scale_factor: 6,
+            region: None,
+            local_affine: true,
+            sampling: Resampling::Cubic,
+            transforms: Vec::new(),
+            frozen: None,
+            correction: None,
+        }
+    }
+
     /// When distant common detail is absent, compare both maps on nearby reserved patches.
     /// # Errors
     /// Returns invalid fixtures or an unsupported registration decision.
@@ -1361,33 +1495,13 @@ mod tests {
         })?);
         let good = link(13, 19.0)?;
         let alternative = link(111, -17.0)?;
-        let mut alignment = Alignment {
-            enabled: true,
+        let mut alignment = fixture(
             canvas,
-            anchor: alternative.reference,
-            trusted: Some(Reference {
-                index: good.reference,
-                thumbnail: Arc::clone(&local),
-                detail: None,
-                common: good.map,
-                same_aspect: true,
-            }),
-            fixed: Some(Reference {
-                index: alternative.reference,
-                thumbnail: Arc::clone(&blank),
-                detail: None,
-                common: Transform::IDENTITY,
-                same_aspect: true,
-            }),
-            nearby: None,
-            scale_factor: 6,
-            region: None,
-            local_affine: true,
-            sampling: Resampling::Cubic,
-            transforms: Vec::new(),
-            frozen: None,
-            correction: None,
-        };
+            good,
+            Arc::clone(&local),
+            alternative.reference,
+            Arc::clone(&blank),
+        );
         let wrong_local = Link {
             map: alternative.map,
             ..good
@@ -1533,19 +1647,121 @@ mod tests {
         Ok(())
     }
 
+    /// Texture translated by a known horizontal displacement.
+    /// # Errors
+    /// Returns an invalid fixture size.
+    fn shifted_detail(shift: f32) -> Result<Thumbnail, String> {
+        Thumbnail::from_test_luma([256, 192], |x, y| {
+            let x = f32::from(x) - shift;
+            let y = f32::from(y);
+            let intensity = 0.17_f32.mul_add((0.23 * x).sin(), 0.5);
+            0.16_f32.mul_add((0.31 * y).cos(), intensity)
+        })
+    }
+
+    /// An interrupted sequence can only continue from genuinely consecutive measurements.
+    /// # Errors
+    /// Returns a bad pose, accidental promotion or propagation across missing data.
+    #[test]
+    fn provisional_sequence_requires_fresh_evidence() -> Result<(), String> {
+        let size = [256, 192];
+        let mut alignment = fixture(
+            Bounds::new(0, 0, 256, 192)?,
+            link(0, 2.0)?,
+            Arc::new(shifted_detail(0.0)?),
+            24,
+            Arc::new(shifted_detail(12.0)?),
+        );
+        for frame in 1_u16..=10 {
+            let mut candidate = Candidate::original(RegistrationStatus::Stationary);
+            candidate.fallback(AlignmentIssue::ReferenceConflict);
+            let index = usize::from(frame);
+            let offset = f32::from(frame) * 3.0;
+            alignment.place_provisional(
+                &mut candidate,
+                index,
+                shifted_detail(offset)?,
+                None,
+                usize::MAX,
+            );
+            let map = candidate.common;
+            let [x, y] = map.point(0.0, 0.0).ok_or("Invalid placement.")?;
+            if (x - offset - 2.0).hypot(y) > 0.2
+                || candidate.evidence.status != RegistrationStatus::Provisional
+                || candidate.evidence.reference != index.checked_sub(1)
+                || candidate.evidence.issue != Some(AlignmentIssue::ReferenceConflict)
+                || candidate.evidence.confidence != 0.0
+                || candidate.next.is_some()
+            {
+                return Err(format!(
+                    "Step {frame} lost motion or trust isolation: {map:?}."
+                ));
+            }
+            alignment.record(candidate, map, size, None);
+        }
+        alignment.record(
+            Candidate::original(RegistrationStatus::Unreadable),
+            Transform::IDENTITY,
+            [0, 0],
+            Some("gap".into()),
+        );
+        let mut candidate = Candidate::original(RegistrationStatus::Stationary);
+        candidate.fallback(AlignmentIssue::ReferenceConflict);
+        alignment.place_provisional(&mut candidate, 12, shifted_detail(36.0)?, None, usize::MAX);
+        if candidate.common != Transform::IDENTITY
+            || alignment.bridge.is_some()
+            || alignment.trusted.as_ref().map(|r| r.index) != Some(0)
+            || alignment.fixed.as_ref().map(|r| r.index) != Some(24)
+            || alignment.nearby.is_some()
+        {
+            return Err(
+                "A temporary measurement entered the reference search or crossed a gap.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Preserve restricted modes, the memory ceiling, and strong nearby evidence.
+    /// # Errors
+    /// Returns a fixture error or an unexpected override.
+    #[test]
+    fn provisional_sequence_respects_job_limits() -> Result<(), String> {
+        let mut alignment = fixture(
+            Bounds::new(0, 0, 256, 192)?,
+            link(7, 14.0)?,
+            Arc::new(shifted_detail(0.0)?),
+            23,
+            Arc::new(shifted_detail(12.0)?),
+        );
+        for (long, cubic, region, budget, local) in [
+            (false, true, None, usize::MAX, None),
+            (true, false, None, usize::MAX, None),
+            (true, true, Some([5, 5, 50, 50]), usize::MAX, None),
+            (true, true, None, 1, None),
+            (true, true, None, usize::MAX, Some(link(7, 19.0)?)),
+        ] {
+            alignment.long_sweep = long;
+            alignment.local_affine = cubic;
+            alignment.region = region;
+            let mut candidate = Candidate::original(RegistrationStatus::Stationary);
+            candidate.fallback(AlignmentIssue::ReferenceConflict);
+            alignment.place_provisional(&mut candidate, 8, shifted_detail(5.0)?, local, budget);
+            if candidate.bridge.is_some() || candidate.common != local.unwrap_or(link(7, 14.0)?).map
+            {
+                return Err(format!(
+                    "Unexpected override with budget {budget}, local {local:?}."
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Local motion may improve a provisional map but must never become a verified fit.
     /// # Errors
     /// Returns invalid fixtures, false confidence or a failure to track the local displacement.
     #[test]
     fn provisional_motion_stays_unverified() -> Result<(), String> {
-        let make = |shift: f32| {
-            Thumbnail::from_test_luma([256, 192], |x, y| {
-                let x = f32::from(x) - shift;
-                let y = f32::from(y);
-                let intensity = 0.17_f32.mul_add((0.23 * x).sin(), 0.5);
-                0.16_f32.mul_add((0.31 * y).cos(), intensity)
-            })
-        };
+        let make = shifted_detail;
         let reference = Reference {
             index: 7,
             thumbnail: Arc::new(make(0.0)?),
@@ -1557,8 +1773,9 @@ mod tests {
         let motion = link(7, 19.0)?;
         let mut candidate = Candidate::original(RegistrationStatus::Stationary);
         candidate.fallback(AlignmentIssue::ReferenceConflict);
-        candidate.place_from(8, &reference, &source, Some(motion));
-        if candidate.common != motion.map
+        let measured = candidate.place_from(8, &reference, &source, Some(motion));
+        if !measured
+            || candidate.common != motion.map
             || candidate.evidence.status != RegistrationStatus::Provisional
             || candidate.evidence.confidence != 0.0
             || candidate.evidence.issue != Some(AlignmentIssue::ReferenceConflict)
@@ -1582,12 +1799,35 @@ mod tests {
         for (image, expected) in [(&source, motion.map), (&blank, Transform::IDENTITY)] {
             let mut late = Candidate::original(RegistrationStatus::Stationary);
             late.fallback(AlignmentIssue::ReferenceConflict);
-            late.place_from(22, &reference, image, Some(motion));
-            if late.common != expected || late.next.is_some() {
+            let measured = late.place_from(22, &reference, image, Some(motion));
+            if measured != (expected == motion.map)
+                || late.common != expected
+                || late.next.is_some()
+            {
                 return Err(
                     "A distant placement needs fresh, independent motion evidence.".to_owned(),
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// Limit accumulated movement on both narrow and standard canvases.
+    /// # Errors
+    /// Returns invalid geometry or an unsafe temporary placement.
+    #[test]
+    fn provisional_sequence_bounds_every_step_and_total_drift() -> Result<(), String> {
+        let canvas = Bounds::new(0, 0, 256, 192)?;
+        let tall = Bounds::new(0, 0, 80, 640)?;
+        let small = link(0, 12.0)?.map;
+        let large = link(0, 20.0)?.map;
+        let drift = link(0, 50.0)?.map;
+        if !super::bounded_bridge(canvas, small, drift)
+            || super::bounded_bridge(canvas, large, drift)
+            || super::bounded_bridge(canvas, small, link(0, 60.0)?.map)
+            || super::bounded_bridge(tall, small, link(0, 90.0)?.map)
+        {
+            return Err("A provisional sequence violated its step or footprint limit.".to_owned());
         }
         Ok(())
     }

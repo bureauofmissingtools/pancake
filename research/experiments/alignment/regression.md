@@ -26,7 +26,7 @@ mkdir -p "$out"
 uv venv --python 3.13.2 "$out/env"
 py="$out/env/bin/python"
 uv pip sync --python "$py" "$bench/requirements-regression.txt"
-(cd "$bench" && "$py" -m unittest test_regression test_challengers)
+(cd "$bench" && "$py" -m unittest test_regression test_challengers test_native_butterflies)
 base=$("$py" -c 'import json,sys;print(json.load(open(sys.argv[1]))["baseline"])' "$bench/regression.json")
 git worktree add --detach "$out/baseline-source" "$base"
 (cd "$out/baseline-source/pancake" && cargo build --locked --release -p pancake-cli)
@@ -41,6 +41,30 @@ For future regressions against the shipped fix, select the `guarded` pin
 instead of `baseline` in the checkout command. The former is the measured
 Rust commit and the latter reproduces the original comparator. Always run
 the benchmark scripts from the current checkout against both binaries.
+
+### Long sweeps with moving subjects
+
+The `long-motion` split runs without downloads or private photos. It adds
+24 sweeps of 31 frames with handheld translation, rotation, focus breathing
+and a narrow band of sharp detail crossing a bending antenna, jointed leg,
+flapping wing or windblown subject. The seed range, order and encoded
+checksum are in [regression.json](regression.json). Run this as a separate
+regression set. It was added after the first benchmark and its cases are
+known to development.
+
+```sh
+"$py" "$bench/brackets.py" long-motion "$out/cache"
+(cd pancake && "$py" "$bench/regression.py" run long-motion "$out/cache" "$out/before" "$out/baseline")
+(cd pancake && "$py" "$bench/regression.py" run long-motion "$out/cache" "$out/after" target/release/pancake-cli)
+"$py" "$bench/compare.py" long-motion "$out/after" --baseline "$out/before"
+```
+
+The seven measured stations have their sharpest detail at frames 1, 6,
+11, 16, 21, 26 and 31. Each station uses its own sharp frame and compares
+its position to the middle pose. The existing seven-frame sweeps still
+use one successive frame per station.
+
+### Compare a candidate
 
 Use a fresh result directory for each candidate. During development only
 run `dev`. To reproduce the full comparison repeat for `holdout`, `confirmation`
@@ -126,6 +150,25 @@ the 960 px field benchmark. Keep the summaries separate.
 (cd pancake && "$py" "$bench/native_butterflies.py" /path/to/pancake-sample-images \
   "$out/baseline" target/release/pancake-cli "$out/originals")
 ```
+
+For a direct check of the fused result, render the pinned 40-frame Stack-06
+with Parfait. This uses a temporary 16-bit TIFF and the registration report
+from the same run.
+
+```sh
+(cd pancake && "$py" "$bench/test_native_butterflies.py" \
+  /path/to/pancake-sample-images --cli target/release/pancake-cli)
+```
+
+Require median residuals of at most 5 original pixels for adjacent and
+five-frame pairs, with support for at least 39 and 34 pairs respectively.
+Two annotated rectangles in frame 40 cover the dark antenna shafts
+against the orange background. In each rectangle a connected stroke
+below 85 on the 8-bit gray scale must span at least 90% of its width.
+At most 10% of columns may have dark pixels spanning more than 40 pixels
+vertically. A changed anchor or a crop that clips a rectangle requires
+review. The test detects broad duplication and broken shafts. Inspect
+the bright tips, wing crossing and closely spaced edges separately.
 
 ## Scores and acceptance
 

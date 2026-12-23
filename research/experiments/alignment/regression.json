@@ -117,7 +117,13 @@
       "3af004a55a5aadcbc2281cfb6acf12ff524ab0beeb703f03fbd15fe23db8decd"
     ]
   },
+  "long-motion": {
+    "first_seed": 248600,
+    "replicates": 6,
+    "kinds": ["antenna", "leg", "wing", "wind"]
+  },
   "encoded_corpus_sha256": {
+    "long-motion": "e327675772e7285fbc8a02196e4d96164e4cf923674fcfe56f7377428ea1efb4",
     "dev": "55f5ab811f43d0013837a7a2b92a911251073fedccf9b08d897dd9ca7edfd1ab",
     "holdout": "195217d1f599ee425a5938a32ce6c31b7d8b63c27a3b43fc580d93170557ebf0",
     "field": "98c202ea1c9647fda5d5879e13532837fba641e44a71700bf7e6348097c54f10",

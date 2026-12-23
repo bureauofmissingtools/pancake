@@ -132,9 +132,17 @@ The CLI writes each completed diagnostic path to standard error so progress outp
   When a conflict remains, Auto checks whether the measured shift from a
   verified frame improves the fallback placement. With cubic resampling
   and no alignment region, matching patches in both directions can support
-  the shift. This provisional correction can move each corner by at most
-  one eighth of the canvas's long edge. The registration report marks
-  this frame `provisional`. Pancake never uses it as a trusted reference.
+  the shift. This direct correction can move a corner by up to one eighth
+  of the canvas's long edge.
+- For Parfait sweeps of 18 frames or more with cubic resampling and no
+  alignment region, Auto can also track consecutive frames through a
+  conflict. It checks translation, rotation and magnification in both
+  directions. Each step can move a corner by up to one sixteenth of the
+  long edge. Total displacement must stay within both 22% of the long
+  edge and 40% of the short edge. A failed step breaks the sequence.
+  Both fallback methods keep the `provisional` warning. The report names
+  the frame used for the measurement. Only verified placements can
+  enter the normal reference search.
 - Run `--check-frames` for a standalone JSON report of the bracket's source and
   alignment findings and usable shared crop. Pass the source files and omit the
   output path. The report honors the selected alignment mode.
