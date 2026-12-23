@@ -134,6 +134,14 @@ fn parfait_retains_partially_focused_edges() -> Result<(), String> {
     cases::parfait_partial_focus_contract(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
 }
 
+/// A broad texture survives even when the sweep never brings it fully into focus.
+/// # Errors
+/// Returns a lost signal or a device failure.
+#[test]
+fn parfait_keeps_soft_texture() -> Result<(), String> {
+    cases::soft_texture(&cubecl::Device::Cpu(cubecl::cpu::CpuDevice))
+}
+
 /// Include the partial-focus scratch plane in both preflight and allocation.
 /// # Errors
 /// Returns an incorrect admission decision at either side of the exact limit.

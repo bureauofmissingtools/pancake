@@ -364,6 +364,11 @@ describes the browser's local storage and download choices.
 ## Adjust a stack
 
 **Parfait** combines whole source pixels using focus evidence from nearby detail.
+When no frame brings a surface fully into focus, Parfait looks for repeated
+changes in brightness across neighboring rows and columns. This helps it
+retain soft patterns such as wood grain. When the pattern differs strongly
+in color from the current blend, Parfait limits its influence to reduce
+ghosts from moving objects. Large patches of noise can also become more visible.
 At overlapping edges, it uses local texture to limit how much neighboring
 focus evidence a defocused area can borrow. It favors cleaner observations
 to reduce colored fringes in the transition. Resolved outlines help suppress

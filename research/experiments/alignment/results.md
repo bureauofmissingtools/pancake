@@ -214,3 +214,57 @@ The added `long-motion` test also passed the existing thresholds. Across
 The worst frame in `leg-248621` rose from 0.71 to 1.31 px. Of the 168
 sharp subject landmarks, 80 were over 5 px from the middle pose in both
 builds. This is a remaining limitation for independently moving limbs.
+
+## Soft texture after camera recovery
+
+With the camera placements from `97c429f7`, the wood behind Stack-06 still
+looked smooth. Frames 39 and 40 show a similar pattern in the two principal
+wood patches. On the left, frame 1 had the single largest Parfait contribution
+at 82.5% of pixels and frame 40 at 4.4%. Frame 40 has the strongest repeatable
+pattern here. Even averaging all 40 frames with the same placements gave
+0.135 gain on the left. Registration alone could not explain the loss.
+
+Parfait now measures repeated changes in brightness on neighboring scan
+lines at several spacings. It averages this evidence across a patch, limits
+its contribution when colors disagree with the running image and checks
+for reversals before treating a difference as an exposure shift. A version
+without the color check restored more contrast on some patterns but also
+copied a displaced wing into Stack-05. Checking the color of the receiving
+pixel across a wider region also prevented an interruption in a blurred
+leg on Stack-17. With these checks in place, frame 1 contributes the most
+at 22.3% of pixels in the left patch and frames 38–40 at 63.3%.
+
+The [native check](regression.md#optional-original-resolution-check)
+compares each patch with the same pixels in frame 40. Gain measures the
+contrast of the corresponding pattern in the tested frequency band.
+For comparison, the last column uses an existing Zerene PMax render
+mapped into frame 40 coordinates with its recorded registration.
+
+| Stack-06 region | Earlier gain | New gain | New correlation | PMax gain |
+| --- | ---: | ---: | ---: | ---: |
+| Left | 0.005 | 0.543 | 0.774 | 0.86 |
+| Inner | 0.069 | 0.564 | 0.733 | 0.84 |
+| Far | 0.010 | 0.003 | 0.014 | 0.65 |
+| Right | 0.075 | 0.175 | 0.426 | 0.80 |
+| Low | 0.007 | 0.560 | 0.649 | 0.89 |
+
+Both antenna shafts retained 100% connected width with no wide columns.
+The Stack-17 leg retained at least 21 dark pixels in every tested row,
+matching the earlier minimum. The far patch lost what little contrast it
+had and the right patch is still weak. Independently moving parts can
+still soften, and coarse noise can resemble texture. Both stacks were
+used during development.
+
+Across all 20 native butterfly stacks, the ordered inputs, registration
+reports for all 661 frames and crops matched the camera recovery run.
+Stack-01 gained texture on the wood and the soft wing. A patch on the
+upper wing of Stack-09 lost detail near (2491, 777) in the cropped image.
+The repeated antenna tips on Stack-01 remain visible.
+
+To isolate fusion on the 101 Infinigen D29 cases, run the benchmark's
+`score` step against identical saved registration reports with each CLI.
+Mean gradient MAE fell from 0.008282 to 0.008275 and mean linear RGB MAE
+from 0.018493 to 0.018483. Gradient error decreased on 79 cases and
+increased on 22. RGB error decreased on 71 and increased on 30. The
+largest increases were 0.0000084 on `d29-04` for gradient error and
+0.000085 on `d29-06` for RGB error. These are existing regression sets.

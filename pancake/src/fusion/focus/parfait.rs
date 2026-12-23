@@ -291,11 +291,14 @@ impl Context {
             state.coefficients.clone().into_arg(),
             state.energy.clone().into_arg(),
             state.luma.clone().into_arg(),
+            state.image.clone().into_arg(),
+            state.scores.clone().into_arg(),
             coverage_arg().into(),
             shape.width,
             shape.height,
             self.probe,
             local_radius,
+            submission.first,
         );
         Self::smooth_log_votes(state, shape, frame, coverage);
         Self::blend(state, shape, frame, coverage, submission);
@@ -949,8 +952,8 @@ mod kernel {
 
     use super::{
         WEIGHT_RADIUS, WEIGHT_TAPS, background_variation, between, channel_weight,
-        coarse_variation, color_spread, contrast_gate, covered, filter, quiet_weight, reflect,
-        signal, texture,
+        coarse_variation, color_spread, compatibility, contrast_gate, covered, filter,
+        quiet_weight, reflect, signal, texture,
     };
 
     /// Reflect a taper tap within an axis. Beyond the taper radius, one fold is sufficient.
@@ -978,11 +981,14 @@ mod kernel {
         coefficients: &Tensor<f32>,
         context: &mut Tensor<f32>,
         logs: &mut Tensor<f32>,
+        image: &Tensor<f32>,
+        totals: &Tensor<f32>,
         coverage: ComptimeOption<Box<[u32]>>,
         width: usize,
         height: usize,
         distance: usize,
         radius: usize,
+        #[comptime] first: bool,
     ) {
         let pixel = ABSOLUTE_POS;
         if pixel >= local.len() {
@@ -1002,12 +1008,47 @@ mod kernel {
                 distance,
                 radius,
             );
-            // The vertical taper left a dimensionless confidence in the log scratch.
-            // A partial transition remains below the fallback for a flat observation.
+            // A unit edge remains weaker than a flat observation. Only
+            // repeated contrast with sufficient spatial support can beat
+            // that fallback. Cap its vote below resolved detail (4096).
             let floor = 5.0_f32 / 255.0_f32;
             let square = floor * floor;
             let sixth = square * square * square;
-            let weight = f32::max(weight, logs[pixel] * (0.0005 * sixth * sixth));
+            let partial = logs[pixel];
+            let density = f32::max(0.0, partial - 1.0);
+            let mut soft = f32::min(256.0, density * density);
+            if soft > 0.0 {
+                // Also check the receiving pixel. A smooth silhouette
+                // between neighboring textures can have a different hue
+                // even though the matches on either side were valid.
+                let chroma = coarse_variation(
+                    source,
+                    &coverage,
+                    pixel,
+                    width,
+                    height,
+                    4 * distance,
+                    true,
+                    false,
+                );
+                let similar =
+                    1.0 - contrast_gate(chroma, 8.0_f32 / 255.0_f32, 12.0_f32 / 255.0_f32);
+                soft *= similar * similar;
+            }
+            if comptime![!first] {
+                // A defocused object crossing an established backdrop can
+                // have strong, repeated contrast of its own. Only extend
+                // its soft vote where the two surfaces agree in color.
+                if soft > 0.0 && totals[pixel] > 0.0 {
+                    let agreement = compatibility::same_surface(
+                        source, image, totals, &coverage, pixel, width, height,
+                    );
+                    soft *= agreement * agreement;
+                }
+            }
+            let edge = f32::min(1.0, partial) * (0.0005 * sixth * sixth);
+            let prior = f32::max(edge, soft * (sixth * sixth));
+            let weight = f32::max(weight, prior);
             // Some runtimes flush subnormal values to zero. Keep the weight
             // finite in log space even for extreme, scene-linear RGB.
             logs[pixel] = f32::ln(f32::max(f32::MIN_POSITIVE, weight));

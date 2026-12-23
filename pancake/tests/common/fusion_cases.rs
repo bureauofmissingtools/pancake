@@ -823,6 +823,63 @@ fn competing_profiles(
     Ok(row.iter().map(|rgb| rgb[0]).collect())
 }
 
+/// A defocused sinusoid keeps its phase but loses contrast. Measure the signed
+/// projection on its original phase so noise or an unrelated edge cannot pass.
+/// # Errors
+/// Returns a failed launch or an excessive loss of the best available contrast.
+pub fn soft_texture(device: &cubecl::Device) -> Result<(), String> {
+    for period in [12.0_f32, 16.0, 24.0, 48.0, 96.0] {
+        let wave = |x: u16| (std::f32::consts::TAU * f32::from(x) / period).cos();
+        for reverse in [true, false] {
+            let profile = competing_profiles(
+                device,
+                |x| 0.04_f32.mul_add(wave(x), 0.42),
+                |x| 0.001_f32.mul_add(wave(x), 0.42),
+                19,
+                reverse,
+            )?;
+            let mut projection = 0.0_f32;
+            let mut target = 0.0_f32;
+            for x in 96_u16..288 {
+                let sample = *profile.get(usize::from(x)).ok_or("Missing sample.")?;
+                // Averaging away just the crests can preserve the overall
+                // phase while creating a second peak on each side.
+                if (sample - 0.04_f32.mul_add(wave(x), 0.42)).abs() > 0.015 {
+                    return Err(format!(
+                        "Distorted period {period} at {x}, reverse={reverse}"
+                    ));
+                }
+                projection = (sample - 0.42).mul_add(wave(x), projection);
+                target = (0.04 * wave(x)).mul_add(wave(x), target);
+            }
+            let transfer = projection / target;
+            if !(0.7..=1.001).contains(&transfer) {
+                return Err(format!(
+                    "Transferred {transfer} of period {period}, reverse={reverse}"
+                ));
+            }
+        }
+    }
+    // An unrelated object crosses an already established flat backdrop.
+    // Its soft pattern should not displace the entire surface.
+    let transient = competing_profiles(
+        device,
+        |x| 0.04_f32.mul_add((std::f32::consts::TAU * f32::from(x) / 48.0).cos(), 0.22),
+        |_| 0.42,
+        19,
+        true,
+    )?;
+    if transient
+        .iter()
+        .skip(96)
+        .take(192)
+        .any(|v| (v - 0.42).abs() > 0.01)
+    {
+        return Err("A transient pattern displaced the background.".into());
+    }
+    Ok(())
+}
+
 /// A stack of diffuse observations must not tint the clear side of a modest edge.
 /// # Errors
 /// Returns an excessive mixture of the defocused foreground.

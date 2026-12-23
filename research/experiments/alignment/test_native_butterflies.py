@@ -1,4 +1,4 @@
-"""Opt-in check of Auto on the original Stack-06. Run from pancake/ with
+"""Opt-in check of Auto and Parfait on Stacks 06 and 17. Run from pancake/ with
 
 python ../research/experiments/alignment/test_native_butterflies.py \\
     /path/to/pancake-sample-images --cli target/release/pancake-cli
@@ -18,8 +18,41 @@ import tifffile
 import native_butterflies as native
 from brackets import digest, jpeg_files, plan
 
+WOOD_PAD = 80  # Five standard deviations beyond the measured region.
+
 
 class NativeScoringTests(unittest.TestCase):
+    def test_leg_check_catches_a_single_missing_row_inside_the_crop(self):
+        report = {
+            "canvas": [2304, 3072],
+            "crop": [1702, 1852, 100, 140],
+            "frames": [{"status": "aligned"}] * 19 + [{"status": "reference"}],
+        }
+        rgb = np.full((140, 100, 3), 120 * 257, dtype=np.uint16)
+        rgb[10:130, 40:56] = 80 * 257
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "leg.tif"
+            tifffile.imwrite(path, rgb)
+            self.assertEqual(check_leg(report, path), 16)
+            rgb[74, 40:56] = 120 * 257
+            tifffile.imwrite(path, rgb)
+            with self.assertRaisesRegex(SystemExit, "lost leg detail"):
+                check_leg(report, path)
+
+    def test_wood_transfer_requires_the_source_pattern(self):
+        x = np.arange(320, dtype=np.float32)
+        wave = np.tile(8 * np.cos(2 * np.pi * x / 40), (320, 1))
+        source = 120 + wave
+        gain, corr = wood_metrics(source, 115 + 0.75 * wave)
+        self.assertAlmostEqual(gain, 0.75, places=4)
+        self.assertAlmostEqual(corr, 1.0, places=4)
+        gain, corr = wood_metrics(source, 120 - wave)
+        self.assertLess(gain, 0)
+        self.assertLess(corr, 0)
+        noise = np.random.default_rng(42).normal(120, 30, wave.shape).astype(np.float32)
+        _, corr = wood_metrics(source, noise)
+        self.assertLess(abs(corr), 0.2)
+
     def test_five_frame_lag_uses_both_endpoints(self):
         frames = [{"transform": [[1, 0, i * i], [0, 1, 0]]} for i in range(7)]
         pairs = [np.tile([1, 2, x, 2], (8, 1)) for x in (26, 39)]
@@ -44,15 +77,33 @@ def shaft_metrics(region):
     return span, np.mean(dark.any(axis=0) & (height > 40))
 
 
+def wood_metrics(source, fused):
+    """Measure signed contrast transfer and correlation on matched, padded luma."""
+
+    def band(luma):
+        detail = cv2.GaussianBlur(luma, (0, 0), 4) - cv2.GaussianBlur(luma, (0, 0), 16)
+        core = detail[WOOD_PAD:-WOOD_PAD, WOOD_PAD:-WOOD_PAD]
+        return core - core.mean()
+
+    a, b = band(source), band(fused)
+    if a.std() == 0 or b.std() == 0:
+        return 0.0, 0.0
+    shared = np.mean(a * b)
+    return shared / np.mean(a * a), shared / (a.std() * b.std())
+
+
 def check_result(files, report, output):
-    """Check tracked motion and the visible shafts in the same native fusion."""
+    """Check tracked motion, antenna shafts and defocused wood in one fusion."""
     reference = [
         i for i, f in enumerate(report["frames"]) if f["status"] == "reference"
     ]
     x, y, w, h = report["crop"]
-    gray = cv2.cvtColor(tifffile.imread(output), cv2.COLOR_RGB2GRAY) // 257
-    if reference != [39] or report["canvas"] != [3072, 2304] or gray.shape != (h, w):
+    rgb = tifffile.imread(output)
+    if rgb.dtype != np.uint16 or rgb.shape != (h, w, 3):
+        raise ValueError("Stack-06 needs a cropped RGB16 TIFF matching its report")
+    if reference != [39] or report["canvas"] != [3072, 2304]:
         raise ValueError("Stack-06 needs native frame 40 coordinates and matching crop")
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) // 257
     failures = []
     # One of the 35 lag-five pairs has fewer than eight reciprocal matches.
     for lag, minimum in [(1, 39), (5, 34)]:
@@ -77,15 +128,61 @@ def check_result(files, report, output):
         print(f"Stack-06 {side} antenna: connected {span:.1%}, wide {wide:.1%}")
         if span < 0.90 or wide > 0.10:
             failures.append(f"{side} antenna")
+    # Frame 40 has the strongest repeatable wood detail here, although the wood
+    # never fully resolves. Compare at fixed coordinates without refitting.
+    anchor = cv2.imread(str(files[39]), cv2.IMREAD_UNCHANGED)
+    if anchor is None or anchor.dtype != np.uint8 or anchor.shape != (2304, 3072, 3):
+        raise ValueError("Expected the original Stack-06 frame 40 RGB8 JPEG")
+    # Report less distinct areas too, keeping the two high-signal regions
+    # as independent pass criteria so improvement elsewhere cannot mask a loss.
+    for name, left, top, width, height in [
+        ("wood-left", 224, 1360, 416, 220),
+        ("wood-inner", 730, 1340, 290, 260),
+        ("wood-far", 224, 1130, 416, 180),
+        ("wood-right", 2180, 1440, 420, 300),
+        ("wood-low", 2260, 1810, 280, 120),
+    ]:
+        x0, x1 = left - WOOD_PAD, left + width + WOOD_PAD
+        y0, y1 = top - WOOD_PAD, top + height + WOOD_PAD
+        if not (x <= x0 < x1 <= x + w and y <= y0 < y1 <= y + h):
+            raise ValueError(f"Stack-06 crop cuts off the padded {name} test region")
+        original = anchor[y0:y1, x0:x1].astype(np.float32)
+        result = rgb[y0 - y : y1 - y, x0 - x : x1 - x].astype(np.float32)
+        gain, corr = wood_metrics(
+            cv2.cvtColor(original, cv2.COLOR_BGR2GRAY),
+            cv2.cvtColor(result, cv2.COLOR_RGB2GRAY) / 257,
+        )
+        print(f"Stack-06 {name}: gain {gain:.3f}, correlation {corr:.3f}")
+        if name in {"wood-left", "wood-inner"} and not (gain >= 0.50 and corr >= 0.65):
+            failures.append(name)
     if failures:
         raise SystemExit("Stack-06 failed " + ", ".join(failures))
 
 
-def check_stack(photos, cli):
-    directory, pin = next(data for name, _, data in plan("field") if name == "Stack-06")
+def check_leg(report, output):
+    """A blurred leg must not disappear into the gray background."""
+    refs = [i for i, f in enumerate(report["frames"]) if f["status"] == "reference"]
+    x, y, w, h = report["crop"]
+    if refs != [19] or report["canvas"] != [2304, 3072]:
+        raise ValueError("Stack-17 needs native frame 20 coordinates")
+    if not (x <= 1707 and y <= 1862 and x + w >= 1797 and y + h >= 1982):
+        raise ValueError("Stack-17 crop cuts off the leg")
+    rgb = tifffile.imread(output)
+    if rgb.dtype != np.uint16 or rgb.shape != (h, w, 3):
+        raise ValueError("Stack-17 needs a cropped RGB16 TIFF matching its report")
+    leg = rgb[1862 - y : 1982 - y, 1707 - x : 1797 - x]
+    gray = cv2.cvtColor(leg, cv2.COLOR_RGB2GRAY) // 257
+    width = (gray < 90).sum(axis=1).min()
+    if width < 16:
+        raise SystemExit(f"Stack-17 lost leg detail, minimum dark width {width} px")
+    return width
+
+
+def check_stack(photos, cli, bracket):
+    directory, pin = next(data for name, _, data in plan("field") if name == bracket)
     files = jpeg_files(photos / directory)
     if digest(files) != pin:
-        raise ValueError("Wrong original files for Stack-06")
+        raise ValueError(f"Wrong original files for {bracket}")
     with TemporaryDirectory() as folder:
         output = Path(folder) / "stack.tif"
         command = [
@@ -108,7 +205,11 @@ def check_stack(photos, cli):
             *files,
         ]
         report = json.loads(subprocess.check_output(command))["registration"]
-        check_result(files, report, output)
+        if bracket == "Stack-06":
+            check_result(files, report, output)
+        else:
+            width = check_leg(report, output)
+            print(f"Stack-17 leg: minimum dark width {width} px")
 
 
 if __name__ == "__main__":
@@ -117,4 +218,5 @@ if __name__ == "__main__":
     parser.add_argument("--cli", type=Path, required=True)
     args = parser.parse_args()
     cv2.setNumThreads(1)
-    check_stack(args.photos, args.cli)
+    for stack in ("Stack-06", "Stack-17"):
+        check_stack(args.photos, args.cli, stack)
