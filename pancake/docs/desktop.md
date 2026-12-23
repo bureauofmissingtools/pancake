@@ -208,7 +208,7 @@ frame and corresponding point on the right. Parfait shows the frame with
 the largest blend weight and its percentage. When you stack in slabs, Parfait
 adds the contributions of an original that appears in more than one slab.
 These percentages describe the underlying pixel blend. They exclude the
-final brightness adjustment for soft detail.
+final adjustments to soft detail and grain.
 Zoom in on the stack and drag to pan both views together. The inspector
 is available when its source-tracking data fits in the working memory budget.
 
@@ -375,9 +375,15 @@ ghosts from moving objects. Large patches of noise can also become more visible.
 At the end of each stack or slab, Parfait also looks for faint, broad patterns
 that line up in consecutive frames. It restores some of the brightness variation
 from the clearer frame where the blend lost detail. For example, wood grain
-may become clearer when the stack finishes. Parfait holds back near sharp
-outlines, missing coverage and large changes between frames. Very faint
-patterns visible in only one frame can still look smooth.
+may become clearer when the stack finishes. The correction fades gradually
+near sharp outlines, missing coverage and large changes between frames.
+A soft highlight can regain contrast when the blend already shows the same
+shape. Very faint patterns visible in only one frame can still look smooth.
+
+A sharp object can carry one frame’s grain into the blurred area around it.
+Parfait reduces this difference on smooth backgrounds. It checks for fine
+lines and repeated texture first to preserve details such as hairs and scales.
+Inspect the finished stack at 100% to see these changes.
 
 At overlapping edges, it uses local texture to limit how much neighboring
 focus evidence a defocused area can borrow. It favors cleaner observations

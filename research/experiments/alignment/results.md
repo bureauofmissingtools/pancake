@@ -399,3 +399,82 @@ rose from 0.008275 to 0.008277 and linear RGB MAE from 0.018483 to
 14. The largest increase was 0.000179. All four splits passed the
 existing comparisons. These sets have been examined during development,
 including to diagnose the border issue.
+
+## Parfait sharpness boundaries on real butterflies
+
+On 2026-12-23 we compared the `1f935871` output with the revised
+reconstruction on the 20 original [pinned brackets](field.json). These are
+development photographs. No synthetic cases contribute to these results.
+The [comparison procedure](regression.md#optional-original-resolution-check)
+uses the same photographs, order, crop and camera transforms for each pair.
+
+### What caused the steps
+
+- A square exclusion window around an outline could cut the broad brightness
+  correction to zero in a single 4 × 4 cell. Replaying the old correction
+  on the 40 registered Stack-06 inputs reproduced the upper wing patch to
+  within 0.10 luma levels RMS. All 19 adjacent-cell jumps of 12 levels or
+  more in that patch were dominated by the edge guard. The winning frame
+  stayed the same. Linear interpolation also left slope changes every
+  four pixels.
+- The narrow antenna influenced the blend far into the surrounding orange
+  field. In that strip one exposure supplied much of the fine grain.
+  Farther away, several exposures averaged it down. The imbalance was
+  already present in `21706c52`, before the broad contrast correction.
+
+The new reconstruction uses a circular guard, averages the contrast
+deficit and its confidence separately, and expands the result with cubic
+B-splines. It retains local corrections where nearby cells agree.
+The grain adjustment checks local variance, curvature and directional
+correlations to avoid suppressing fine structures. A separate check for
+strongly diluted highlights requires matching positive structure in the
+blend and the contributing pair. The kernels reuse the existing scratch
+planes. The source inspector still reports the original blend weights.
+
+### Measurements
+
+The median across brackets is computed separately for each column.
+The grain measures are in 0–255 luma units.
+
+| Median across 20 brackets | Before | After | Brackets lower |
+| --- | ---: | ---: | ---: |
+| Four-pixel grid bias | 3.535% | 0.766% | 19 |
+| 99th percentile grain jump | 0.342 | 0.084 | 20 |
+| Maximum grain jump | 1.093 | 0.321 | 20 |
+
+Grid bias on Stack-10 rose from 0.728% to 0.759%. The full-image check
+found zero newly isolated or missing strong contour pixels. It cannot rule
+out changes along existing edges or weaker ghosts. Both marked shafts in
+Stack-06 remained connected across 100% of their test boxes with no wide
+columns, and the Stack-17 leg retained at least 21 dark pixels on every
+tested row.
+
+| Stack-06 native check | Before | After |
+| --- | ---: | ---: |
+| Grain near / far from right shaft | 1.373 / 0.385 | 0.301 / 0.309 |
+| 97th percentile grain jump along shaft | 0.513 | 0.019 |
+| 98th percentile wing response, 1.7–5 px band | 3.865 | 1.557 |
+| Shaft contrast RMS, 0.65–2 px band | 13.730 | 13.730 |
+| Right tip gain against frame 1 | 0.357 | 0.725 |
+| Right tip correlation | 0.731 | 0.960 |
+
+### Remaining differences
+
+The tip looks warmer than the first source. This is one clear example
+of recovery, insufficient to establish a general improvement on moving
+highlights. A less selective variant also lifted unwanted shapes in the
+background of Stack-14 and was rejected. On a narrow strip of defocused
+wing above the right shaft, Lapstack and PMax retain more contrast than
+the revised blend. Cross-program positions are approximate because the
+outputs place moving features differently.
+
+Across the [65 soft patches](soft_surfaces.md), median gain went from
+0.939 to 0.928, correlation from 0.993 to 0.990 and normalized error from
+0.143 to 0.146. Mean bracket median error rose from 0.311 to 0.327.
+In two 36 × 36 pixel crops flagged during development, we projected
+0.6–2.2 px band detail onto the mean of two locally aligned exposures.
+The Stack-13 eye at cropped (937, 1547) retained 1.607 of 1.648 levels
+against frames 14 and 15. The Stack-12 hairs at (1295, 1644) retained
+2.271 of 2.271 against frames 19 and 20. These spot checks and the grain
+scores measure different properties. Neither establishes an overall
+ranking of stackers.

@@ -168,7 +168,47 @@ below 85 on the 8-bit gray scale must span at least 90% of its width.
 At most 10% of columns may have dark pixels spanning more than 40 pixels
 vertically. A changed anchor or a crop that clips a rectangle requires
 review. The test detects broad duplication and broken shafts. Inspect
-the bright tips, wing crossing and closely spaced edges separately.
+the wing crossing and closely spaced edges separately.
+
+The Stack-06 check also compares the same soft orange area 35–89 and
+135–170 pixels from the right antenna. It limits the difference in fine
+grain, the jump between neighboring strips and the strongest short-scale
+brightness changes in the defocused wing. A separate minimum on the
+shaft’s contrast guards against simply blurring the whole image. Frame
+one supplies a soft but distinct tip. Require a gain of at least 0.60
+and correlation of at least 0.90 against its registered 3–23 px band.
+These limits apply to this particular bracket.
+
+For an overview of fusion boundaries on **all 20 real butterfly brackets**,
+run the following with the previous and current CLI builds. Each argument
+can also be a saved directory containing matching `Stack-NN.tif` and
+`Stack-NN.json` files from those settings.
+
+```sh
+(cd pancake && "$py" "$bench/butterfly_boundaries.py" \
+  /path/to/pancake-sample-images "$out/baseline" target/release/pancake-cli)
+```
+
+The script verifies the original JPEG pins and order, renders cropped RGB16
+TIFFs with automatic registration on the GPU, and rejects changes to the
+camera solution. Both columns use the same low-gradient areas from the
+previous build. Read each set of three columns as follows.
+
+- **Grid%** measures how strongly brightness curvature favors the
+  boundaries of 4 × 4 cells. The score compares the two outer and two
+  inner sampling positions per axis, then averages the absolute percentage
+  differences. The offsets refer to the registration canvas before cropping.
+- **P99** and **Max** report the 99th percentile and maximum grain jump
+  in encoded 0–255 luma units. Compare neighboring 16 × 48 pixel strips
+  in both orientations, advancing by four pixels. Grain is the mean absolute
+  difference from a Gaussian with a standard deviation of 0.9 pixels.
+- **Lost** and **New** count contour pixels with a gradient of at least
+  six levels per pixel after a 1.2 px Gaussian and no response of at least
+  three within two pixels in the other export.
+
+The comparison reports changes without assigning an overall quality score.
+Inspect the TIFFs and run the [source texture checks](soft_surfaces.md)
+as well. A low seam score alone can reward lost detail.
 
 The same render measures five patches of wood that never come fully into
 focus. Frame 40 has the strongest grain confirmed by the preceding frame

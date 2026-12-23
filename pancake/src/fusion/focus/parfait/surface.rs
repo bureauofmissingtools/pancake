@@ -3,6 +3,8 @@
 //!
 //! Work on one quarter of the width and height. The ordinary
 //! Parfait blend supplies the fine detail, color and low-frequency tone.
+//! Normalize the surface estimate before expansion and limit excess
+//! grain only on changing, locally unstructured backgrounds.
 //! History planes 0–1 hold the previous coefficient and detection band,
 //! 2–4 the winning agreement, coefficient and cross product, and 5–7
 //! the temporal minimum, maximum and peak edge (including missing data).
@@ -81,7 +83,7 @@ pub(in crate::fusion::focus) fn restore(state: &FocusState, shape: ImageShape) {
     prepare(state, shape, &state.image, None);
     difference::launch(
         client,
-        groups,
+        groups.clone(),
         dim,
         state.luma.clone().into_arg(),
         state.partial.clone().into_arg(),
@@ -90,12 +92,44 @@ pub(in crate::fusion::focus) fn restore(state: &FocusState, shape: ImageShape) {
         cols,
         rows,
     );
-    let (groups, dim) = elementwise(client, shape.area);
-    apply::launch(
+    reconstruct::launch(
         client,
         groups,
         dim,
         state.weights.clone().into_arg(),
+        state.luma.clone().into_arg(),
+        cols,
+        rows,
+    );
+    let (groups, dim) = elementwise(client, shape.area);
+    residual::launch(
+        client,
+        groups.clone(),
+        dim,
+        state.image.clone().into_arg(),
+        state.partial.clone().into_arg(),
+        state.energy.clone().into_arg(),
+        state.weights.clone().into_arg(),
+        shape.width,
+        shape.height,
+    );
+    balance::launch(
+        client,
+        groups.clone(),
+        dim,
+        state.partial.clone().into_arg(),
+        state.energy.clone().into_arg(),
+        state.weights.clone().into_arg(),
+        shape.width,
+        shape.height,
+    );
+    apply::launch(
+        client,
+        groups,
+        dim,
+        state.luma.clone().into_arg(),
+        state.weights.clone().into_arg(),
+        state.scores.clone().into_arg(),
         state.image.clone().into_arg(),
         shape.width,
         shape.height,
@@ -299,7 +333,9 @@ fn choose(
 }
 
 /// Guard silhouettes and incompatible poses in the complete bracket.
-/// Limit the adjustment to the difference between two detail coefficients.
+/// Planes 0 and 1 store the weighted contrast deficit and its weight.
+/// Plane 2 stores grain eligibility. Planes 3 and 4 store a separate
+/// confidence and weighted deficit for strongly attenuated highlights.
 #[cube(launch, expand_only)]
 fn difference(
     base: &Tensor<f32>,
@@ -316,13 +352,29 @@ fn difference(
     }
     let mut span = 0.0_f32;
     let mut edge = 0.0_f32;
+    let mut texture = 0.0_f32;
     for y in 0_usize..25 {
         for x in 0_usize..25 {
             let p = site(i, x, y, 12, cols, rows);
             if x >= 10 && x <= 14 && y >= 10 && y <= 14 {
                 span = f32::max(span, history[6 * n + p] - history[5 * n + p]);
             }
-            edge = f32::max(edge, history[7 * n + p]);
+            // Stay one fixed distance from a contour at any angle.
+            let dx = f32::cast_from(x) - 12.0;
+            let dy = f32::cast_from(y) - 12.0;
+            let distance = dx * dx + dy * dy;
+            if distance <= 144.0 {
+                edge = f32::max(edge, history[7 * n + p]);
+            }
+            if distance <= 16.0 {
+                // Protect faint, densely textured areas that would otherwise
+                // resemble a noisy flat patch in a single small window.
+                let a = base[site(p, 2, 1, 1, cols, rows)] + base[site(p, 0, 1, 1, cols, rows)]
+                    - 2.0 * base[p];
+                let b = base[site(p, 1, 2, 1, cols, rows)] + base[site(p, 1, 0, 1, cols, rows)]
+                    - 2.0 * base[p];
+                texture += (1.0 - distance / 16.0) * f32::min(48.0, a * a + b * b);
+            }
         }
     }
     // Do not borrow contrast on a constant backdrop. Large changes
@@ -335,6 +387,227 @@ fn difference(
     let soft = 1.0 - contrast_gate(strength, 7.0, 9.0);
     let confidence = varying * stable * gentle * support * history[2 * n + i] * soft;
     delta[i] = f32::clamp(history[3 * n + i] - (base[i] - low[i]), -24.0, 24.0) * confidence;
+    delta[n + i] = confidence;
+    delta[2 * n + i] =
+        (1.0 - ramp(texture / 25.0, 9.0, 22.0)) * contrast_gate(span * span, 0.05, 0.4);
+    let highlight_weight = highlight(base, low, history, i, cols, rows, strength);
+    let missing = history[3 * n + i] - f32::max(0.0, base[i] - low[i]);
+    let available = history[6 * n + i] - base[i];
+    delta[3 * n + i] = highlight_weight;
+    delta[4 * n + i] = highlight_weight * f32::clamp(f32::min(missing, available), 0.0, 54.0);
+}
+
+/// A soft highlight may remain visible but strongly diluted in the blend.
+/// Require both the selected pair and the base to show a bright feature
+/// with the same shape. Dark silhouettes cannot supply this evidence.
+#[cube(expand_only)]
+fn highlight(
+    base: &Tensor<f32>,
+    low: &Tensor<f32>,
+    history: &Tensor<f32>,
+    i: usize,
+    cols: usize,
+    rows: usize,
+    strength: f32,
+) -> f32 {
+    let n = cols * rows;
+    // Begin where the soft branch ends (9 codes RMS). The stronger
+    // signal requires independent corroboration in the fused image.
+    let pair = history[2 * n + i] * ramp(strength, 81.0, 196.0);
+    let mut result = 0.0_f32;
+    if pair > 0.0 {
+        let mut donor = 0.0_f32;
+        let mut current = 0.0_f32;
+        let mut bright_donor = 0.0_f32;
+        let mut bright_current = 0.0_f32;
+        let mut cross = 0.0_f32;
+        let mut edge = 0.0_f32;
+        for y in 0_usize..21 {
+            for x in 0_usize..21 {
+                let p = site(i, x, y, 10, cols, rows);
+                let ax = 1 + usize::min(x, 20 - x);
+                let ay = 1 + usize::min(y, 20 - y);
+                if ax >= 5 && ay >= 5 {
+                    edge = f32::max(edge, history[7 * n + p]);
+                }
+                let tap = f32::cast_from(ax * ay) / 14641.0;
+                let a = history[3 * n + p];
+                let b = base[p] - low[p];
+                donor += tap * a * a;
+                current += tap * b * b;
+                cross += tap * a * b;
+                bright_donor += tap * a * f32::max(0.0, a);
+                bright_current += tap * b * f32::max(0.0, b);
+            }
+        }
+        let agreement = ramp(cross / f32::sqrt(donor * current + 0.1), 0.72, 0.82);
+        let positive = ramp(bright_donor / (donor + 0.01), 0.58, 0.8)
+            * ramp(bright_current / (current + 0.01), 0.5, 0.78);
+        let weak = 1.0 - ramp(current / (donor + 0.01), 0.0875, 0.25);
+        result = pair
+            * (1.0 - ramp(edge, 6.0, 10.0))
+            * agreement
+            * positive
+            * weak
+            * ramp(bright_current, 4.0, 14.0);
+    }
+    result
+}
+
+/// Cubic smoothstep, with a constant extension at either end.
+#[cube(expand_only)]
+fn ramp(x: f32, left: f32, right: f32) -> f32 {
+    let t = f32::clamp((x - left) / (right - left), 0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Filter the numerator and its support separately. Only the low band
+/// can extend across a confidence transition. Recover the shorter waves
+/// where a whole neighborhood supports them.
+#[cube(launch, expand_only)]
+fn reconstruct(input: &Tensor<f32>, output: &mut Tensor<f32>, cols: usize, rows: usize) {
+    let i = ABSOLUTE_POS;
+    let n = cols * rows;
+    if i >= n {
+        terminate!();
+    }
+    let mut sum = 0.0_f32;
+    let mut weight = 0.0_f32;
+    let mut repeat = 0.0_f32;
+    let mut amount = 0.0_f32;
+    let mut count = 0.0_f32;
+    for y in 0_usize..15 {
+        for x in 0_usize..15 {
+            let p = site(i, x, y, 7, cols, rows);
+            let ax = 1 + usize::min(x, 14 - x);
+            let ay = 1 + usize::min(y, 14 - y);
+            let tap = f32::cast_from(ax * ay);
+            let narrow = f32::cast_from(ax.saturating_sub(5) * ay.saturating_sub(5));
+            repeat += f32::cast_from((ax - 1) * (ay - 1)) * input[3 * n + p];
+            amount += narrow * input[4 * n + p];
+            count += narrow * input[3 * n + p];
+            sum += tap * input[p];
+            weight += tap * input[n + p];
+        }
+    }
+    // The radius-seven triangle sums to 64 per axis. Cap normalization
+    // at 5x so isolated samples cannot fill a low-confidence region.
+    let support = weight / 4096.0;
+    let broad = sum / f32::max(weight, 819.2);
+    // Relative to linear interpolation the cubic kernel adds 1/6 cell²
+    // of variance per axis. Undo that diffusion only on supported detail.
+    let mut correction = 0.0_f32;
+    for k in 0_usize..2 {
+        let u = site(i, 2 * k, 1, 1, cols, rows);
+        let v = site(i, 1, 2 * k, 1, cols, rows);
+        correction += (input[i] * input[n + u] - input[u] * input[n + i])
+            + (input[i] * input[n + v] - input[v] * input[n + i]);
+    }
+    let local = input[i] - broad * input[n + i] + correction / 12.0;
+    output[i] = f32::clamp(
+        broad * ramp(support, 0.02, 0.65) + local * ramp(support, 0.58, 0.97),
+        -24.0,
+        24.0,
+    );
+    // Check support over a 13 × 13 patch, reconstruct the more localized
+    // highlight over 5 × 5. Their triangle sums are 49² and 9².
+    output[i] += ramp(repeat / 2401.0, 0.05, 0.45) * amount / f32::max(count, 20.25);
+    output[n + i] = input[2 * n + i];
+}
+
+/// A sharp contour can give its frame almost all the weight out in the
+/// surrounding defocus skirt. Separate the grain from the next coarser band.
+#[cube(launch, expand_only)]
+fn residual(
+    image: &Tensor<f32>,
+    fine: &mut Tensor<f32>,
+    middle: &mut Tensor<f32>,
+    protection: &mut Tensor<f32>,
+    width: usize,
+    height: usize,
+) {
+    let i = ABSOLUTE_POS;
+    if i >= width * height {
+        terminate!();
+    }
+    let mut small = 0.0_f32;
+    let mut large = 0.0_f32;
+    let mut square = 0.0_f32;
+    for y in 0_usize..9 {
+        for x in 0_usize..9 {
+            let p = site(i, x, y, 4, width, height);
+            let v = tone(image, p);
+            let ax = 1 + usize::min(x, 8 - x);
+            let ay = 1 + usize::min(y, 8 - y);
+            let weighted = f32::cast_from(ax * ay) * v;
+            large += weighted;
+            square += weighted * v;
+            small += f32::cast_from(ax.saturating_sub(2) * ay.saturating_sub(2)) * v;
+        }
+    }
+    let mean = large / 625.0;
+    let variance = (square / 625.0 - mean * mean) * 65025.0;
+    protection[i] = ramp(variance, 16.0, 49.0);
+    fine[i] = (tone(image, i) - small / 81.0) * 255.0;
+    middle[i] = (small / 81.0 - large / 625.0) * 255.0;
+}
+
+/// Limit unstructured grain only. Preserve both resolved detail and
+/// low-contrast texture with energy in the adjacent band.
+#[cube(launch, expand_only)]
+fn balance(
+    fine: &Tensor<f32>,
+    middle: &Tensor<f32>,
+    change: &mut Tensor<f32>,
+    width: usize,
+    height: usize,
+) {
+    let i = ABSOLUTE_POS;
+    if i >= width * height {
+        terminate!();
+    }
+    let mut high = 0.0_f32;
+    let mut mid = 0.0_f32;
+    let mut horizontal = 0.0_f32;
+    let mut vertical = 0.0_f32;
+    let mut diagonal = 0.0_f32;
+    let mut across = 0.0_f32;
+    for y in 0_usize..11 {
+        for x in 0_usize..11 {
+            let p = site(i, x, y, 5, width, height);
+            let tap = f32::cast_from((1 + usize::min(x, 10 - x)) * (1 + usize::min(y, 10 - y)));
+            high += tap * fine[p] * fine[p];
+            let a = usize::min(usize::max(p % width, 1), width - 2);
+            let b = usize::min(usize::max(p / width, 1), height - 2);
+            let q = b * width + a;
+            horizontal += tap * fine[q - 1] * fine[q + 1];
+            vertical += tap * fine[q - width] * fine[q + width];
+            diagonal += tap * fine[q - width - 1] * fine[q + width + 1];
+            across += tap * fine[q - width + 1] * fine[q + width - 1];
+            mid += tap * middle[p] * middle[p];
+        }
+    }
+    // Four directional correlations at a two-pixel lag keep repeating
+    // stripes and oblique lines even when their RMS is below the noise.
+    // The 11 × 11 triangle sums to 36².
+    let grain = f32::sqrt(high / 1296.0);
+    let signal = f32::sqrt(mid / 1296.0);
+    let correlated = f32::max(
+        f32::max(horizontal.abs(), vertical.abs()),
+        f32::max(diagonal.abs(), across.abs()),
+    );
+    let detail = f32::max(ramp(grain, 4.5, 6.5), ramp(signal, 1.15, 2.5));
+    let texture = ramp(correlated / (high + 12.96), 0.42, 0.68);
+    let flat = 1.0 - ramp(signal - 0.31 * grain, 0.16, 0.61);
+    // Retain a small noise floor instead of forcing a perfectly flat
+    // field. The guard is read and replaced at the same site only.
+    let reduce = f32::clamp((1.0 - 0.44 / f32::max(0.01, grain)) / 0.95, 0.0, 1.0);
+    change[i] = -(1.0 - change[i])
+        * (fine[i] + 0.20 * middle[i])
+        * flat
+        * (1.0 - detail)
+        * (1.0 - texture)
+        * reduce;
 }
 
 /// Separable triangular average on a two-cell stride. Normalize over
@@ -379,35 +652,53 @@ fn smooth(
     output[n + i] = if total > 0.0 { 0.0_f32 } else { 1.0_f32 };
 }
 
-/// Bilinear expansion at cell centers. An achromatic offset normally
-/// preserves chroma. At a gamut boundary mix toward white or black to
-/// retain the requested luma without clipping or changing hue.
+/// Cubic B-spline weight at a distance in cells.
+#[cube(expand_only)]
+fn spline(distance: f32) -> f32 {
+    let a = f32::max(0.0, 2.0 - distance);
+    let b = f32::max(0.0, 1.0 - distance);
+    (a * a * a - 4.0 * b * b * b) / 6.0
+}
+
+/// Expand at cell centers without grid-aligned slope discontinuities.
+/// At a gamut boundary mix toward white or black to retain the requested
+/// luma without clipping or changing hue.
 #[cube(launch, expand_only)]
-fn apply(delta: &Tensor<f32>, image: &mut Tensor<f32>, width: usize, height: usize) {
+fn apply(
+    delta: &Tensor<f32>,
+    noise: &Tensor<f32>,
+    scores: &Tensor<f32>,
+    image: &mut Tensor<f32>,
+    width: usize,
+    height: usize,
+) {
     let i = ABSOLUTE_POS;
     if i >= width * height {
+        terminate!();
+    }
+    if scores[i] == 0.0 {
         terminate!();
     }
     let cols = width / 4;
     let rows = height / 4;
     let x = i % width;
     let y = i / width;
-    if x / 4 >= cols || y / 4 >= rows {
-        terminate!();
-    }
     let mut change = 0.0_f32;
-    for dy in 0_usize..2 {
-        for dx in 0_usize..2 {
-            let u = usize::min(((x + 2) / 4 + dx).saturating_sub(1), cols - 1);
-            let v = usize::min(((y + 2) / 4 + dy).saturating_sub(1), rows - 1);
+    let mut varying = 0.0_f32;
+    let wx = (f32::cast_from((x + 2) % 4) + 0.5) * 0.25;
+    let wy = (f32::cast_from((y + 2) % 4) + 0.5) * 0.25;
+    for dy in 0_usize..4 {
+        for dx in 0_usize..4 {
+            let u = usize::min(((x + 2) / 4 + dx).saturating_sub(2), cols - 1);
+            let v = usize::min(((y + 2) / 4 + dy).saturating_sub(2), rows - 1);
             let p = v * cols + u;
-            let wx = (f32::cast_from((x + 2) % 4) + 0.5) * 0.25;
-            let wy = (f32::cast_from((y + 2) % 4) + 0.5) * 0.25;
-            let ax = if dx == 1 { wx } else { 1.0 - wx };
-            let ay = if dy == 1 { wy } else { 1.0 - wy };
-            change += ax * ay * delta[p];
+            let tap = spline((1.0 + wx - f32::cast_from(dx)).abs())
+                * spline((1.0 + wy - f32::cast_from(dy)).abs());
+            change += tap * delta[p];
+            varying += tap * delta[cols * rows + p];
         }
     }
+    change += varying * noise[i];
     if change != 0.0 {
         let offset = change / 255.0;
         let mut limit = 1.0_f32;
