@@ -2,63 +2,72 @@
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 HERE = Path(__file__).resolve().parent
 FONTS = HERE.parents[1] / "crates/pancake-gui/assets/fonts"
-WIDTH, HEIGHT = 720, 440
+WIDTH, HEIGHT = 800, 520
 INK = "#202020"
 SECONDARY = "#484848"
 
 
 def render(scale):
-    """Draw the install arrow and an illustrated map of the first-launch controls."""
-    image = Image.new("RGB", (WIDTH * scale, HEIGHT * scale), "#f5f5f5")
+    """Keep the three Finder icons and their labels clear of the artwork."""
+    # Supersample the small controls so curves and hairlines survive at 1x.
+    unit = 4
+    image = Image.new("RGB", (WIDTH * unit, HEIGHT * unit), "#f5f5f5")
     draw = ImageDraw.Draw(image)
 
     def text(x, y, value, size, *, strong=False, anchor="lm", fill=INK):
         weight = "SemiBold" if strong else "Regular"
-        font = ImageFont.truetype(str(FONTS / f"SpaceGrotesk-{weight}.ttf"), size * scale)
-        draw.text((x * scale, y * scale), value, font=font, fill=fill, anchor=anchor)
+        font = ImageFont.truetype(str(FONTS / f"SpaceGrotesk-{weight}.ttf"), size * unit)
+        draw.text((x * unit, y * unit), value, font=font, fill=fill, anchor=anchor)
 
-    def box(bounds, *, fill, outline=None):
-        draw.rounded_rectangle(tuple(n * scale for n in bounds), radius=6 * scale,
-                               fill=fill, outline=outline, width=scale)
+    def box(bounds, fill, *, radius=6, outline=None, width=1):
+        draw.rounded_rectangle(tuple(n * unit for n in bounds), radius=radius * unit,
+                               fill=fill, outline=outline, width=width * unit)
 
-    def line(points, *, width=2, fill=INK):
-        draw.line([(x * scale, y * scale) for x, y in points],
-                  fill=fill, width=width * scale, joint="curve")
+    def line(points, *, width=1, fill=SECONDARY):
+        draw.line([(x * unit, y * unit) for x, y in points],
+                  fill=fill, width=width * unit, joint="curve")
 
-    # Finder draws the live app, Applications, and help icons in the reserved areas.
-    text(360, 35, "Drag Pancake Stacker to Applications", 26, strong=True, anchor="mm")
-    line(((309, 120), (411, 120)), width=4, fill=SECONDARY)
-    line(((395, 104), (411, 120), (395, 136)), width=4, fill=SECONDARY)
-    text(360, 195, "Open Pancake Stacker from Applications.", 16, anchor="mm", fill=SECONDARY)
+    text(400, 36, "Drag Pancake Stacker to Applications", 26, strong=True, anchor="mm")
+    line(((349, 114), (451, 114)), width=4)
+    line(((435, 98), (451, 114), (435, 130)), width=4)
+    line(((36, 220), (764, 220)), fill="#cccccc")
+    text(400, 251, "If macOS blocks Pancake Stacker", 21, strong=True, anchor="mm")
+    text(400, 279, "Double-click Privacy & Security below. Scroll to Security, click Open Anyway, then confirm.",
+         15, anchor="mm", fill=SECONDARY)
 
-    box((24, 224, 565, 416), fill="#ffffff", outline="#b7b7b7")
-    text(44, 251, "First launch", 22, strong=True)
-    text(44, 279, "If macOS blocks Pancake Stacker, follow this path.", 15, fill=SECONDARY)
+    # Illustrate the Security section as it appears after a blocked launch.
+    # Reference: https://support.apple.com/en-us/102445 (macOS Sequoia).
+    shadow = Image.new("L", image.size)
+    ImageDraw.Draw(shadow).rounded_rectangle((254 * unit, 316 * unit, 764 * unit, 492 * unit),
+                                            radius=12 * unit, fill=46)
+    image.paste("#000000", (0, 0, *image.size), shadow.filter(ImageFilter.GaussianBlur(7 * unit)))
+    box((254, 310, 764, 486), "#fafafa", radius=12, outline="#bdbdbd")
+    for x, color in ((275, "#ff5f57"), (294, "#febc2e"), (313, "#28c840")):
+        box((x - 6, 324, x + 6, 336), color)
+    line(((350, 324), (344, 330), (350, 336)), width=2)
+    line(((369, 324), (375, 330), (369, 336)), width=2, fill="#aaaaaa")
+    text(394, 329, "Privacy & Security", 16, strong=True)
+    line(((255, 350), (763, 350)), fill="#d8d8d8")
 
-    steps = (
-        (44, 193, "System Settings", "", False),
-        (211, 371, "Privacy & Security", "Scroll to Security", False),
-        (389, 545, "Open Anyway", "Confirm when prompted", True),
-    )
-    for x1, x2, label, detail, action in steps:
-        center = (x1 + x2) // 2
-        box((x1, 300, x2, 368), fill=INK if action else "#f3f3f3",
-            outline=INK if action else "#a4a4a4")
-        text(center, 321 if detail else 334, label, 15, strong=True,
-             anchor="mm", fill="#ffffff" if action else INK)
-        if detail:
-            text(center, 346, detail, 12, anchor="mm", fill="#e8e8e8" if action else SECONDARY)
-    for x in (202, 380):
-        line(((x - 3, 328), (x + 3, 334), (x - 3, 340)), fill=SECONDARY)
+    text(282, 368, "Security", 14, strong=True)
+    box((272, 381, 746, 414), "#f0f0f0", outline="#e1e1e1")
+    text(282, 397, "Allow applications from", 13)
+    text(713, 397, "App Store & Known Developers", 13, anchor="rm")
+    box((719, 389, 735, 406), "#dedede", radius=4)
+    line(((724, 396), (727, 393), (730, 396)))
+    line(((724, 399), (727, 402), (730, 399)))
 
-    text(44, 394, "Continue only for a download from Pancake’s GitHub Releases.", 13, fill=SECONDARY)
-    text(639, 251, "Settings shortcut", 14, strong=True, anchor="mm")
-    return image
+    box((272, 422, 746, 469), "#f0f0f0", outline="#e1e1e1")
+    text(282, 445, "“Pancake Stacker” was blocked to protect your Mac.", 12)
+    box((622, 430, 738, 461), None, outline="#0064d8", width=2, radius=8)
+    box((627, 435, 733, 456), "#ffffff", outline="#cccccc", radius=5)
+    text(680, 445, "Open Anyway", 13, anchor="mm")
+    return image.resize((WIDTH * scale, HEIGHT * scale), Image.Resampling.LANCZOS)
 
 
 if __name__ == "__main__":

@@ -119,7 +119,7 @@ case $gate in
         shellcheck --source-path=SCRIPTDIR --external-sources \
             scripts/bootstrap.sh scripts/build-web.sh scripts/check.sh scripts/test-guardrails.sh \
             scripts/install-actionlint.sh scripts/ci-linux-native-deps.sh \
-            scripts/macos-release-linker.sh .githooks/*
+            scripts/macos-release-linker.sh scripts/build-macos-dmg.sh .githooks/*
         actionlint "$root/../.github/workflows/pancake.yml" "$root/../.github/workflows/pancake-assurance.yml" \
             "$root/../.github/workflows/pancake-infrastructure.yml"
         # GitHub supports this permission; actionlint 1.7.12 predates it.
