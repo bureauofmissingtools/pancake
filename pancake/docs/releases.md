@@ -98,6 +98,10 @@ gh workflow run pancake-release.yml --ref main -f mode=check-secrets
 gh workflow run pancake-infrastructure.yml --ref main -f operation=plan
 ```
 
+## Reconnect Pages after the GitHub transfer
+
+Cloudflare requires a [separate Git reconnection](https://developers.cloudflare.com/pages/configuration/git-integration/troubleshooting/#reconnect-a-github-repository) after a transfer. With the GitHub App installed and authorized, review the infrastructure plan on `main` and run **reconnect-pages** in Pancake infrastructure. This pauses Git deployments while switching the old connection to the planned repository. It leaves the deployed site in place. If the connection fails, resolve the reported Cloudflare authorization error and resume with the same operation. Check a fresh plan and run **redeploy-browser** in Pancake Stacker packages.
+
 ## Manage browser infrastructure
 
 Use the [Pancake infrastructure workflow](../../.github/workflows/pancake-infrastructure.yml)
