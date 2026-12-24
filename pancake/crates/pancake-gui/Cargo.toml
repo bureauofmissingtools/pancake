@@ -1,6 +1,6 @@
 [package]
 name = "pancake-gui"
-version = "0.1.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
@@ -17,7 +17,7 @@ pancake-updater = { path = "../pancake-updater", version = "=0.1.0" }
 notify = "=9.0.1"
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
-pancake = { version = "=0.1.0", path = "../.." }
+pancake = { version = "=1.1.0", path = "../.." }
 pancake-ui = { version = "=0.1.0", path = "../pancake-ui" }
 pancake-workspace = { version = "=0.1.0", path = "../pancake-workspace" }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
