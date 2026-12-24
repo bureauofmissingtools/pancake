@@ -75,7 +75,8 @@ class MacDiskImageTests(unittest.TestCase):
         x, y = positions[self.shortcut.name]
         self.assertGreaterEqual(x - 110, 12)
         self.assertLessEqual(x + 110, 254)  # Left edge of the Settings example.
-        self.assertGreaterEqual(y - radius, 304)
+        # Keep the live shortcut clear of the numbered instructions above it.
+        self.assertGreaterEqual(y - radius, 350)
         self.assertLessEqual(y + radius + label_height, height - 32)
 
 
