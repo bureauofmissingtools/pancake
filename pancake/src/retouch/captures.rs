@@ -199,9 +199,9 @@ pub fn fingerprint_file(path: &std::path::Path) -> Result<[u8; 32], String> {
         return Err("Expected a regular capture file.".into());
     }
     let mut input = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut fingerprint = Sha256::new();
+    let mut fingerprint = digest_io::IoWrapper(Sha256::new());
     let _read = std::io::copy(&mut input, &mut fingerprint).map_err(|error| error.to_string())?;
-    Ok(fingerprint.finalize().into())
+    Ok(fingerprint.0.finalize().into())
 }
 
 /// Limit large native capture snapshots independently of the raster dimensions.
@@ -288,6 +288,27 @@ mod tests {
 
     use super::{decode_capture_with_limit, fingerprint};
     use crate::image_io::decode_bytes;
+
+    /// File identity matches in-memory identity across stream boundaries.
+    /// # Errors
+    /// Returns file creation, write or fingerprint errors.
+    #[test]
+    fn file_fingerprint_matches_capture_bytes() -> Result<(), Box<dyn std::error::Error>> {
+        let mut file = tempfile::NamedTempFile::new()?;
+        if super::fingerprint_file(file.path())? != fingerprint(&[]) {
+            return Err("Empty capture fingerprint changed.".into());
+        }
+        let bytes = include_bytes!("../../../assets/quickstart/focus-far.png").repeat(3);
+        file.write_all(&bytes)?;
+        if super::fingerprint_file(file.path())? != fingerprint(&bytes) {
+            return Err("Streamed capture fingerprint changed.".into());
+        }
+        let directory = tempfile::tempdir()?;
+        if super::fingerprint_file(directory.path()).is_ok() {
+            return Err("A directory was accepted as a capture.".into());
+        }
+        Ok(())
+    }
 
     /// Disk-backed original admission preserves the digest and sample values.
     /// # Errors

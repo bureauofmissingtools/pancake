@@ -61,7 +61,7 @@ Use the **Source archive** next to the desktop downloads, or **File → Source a
 cargo vendor --locked registry-sources
 ```
 
-Follow the [desktop and browser build instructions](../DEVELOPING.md) from that same source tree. For matching release builds, use the [release workflow](../../.github/workflows/pancake-release.yml). Native builds embed [LLVM source at the pinned commit](https://github.com/llvm/llvm-project/tree/ea7d852a70e8bdfaf601d6626a760f9771b2c4b4) using [Tracel's 23.1.0-4 build scripts](https://github.com/tracel-ai/tracel-llvm/tree/v23.1.0-4). The macOS job also builds [Zstandard 1.5.7](https://github.com/meta/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz). The release workflow and [LLVM manifest](../../bokehforge/notices/llvm/manifest.json) record the pins.
+Follow the [desktop and browser build instructions](../DEVELOPING.md) from that same source tree. For matching release builds, use the [release workflow](../../.github/workflows/pancake-release.yml). Native builds embed [LLVM source at the pinned commit](https://github.com/llvm/llvm-project/tree/ea7d852a70e8bdfaf601d6626a760f9771b2c4b4) using [Tracel's 23.1.0-5 build scripts](https://github.com/tracel-ai/tracel-llvm/tree/v23.1.0-5). The macOS job also builds [Zstandard 1.5.7](https://github.com/meta/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz). The release workflow and [LLVM manifest](../../bokehforge/notices/llvm/manifest.json) record the pins.
 
 The combined Slint desktop build uses Slint's GPLv3 grant. Include the packaged notices when sharing binaries and keep the source links beside each download. To prepare a static browser bundle for distribution, use `bash scripts/build-web.sh --release` from the committed source tree.
 

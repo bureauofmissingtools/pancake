@@ -8,7 +8,7 @@ import sys
 
 
 def main():
-    """Avoid vendor recursion and reject cargo-machete 0.9.2 metadata errors."""
+    """Avoid vendor recursion and reject cargo-machete metadata errors."""
     try:
         metadata = json.loads(Path(sys.argv[1]).read_text())
         packages = {package["id"]: package for package in metadata["packages"]}

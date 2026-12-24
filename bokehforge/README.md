@@ -12,7 +12,7 @@ Use Python 3.12, `uv`, Rust 1.100 or later with Cargo, and a C++17-capable toolc
 | macOS 15 or later on Apple Silicon | Xcode Command Line Tools |
 | Windows x64 | Rust’s MSVC toolchain, Visual Studio C++ Build Tools, and a Windows SDK |
 
-The source build downloads and statically links the pinned Tracel LLVM 23.1.0-4 bundle for CubeCL. From this directory, install the locked environment, including the Inspection runtime and model conversion dependencies.
+The source build downloads and statically links the pinned Tracel LLVM 23.1.0-5 bundle for CubeCL. From this directory, install the locked environment, including the Inspection runtime and model conversion dependencies.
 
 ```sh
 uv sync --frozen

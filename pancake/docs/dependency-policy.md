@@ -24,7 +24,7 @@ Generated files stay under `target/dependency-policy/`:
 | `licenses.json` | Informational package name/version/license declarations, including missing declarations. No allowlist or legal approval assertion. |
 
 The dependency command explicitly runs `cargo deny check advisories bans sources
---deny warnings`, with pinned cargo-deny 0.20.2. Its `licenses` check is not run.
+--deny warnings`, with pinned cargo-deny 0.22.3. Its `licenses` check is not run.
 Deleting `[licenses]` alone would leave its default license gate enabled, so the
 explicit check selection is required. License inventory does not reject unknown,
 missing or differently licensed packages.
@@ -73,12 +73,34 @@ reason in the ledger.
 | RUSTSEC-2026-0370, `zvariant` 5.15.1 | Runtime session D-Bus variant decoding for Slint settings and AT-SPI accessibility. Migration requires coordinated zbus/Slint/AccessKit/AT-SPI API changes. |
 | RUSTSEC-2026-0371, `zbus_names` 4.3.5 | Runtime session-bus name parsing for settings/accessibility; same coordinated migration is required. |
 | RUSTSEC-2026-0372, `zvariant_derive` 5.15.1 | Host macro generates wire serialization code paired with zvariant 5. Runtime generated code handles session-bus inputs; upgrade with the full stack. |
-| RUSTSEC-2026-0543, `chrono` 0.4.45 | Slint runtime date/calendar parsing and formatting plus local clock/timezone access. Full metadata also has exact dormant Turso SQL timestamp and VFS clock paths. Replace through a reviewed compatible date/time migration. |
+| RUSTSEC-2026-0543, `chrono` 0.4.46 | Slint runtime date/calendar parsing and formatting plus local clock/timezone access. Full metadata also has exact dormant Turso SQL timestamp and VFS clock paths. Replace through a reviewed compatible date/time migration. |
 
 The [upstream patch review](archive/p0-upstream-patch-review.md) documents exposure and
 removal alternatives. No exception exists for `paste` or `pin-utils`; reviewed
 source patches remove those dependencies. No titlebar/accessibility feature is
 disabled to remove a notice.
+
+## Dependency review, 2026-12-24
+
+Keep wgpu 30 shared by CubeCL 0.11.4 and Slint 1.19.1. Slint exposes the
+version 30 integration and CubeCL requires `^30.0.0`. Keep the single
+`moxcms`, `x11rb` and `dirs` versions described below until their upstream
+consumers can move together. Lock `llvm-sys` to 231.0.5 while pliron-llvm
+0.19 imports target initialization functions that 231.0.6 hides with
+`disable-alltargets-init`.
+
+The Tracel 23.1.0-5 bundle uses the same LLVM source revision. The Linux
+archive, checksum file, installed tree, notice and 112 static library inputs
+were checked against the shared release manifest. The bundler no longer
+needs its own SHA-2 dependency. Pancake uses SHA-2 0.11 with `digest-io`
+for native file streaming. The browser continues to hash bytes directly.
+Ureq 3.6 uses AWS-LC for rustls. The GUI watcher remains event-driven with
+notify 9. The first-party platform selectors are unchanged.
+
+Chrono 0.4.46 remains covered by the same maintenance notice. The reviewed
+Turso 0.8.4 date and clock files match their recorded hashes. AccessKit's
+AT-SPI update still uses zvariant 5 for the same session-bus data. The
+five maintenance IDs and their expiration dates are unchanged.
 
 ## Dependency review, 2026-12-15
 
@@ -206,7 +228,7 @@ with actual outcomes recorded by the applicable mutation gate.
 ## Unused dependencies
 
 `check_unused_dependencies.py` passes each actual first-party workspace manifest
-as an exact file to pinned cargo-machete 0.9.2. This checks all first-party members
+as an exact file to pinned cargo-machete 0.10.1. This checks all first-party members
 without recursively treating published vendor sources as application crates.
 Vendored dependencies remain in cargo-deny's audited graph.
 
@@ -216,11 +238,11 @@ targets. Their own lockfile is generated offline. This keeps negative compiler,
 coverage and mutation checks independent of vendor path availability while
 preserving the policy each fixture is meant to test.
 
-Cargo-machete 0.9.2 can print `error when handling ...` for a metadata error and
+Cargo-machete 0.9.2 could print `error when handling ...` for a metadata error and
 still return success. The wrapper treats that diagnostic as failure. Real-tool
 regression tests cover malformed first-party metadata and a malformed nested
 vendor manifest; metadata errors cannot count as a clean gate pass. See the
-[pinned upstream implementation](https://github.com/bnjbvr/cargo-machete/blob/v0.9.2/src/main.rs#L164-L187).
+[earlier upstream implementation](https://github.com/bnjbvr/cargo-machete/blob/v0.9.2/src/main.rs#L164-L187).
 
 ## Recorded local validation
 

@@ -15,7 +15,7 @@
     "crates/pancake-web": "pancake-web",
     "crates/pancake-workspace": "pancake-workspace"
   },
-  "dependency_graph": "abbdfab3a0aedd4aba4af5155f141dbfc80eaaeb7069f483c7eb0de188c3fe72",
+  "dependency_graph": "17332a8d81cf6de9db27bd25570888b7039a73ea3ddaf5ff253eb74c4eb79612",
   "host_selectors": {
     "src/config/paths.rs": {
       "cfg!(windows)": 1
