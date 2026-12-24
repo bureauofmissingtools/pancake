@@ -121,10 +121,11 @@ def stable_version(version):
     return tuple(map(int, version.split(".")))
 
 
-def publish(checkout, site, version):
+def publish(checkout, site, version, *, redeploy=False):
     """Advance the Pages branch without letting an older retry replace a newer release."""
     release = stable_version(version)
     parent = None
+    current = None
     if git(checkout, "ls-remote", "--refs", "origin", REF):
         git(checkout, "fetch", "--no-tags", "--depth=1", "origin", REF)
         parent = git(checkout, "rev-parse", "FETCH_HEAD")
@@ -132,16 +133,19 @@ def publish(checkout, site, version):
         if not subject.startswith(SUBJECT):
             raise ValueError(f"Expected a Pancake deployment commit on {BRANCH}")
         current = subject.removeprefix(SUBJECT)
-        if stable_version(current) > release:
+        if not redeploy and stable_version(current) > release:
             print(f"`{BRANCH}` already contains the newer Pancake v{current}.")
             return
 
+    if redeploy and current != version:
+        raise ValueError(f"Only the current deployment can be retriggered, found {current!r}")
     tree = static_tree(checkout, site)
     if parent is not None and current == version:
         if tree != git(checkout, "rev-parse", f"{parent}^{{tree}}"):
             raise ValueError(f"Pancake v{version} already has different files on {BRANCH}")
-        print(f"`{BRANCH}` already contains Pancake v{version}.")
-        return
+        if not redeploy:
+            print(f"`{BRANCH}` already contains Pancake v{version}.")
+            return
 
     parents = ("-p", parent) if parent is not None else ()
     commit = git(checkout, "-c", "user.name=github-actions[bot]",
@@ -157,6 +161,7 @@ def main():
     parser.add_argument("site", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare-runtime", action="store_true")
+    mode.add_argument("--redeploy", metavar="VERSION")
     mode.add_argument("--publish", metavar="VERSION")
     parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
@@ -165,7 +170,9 @@ def main():
             prepare_runtime(args.site, args.release)
         else:
             validate(args.site)
-            if args.publish is not None:
+            if args.redeploy is not None:
+                publish(Path.cwd(), args.site, args.redeploy, redeploy=True)
+            elif args.publish is not None:
                 publish(Path.cwd(), args.site, args.publish)
     except ValueError as error:
         parser.exit(1, f"{error}\n")

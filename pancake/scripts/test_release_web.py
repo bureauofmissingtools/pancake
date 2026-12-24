@@ -87,6 +87,20 @@ class ReleaseWebTests(unittest.TestCase):
         self.assertEqual(self.git(self.origin, "rev-parse", "refs/heads/main"), source)
         self.assertEqual(self.git(self.checkout, "status", "--porcelain"), "")
 
+    def test_redeploy_requires_the_same_version_and_identical_files(self):
+        self.assertNotEqual(self.run_release("--redeploy", "1.0.0", check=False).returncode, 0)
+        self.run_release("--publish", "1.0.0")
+        first = self.tip()
+        self.run_release("--redeploy", "1.0.0")
+        second = self.tip()
+        self.assertEqual(self.git(self.origin, "rev-parse", f"{second}^"), first)
+        self.assertEqual(self.git(self.origin, "diff", first, second), "")
+        for other in ("0.9.0", "1.0.1"):
+            self.assertNotEqual(self.run_release("--redeploy", other, check=False).returncode, 0)
+        self.index.write_text("changed" + self.index.read_text())
+        self.assertNotEqual(self.run_release("--redeploy", "1.0.0", check=False).returncode, 0)
+        self.assertEqual(self.tip(), second)
+
     def test_retries_are_idempotent_and_older_releases_cannot_replace_the_tip(self):
         self.run_release("--publish", "0.10.0")
         current = self.tip()
