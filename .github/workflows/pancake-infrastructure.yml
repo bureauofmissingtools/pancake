@@ -17,6 +17,7 @@ on:
         options:
           - plan
           - apply
+          - reconnect-pages
 
 permissions:
   contents: read
@@ -43,6 +44,7 @@ jobs:
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
           tofu_wrapper: false
+      - run: python3 -B -m unittest discover -s ../scripts -p test_reconnect_pages.py
       - run: |
           tofu fmt -check -recursive
           tofu init -backend=false -input=false -lockfile=readonly
@@ -120,6 +122,13 @@ jobs:
               .config.production_deployments_enabled and
               .config.preview_deployment_setting == "none"
           ' >/dev/null || { echo "::error::Unexpected Pages deployment source"; exit 1; }
+          if [[ "$OPERATION" == reconnect-pages ]]; then
+            tofu show -json "$plan" | jq -e '
+              .planned_values.root_module.resources[]
+              | select(.address == "cloudflare_pages_project.browser")
+              | .values.source
+            ' | python3 -B ../scripts/reconnect_pages.py
+          fi
           if [[ "$OPERATION" == apply ]]; then
             if ! tofu show -json "$plan" | jq -e '
               all(.resource_changes[]?; all(.change.actions[]; . != "delete"))
