@@ -446,13 +446,29 @@ pub(crate) struct DisplayCodes {
 /// Returns a file, image limit, orientation, or raster decoding error.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn display_codes(path: &Path) -> Result<Option<DisplayCodes>, String> {
+    bounded_codes(path, u64::MAX, MAX_PIXELS)
+}
+
+/// Apply additional speculative limits to the same file handle and decoder.
+/// # Errors
+/// Returns a file failure, codec error or rejected raster size.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn bounded_codes(
+    path: &Path,
+    max_bytes: u64,
+    max_pixels: usize,
+) -> Result<Option<DisplayCodes>, String> {
     if !matches!(
         extension(path).as_deref(),
         Some("jpg" | "jpeg" | "tif" | "tiff")
     ) {
         return Ok(None);
     }
-    read_display_codes(&mut BufReader::new(open_regular(path)?))
+    let file = open_regular(path)?;
+    if max_bytes != u64::MAX && file.metadata().map_err(|e| e.to_string())?.len() > max_bytes {
+        return Ok(None);
+    }
+    read_display_codes(&mut BufReader::new(file), max_pixels)
 }
 
 /// Decode a browser file using the same input bounds as `decode_bytes`.
@@ -471,13 +487,16 @@ pub(crate) fn display_codes_bytes(
     if u32::try_from(bytes.len()).map_or(true, |length| length > MAX_ENCODED_BYTES) {
         return Err("encoded image exceeds the byte limit".to_owned());
     }
-    read_display_codes(&mut Cursor::new(bytes))
+    read_display_codes(&mut Cursor::new(bytes), MAX_PIXELS)
 }
 
 /// Sniff before narrowing to eight bits, leaving other codecs at their native precision.
 /// # Errors
 /// Returns a malformed input or decode limit failure.
-fn read_display_codes(stream: &mut (impl BufRead + Seek)) -> Result<Option<DisplayCodes>, String> {
+fn read_display_codes(
+    stream: &mut (impl BufRead + Seek),
+    max_pixels: usize,
+) -> Result<Option<DisplayCodes>, String> {
     let format = detect_raster(stream)?;
     match format {
         Some(ImageFormat::Jpeg) => {}
@@ -492,7 +511,7 @@ fn read_display_codes(stream: &mut (impl BufRead + Seek)) -> Result<Option<Displ
         }
         _ => return Ok(None),
     }
-    let (image, profile, _) = read_raster(stream, format)?;
+    let (image, profile, _) = read_raster(stream, format, max_pixels)?;
     if !matches!(image.color(), ColorType::Rgb8 | ColorType::L8) {
         return Ok(None);
     }
@@ -546,7 +565,7 @@ fn decode_raster(
         stream.rewind().map_err(|error| error.to_string())?;
     }
     *strip_buffer = Vec::new();
-    let (image, profile, metadata) = read_raster(stream, format)?;
+    let (image, profile, metadata) = read_raster(stream, format, MAX_PIXELS)?;
     let mut image = raster_to_rgb(image, format, profile)?;
     image.metadata = metadata;
     Ok(Original::Rgb(image))
@@ -558,6 +577,7 @@ fn decode_raster(
 fn read_raster(
     stream: &mut (impl BufRead + Seek),
     format: Option<ImageFormat>,
+    max_pixels: usize,
 ) -> Result<(DynamicImage, Option<Vec<u8>>, metadata::PhotoMetadata), String> {
     let mut reader = ImageReader::new(&mut *stream);
     if let Some(format) = format {
@@ -570,10 +590,13 @@ fn read_raster(
     reader.limits(limits.clone());
     let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
     let (width, height) = decoder.dimensions();
-    let _count = checked_pixel_count(
+    let count = checked_pixel_count(
         usize::try_from(width).map_err(|error| error.to_string())?,
         usize::try_from(height).map_err(|error| error.to_string())?,
     )?;
+    if count > max_pixels {
+        return Err("Image exceeds the speculative preview budget.".into());
+    }
     limits.max_alloc = Some(MAX_DECODE_BYTES);
     limits
         .reserve(decoder.total_bytes())

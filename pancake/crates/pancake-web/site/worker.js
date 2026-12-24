@@ -78,6 +78,11 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "preview":
             nearby.delete(data.id);
+            if (inspecting.get("neighbor")?.id === data.id) {
+                // Promotion keeps the same token. The helper already owns its reply.
+                previews.delete(data.target);
+                break;
+            }
             if (active && !inspectLocally) {
                 inspectSource(data);
                 break;
@@ -92,6 +97,7 @@ self.addEventListener("message", ({ data }) => {
         case "warm-previews":
             nearby.clear();
             for (const request of data.requests) {
+                if (inspecting.get("neighbor")?.id === request.id) continue;
                 if (previewing?.request.type !== "preview" || previewing.request.id !== request.id) {
                     nearby.set(request.id, request);
                 }
@@ -102,9 +108,10 @@ self.addEventListener("message", ({ data }) => {
             previews.delete(data.target);
             inspecting.delete(data.target);
             sourceInspector?.postMessage(data);
+            decodeNextPreview();
             break;
         case "thumbnail":
-            if (!inspectLocally) {
+            if (!inspectLocally && (active || !paired(data.sourceId))) {
                 inspectSource(data);
                 break;
             }
@@ -281,8 +288,9 @@ function inspectSource(request) {
                         if (pending.type === "preview" && pending.id === data.id) inspecting.delete(key);
                     }
                 }
-                if (data.bytes) sendBytes(data, data.bytes);
+                if (data.bytes) publishPhoto(data);
                 else postMessage(data);
+                decodeNextPreview();
             });
         }
         sourceInspector.postMessage(request);
@@ -299,10 +307,63 @@ function sendLatestPreview(request) {
     sendBytes({ ...info, type: "live-preview", id: request.id }, bytes);
 }
 
+// The workspace file token identifies one original across the independent
+// viewport and thumbnail requests. Names and timestamps need not be unique.
+function fitsSource(request) {
+    return request?.type === "preview" && request.sourceId !== undefined
+        && request.target !== "inspect" && !request.region;
+}
+
+function paired(sourceId) {
+    if (sourceId === undefined) return false;
+    const matches = request => fitsSource(request) && request.sourceId === sourceId;
+    return matches(previewing?.request) || matches(inspecting.get("neighbor"))
+        || [...previews.values()].some(matches) || [...nearby.values()].some(matches);
+}
+
+function publishPhoto({ tile, sourceId, ...photo }) {
+    if (tile && sourceOnly) {
+        postMessage({ ...photo, sourceId, tile }, [photo.bytes.buffer, tile.bytes.buffer]);
+        return;
+    }
+    sendBytes(photo, photo.bytes);
+    if (tile) {
+        for (const [id, request] of thumbnails) {
+            if (request.sourceId === sourceId) {
+                thumbnails.delete(id);
+                sendBytes({ type: "thumbnail", id, geometry: photo.geometry, ...tile }, tile.bytes);
+                break;
+            }
+        }
+    }
+}
+
 function decodeNextPreview() {
-    if (active || previewing) return;
+    if (active) return;
+    // Share the existing thumbnail worker. Keep at most one fitted neighbor
+    // there so a direction change can discard the rest of the pending band.
+    if (!inspectLocally && !inspecting.has("neighbor")) {
+        // Keep the closest neighbor on the direct delivery path.
+        const [, next] = nearby.values();
+        if (next) {
+            nearby.delete(next.id);
+            inspectSource({ ...next, target: "neighbor" });
+        }
+    }
+    // A reversal or failed preview can orphan a paired tile. Restore it to
+    // normal service as soon as its matching preview leaves the queue.
+    for (const [id, tile] of thumbnails) {
+        if (inspectLocally) break;
+        if (!paired(tile.sourceId)) {
+            thumbnails.delete(id);
+            inspectSource(tile);
+        }
+    }
+    if (previewing) return;
     const request = previews.get("source") || previews.get("inspect") || previews.get("hover")
-        || previews.get("detail") || thumbnails.values().next().value || nearby.values().next().value;
+        || previews.get("detail") || previews.get("neighbor")
+        || (inspectLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
+        || nearby.values().next().value;
     if (!request) return;
     if (request.type === "preview") {
         nearby.delete(request.id);
@@ -315,11 +376,26 @@ function decodeNextPreview() {
 
     const { id, file, type } = request;
     const done = wasm.then(async () => {
-        const preview = await preview_file(file, type === "thumbnail", ...(request.viewport ?? [1, 1]),
+        const withTile = fitsSource(request);
+        const preview = await preview_file(file, withTile ? undefined : type === "thumbnail", ...(request.viewport ?? [1, 1]),
             true, request.target === "inspect", request.region ? new Uint32Array(request.region) : undefined);
         const [width, height] = preview.dimensions();
         const geometry = { width, height, baseWidth: width, baseHeight: height, x: 0, y: 0 };
-        sendRaster({ type, id, geometry }, preview);
+        const companion = withTile && preview.take_thumbnail();
+        if (!companion) {
+            sendRaster({ type, id, geometry }, preview);
+            return;
+        }
+        try {
+            const [previewWidth, previewHeight] = preview.raster_dimensions();
+            const [w, h] = companion.raster_dimensions();
+            const tile = { previewWidth: w, previewHeight: h, bytes: companion.take_bytes() };
+            publishPhoto({ type, id, geometry, previewWidth, previewHeight, bytes: preview.take_bytes(),
+                sourceId: request.sourceId, tile });
+        } finally {
+            companion.free();
+            preview.free();
+        }
     }).catch((error) => {
         postMessage({ type: `${type}-error`, id, message: diagnostic(error) });
     }).finally(() => {

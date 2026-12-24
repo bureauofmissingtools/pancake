@@ -225,6 +225,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let installation = pancake_updater::Session::start().map_err(|e| e.to_string())?;
     let mut options = pancake::job::Options::from_env()?;
+    let mut args = std::env::args_os().skip(1).peekable();
+    let edited_renders = args.next_if_eq("--lightroom-renders").is_some();
+    let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    let startup = session::Startup::new(&paths);
     configure_backend(&mut options)?;
     #[cfg(target_os = "linux")]
     slint::set_xdg_app_id("pancake")?;
@@ -244,10 +248,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     configure_preferences(&window, store)?;
     #[cfg(target_os = "macos")]
     configure_lightroom(&window)?;
-    let mut args = std::env::args_os().skip(1).peekable();
-    let edited_renders = args.next_if_eq("--lightroom-renders").is_some();
-    let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
-    session::configure(&window, &paths, &profile, options, !edited_renders)?;
+    session::configure(&window, startup, &profile, options, !edited_renders)?;
     let updater = updates::Updates::bind(&window)?;
     window.run()?;
     sponsor::Prompt::active(&profile)?.remember_opt_out(&window)?;

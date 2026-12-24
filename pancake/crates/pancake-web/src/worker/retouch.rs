@@ -786,6 +786,7 @@ impl BrowserRetouch {
         }
         .map_err(js_error)?;
         Ok(BrowserPreview {
+            thumbnail: None,
             bytes: raster.pixels.into_flattened(),
             width: bounds.width(),
             height: bounds.height(),
@@ -812,6 +813,7 @@ impl BrowserRetouch {
         let raster = delivery::preview(&self.editor, artifact, [720, 600]).map_err(js_error)?;
         let crop = self.editor.document().crop();
         Ok(BrowserPreview {
+            thumbnail: None,
             bytes: raster.pixels.into_flattened(),
             width: crop.width(),
             height: crop.height(),

@@ -86,7 +86,7 @@ fn exercise_scrolled_strip(
     let workspace = create_workspace()?;
     session::configure(
         &workspace,
-        &paths,
+        session::Startup::new(&paths),
         profile.path(),
         Options::default(),
         false,
@@ -530,7 +530,7 @@ fn exercise_stable_filmstrip_target(
     let workspace = create_workspace()?;
     session::configure(
         &workspace,
-        &paths,
+        session::Startup::new(&paths),
         profile.path(),
         Options::default(),
         false,
@@ -987,7 +987,13 @@ fn open_with_options(
     crate::branding::register_fonts()?;
     let paths = fixtures(profile)?;
     let workspace = create_workspace()?;
-    session::configure(&workspace, &paths, profile, options, false)?;
+    session::configure(
+        &workspace,
+        session::Startup::new(&paths),
+        profile,
+        options,
+        false,
+    )?;
     workspace.show()?;
     slint::platform::update_timers_and_animations();
     let _painted = render(adapter)?;

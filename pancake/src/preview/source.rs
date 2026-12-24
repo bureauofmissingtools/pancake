@@ -35,6 +35,27 @@ impl Source {
         Self::decode(codes, || image_io::decode(path))
     }
 
+    /// Open only compact originals that fit an additional reader's scratch limits.
+    /// Unsupported formats and oversized files stay on the normal queue.
+    /// # Errors
+    /// Returns a file error, a rejected pixel count or a decoding failure.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn open_compact(
+        path: &Path,
+        max_bytes: u64,
+        max_pixels: usize,
+    ) -> Result<Option<Self>, String> {
+        Ok(image_io::bounded_codes(path, max_bytes, max_pixels)?.map(Self::compact))
+    }
+
+    /// Keep the oriented dimensions with the original codes.
+    fn compact(codes: DisplayCodes) -> Self {
+        Self {
+            native: [codes.rgb.width(), codes.rgb.height()],
+            data: Data::Codes(codes),
+        }
+    }
+
     /// Decode an in-memory original with the same viewer rules as the desktop.
     /// # Errors
     /// Returns a byte, shape, or image decoding failure.
@@ -52,10 +73,7 @@ impl Source {
         fallback: impl FnOnce() -> Result<RgbImage, String>,
     ) -> Result<Self, String> {
         if let Some(codes) = codes {
-            return Ok(Self {
-                native: [codes.rgb.width(), codes.rgb.height()],
-                data: Data::Codes(codes),
-            });
+            return Ok(Self::compact(codes));
         }
         let frame = fallback()?;
         Ok(Self {

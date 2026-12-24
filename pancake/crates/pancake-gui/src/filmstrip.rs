@@ -11,6 +11,7 @@ use slint::{Model as _, ModelRc, VecModel};
 use slint_interpreter::{ComponentInstance, Value};
 
 use super::preview::{Preview, viewport};
+pub use viewer::Opening;
 use viewer::SourceViewer;
 
 #[cfg(test)]
@@ -27,6 +28,8 @@ pub struct Filmstrip {
     bands: [Range<usize>; 2],
     /// Priority decoder for clicks and hover previews.
     viewer: SourceViewer,
+    /// Handed to the workers on the first catalog installation only.
+    opening: Opening,
     /// Last nonempty physical extent of the image viewer.
     viewport: [u32; 2],
 }
@@ -35,7 +38,10 @@ impl Filmstrip {
     /// Attach the indexed model and start event-driven decoders.
     /// # Errors
     /// Returns a dynamic view binding or thread startup error.
-    pub fn new(window: &ComponentInstance) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new(
+        window: &ComponentInstance,
+        opening: Opening,
+    ) -> Result<Self, Box<dyn Error>> {
         let model = Rc::new(VecModel::default());
         window.set_property("thumbnails", ModelRc::from(Rc::clone(&model)).into())?;
         let viewer = SourceViewer::new(window)?;
@@ -44,6 +50,7 @@ impl Filmstrip {
             paths: Vec::new(),
             bands: [0..0, 0..0],
             viewer,
+            opening,
             viewport: viewport(window)?,
         })
     }
@@ -70,7 +77,8 @@ impl Filmstrip {
     /// # Errors
     /// Returns a worker coordination error.
     pub fn reset(&mut self, window: &ComponentInstance) -> Result<(), Box<dyn Error>> {
-        self.viewer.reset(window)?;
+        self.viewer
+            .reset(window, std::mem::take(&mut self.opening))?;
         self.paths.clear();
         self.bands = [0..0, 0..0];
         self.model.set_vec(Vec::new());

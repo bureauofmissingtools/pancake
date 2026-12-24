@@ -22,7 +22,7 @@ use pancake_workspace::selection::Selection;
 use slint::{CloseRequestResponse, ComponentHandle, Image, SharedString, Timer, Weak};
 use slint_interpreter::{ComponentInstance, Value};
 
-use super::filmstrip::Filmstrip;
+use super::filmstrip::{Filmstrip, Opening};
 use super::history::RecentFolders;
 use super::panel::{self, Picker};
 use super::preview::{Cache, ImageKey, Preview, covers, effect_image};
@@ -696,6 +696,35 @@ fn publish_desktop_action<T>(window: &Weak<ComponentInstance>, ready: &Mutex<Opt
     }
 }
 
+/// Validate launch arguments once and overlap the first decodes with window creation.
+#[derive(Debug)]
+pub struct Startup<'a> {
+    /// User paths for recent-folder history.
+    paths: &'a [PathBuf],
+    /// Canonical sources in workspace order.
+    sources: Sources,
+    /// Any validation failure to report once the window exists.
+    error: Option<String>,
+    /// Bounded, optional work for the first catalog.
+    opening: Opening,
+}
+
+impl<'a> Startup<'a> {
+    /// Start reading only a validated selection, without assuming a viewport.
+    #[must_use]
+    pub fn new(paths: &'a [PathBuf]) -> Self {
+        let mut sources = Sources::default();
+        let error = sources.add(paths).err();
+        let opening = Opening::new(sources.paths());
+        Self {
+            paths,
+            sources,
+            error,
+            opening,
+        }
+    }
+}
+
 /// Register native UI actions and import the paths delivered to the executable.
 /// Skip folder history for temporary Lightroom renders.
 ///
@@ -704,11 +733,17 @@ fn publish_desktop_action<T>(window: &Weak<ComponentInstance>, ready: &Mutex<Opt
 /// Returns dynamic binding or shared-worker startup errors.
 pub fn configure(
     window: &ComponentInstance,
-    paths: &[PathBuf],
+    startup: Startup<'_>,
     profile: &Path,
     mut options: Options,
     remember_startup: bool,
 ) -> UiResult {
+    let Startup {
+        paths,
+        sources,
+        error,
+        opening,
+    } = startup;
     let previews = Cache::for_runtime(options.prepared_wgpu.as_ref());
     options.preview_depth = true;
     options.inspect_source = true;
@@ -728,7 +763,7 @@ pub fn configure(
         RecentFolders::temporary(profile)
     })?;
     let mut session = Session {
-        sources: Sources::default(),
+        sources,
         worker: stack_worker(window, options)?,
         generation: None,
         processing_indices: Vec::new(),
@@ -742,7 +777,7 @@ pub fn configure(
         samples: samples::Samples::default(),
         sponsor: sponsor::Prompt::active(profile)?,
         previews,
-        filmstrip: Filmstrip::new(window)?,
+        filmstrip: Filmstrip::new(window, opening)?,
         source_selection: Selection::new(window)?,
         pending: None,
         delivery: delivery::State::new(profile),
@@ -757,7 +792,7 @@ pub fn configure(
         orbit: None,
     };
     render_recent(window, &session.history)?;
-    if let Err(error) = session.sources.add(paths) {
+    if let Some(error) = error {
         show_error(window, &error);
     }
     projects::initialize(&mut session, window, !paths.is_empty())?;

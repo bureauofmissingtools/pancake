@@ -10,11 +10,16 @@ from pathlib import Path
 def summarize(path):
     events = json.loads(path.read_text())
     phases = [i for i, (_, kind, _) in enumerate(events) if kind == "phase"]
-    assert [events[i][2] for i in phases] == ["adjacent", "forward", "reverse", "end"]
+    assert [events[i][2] for i in phases] in (
+        ["adjacent", "forward", "reverse", "end"],
+        ["forward", "end"],
+    )
     startup = events[: phases[0]]
     mapped = next(t for t, kind, _ in startup if kind == "map")
     first = next(t for t, kind, n in startup if kind == "paint" and n == 0)
-    ninth = max(t for t, kind, _ in startup if kind == "tile")
+    tiles = [t for t, kind, _ in events if kind == "tile"]
+    assert len(tiles) == 9
+    ninth = max(tiles)
     for i, j in pairwise(phases):
         phase = events[i:j]
         actions = [(t, n) for t, kind, n in phase if kind == "input"]
