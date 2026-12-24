@@ -163,8 +163,9 @@ on macOS, Narrator or NVDA on Windows, and Orca on Linux. Repeat it in
 Chromium with the platform's screen reader. Load the two quickstart frames
 with the keyboard, select a stacking method, check frames, and start a
 stack. Check that focus stays visible and that progress, completion, and an
-invalid setting are announced. Inspect a pixel with the arrow keys, open Retouch, draw a rectangle with
-the keyboard, undo and redo the selection, and export the edited revision. Confirm the saved path is announced and Escape restores focus
+invalid setting are announced. Inspect a pixel with the arrow keys, open
+Retouch, check that Texture is selected and paint a stroke with Enter and the
+arrow keys. Undo and redo the stroke, then export the edited revision. Confirm the saved path is announced and Escape restores focus
 to the invoking control. Verify that excluded frames and the pinned repair source have distinguishable states.
 
 GitHub Actions caches compiled dependencies by the dispatched source's Cargo

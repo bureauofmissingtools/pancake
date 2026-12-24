@@ -200,6 +200,19 @@ fn edit_brush_gesture_and_restore_history() -> Result<(), Box<dyn std::error::Er
     if rejected.status.success() || paint.exists() {
         return Err("An invalid gesture wrote a file.".into());
     }
+    let texture = root.path().join("texture.pancake");
+    std::fs::write(&gesture, br#"{"tool":"brush","donor":1,"points":[[0,0]]}"#)?;
+    let default_brush = edit(&project, &texture)
+        .arg("stroke")
+        .arg(&gesture)
+        .output()?;
+    if !default_brush.status.success() {
+        return Err(String::from_utf8(default_brush.stderr)?.into());
+    }
+    let textured = Document::read_project(std::fs::File::open(&texture)?)?;
+    if textured.repairs().first().map(|repair| repair.mode) != Some(Mode::Detail) {
+        return Err("A recorded gesture without an effect must default to Texture.".into());
+    }
     std::fs::write(
         &gesture,
         br#"{"tool":"brush","donor":1,"size":1,"effect":"pixels","hardness":100,"flow":100,"opacity":100,"spacing":10,"points":[[0,0],[1,1]]}"#,

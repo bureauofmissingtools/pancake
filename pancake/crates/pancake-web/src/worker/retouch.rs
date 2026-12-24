@@ -179,7 +179,7 @@ impl ExportRequest {
 
 #[wasm_bindgen]
 impl BrowserImage {
-    /// Suggest likely alternative captures without reading their files.
+    /// Find likely source captures without reading their files.
     #[must_use]
     pub fn brush_frames(&self, x: f32, y: f32, count: usize) -> Vec<usize> {
         stack_brush_frames(&self.result, [x, y], count)
@@ -432,8 +432,8 @@ impl BrowserRetouch {
     /// Serialized signature for the source and registration shown in comparison.
     #[must_use]
     pub fn comparison_state(&self) -> String {
-        let (donor, pinned, [x, y], gain) = self.editor.comparison_state();
-        format!("{donor:?}:{pinned}:{x}:{y}:{gain}")
+        let (donor, [x, y], gain) = self.editor.comparison_state();
+        format!("{donor:?}:{x}:{y}:{gain}")
     }
 
     /// Bounds of the editing surface in first-frame coordinates.
@@ -545,30 +545,24 @@ impl BrowserRetouch {
             .map_or_else(Vec::new, |hash| hash.to_vec())
     }
 
-    /// Return the start of a stroke that needs an original capture.
-    /// # Errors
-    /// Returns malformed input or an invalid coordinate.
-    pub fn stack_brush_start(&self, json: &str) -> Result<Option<Box<[f32]>>, JsValue> {
-        let input: Input = serde_json::from_str(json).map_err(js_error)?;
-        Ok(self
-            .editor
-            .stack_brush_start(&input)
-            .map_err(js_error)?
-            .map(Box::<[f32]>::from))
-    }
-
-    /// Choose an automatic source for this stroke.
+    /// Pick the best registered original under the cursor. Return whether it changed.
     ///
     /// # Errors
-    /// Returns missing or incompatible registration and pixel data.
-    pub fn prepare_brush(&mut self, x: f32, y: f32, sources: &[usize]) -> Result<(), JsValue> {
-        self.editor
-            .prepare_stack_brush(
+    /// Returns invalid pixels or registration.
+    pub fn auto_source(&mut self, x: f32, y: f32, frames: &[usize]) -> Result<bool, JsValue> {
+        let sources: Vec<_> = frames
+            .iter()
+            .filter_map(|index| self.frames.get(index).map(|donor| (*index, *donor)))
+            .collect();
+        Ok(self
+            .editor
+            .auto_source(
                 [x, y],
-                sources,
+                &sources,
                 self.settings.method == Method::ExposureFusion,
             )
-            .map_err(js_error)
+            .map_err(js_error)?
+            == Update::Image)
     }
 
     /// Record the encoded source fingerprints and exact reference-space transforms.

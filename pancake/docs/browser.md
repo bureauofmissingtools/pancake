@@ -131,21 +131,22 @@ Pinch a source or a finished stack to zoom in and tap **Fit** to see the
 whole image again. In portrait, tap **Hide panel** for a larger view.
 **Show panel** brings back your settings and results.
 
-In landscape Retouch, tap **Show controls** to adjust a tool or save an edit.
+In landscape Retouch, tap **Show controls** to adjust the brush.
 Tap **Hide controls** to make room for painting. **Back** returns to Stack.
 
 ## Choose a Retouch source
 
 Choose a numbered photo under **Originals**. The outline follows your latest
-choice while the full image loads. Once the source is ready, paint on the
-result. Use **Edit result** to leave a read-only comparison.
+choice while the full image loads. The source is always on the left and the
+result is on the right. Paint on either image with one finger to edit the
+result. With a keyboard, hold **G** to choose the best source as the pointer
+moves. Hold **period** to see the unedited stack and release it to paint again.
 
 ## Save and export Retouch edits
 
 [Retouch a finished stack](desktop.md#retouch-a-finished-stack) with the same
-tools and shortcuts as on desktop. On a phone, tap a numbered frame, tap
-**Source** to check its detail, then tap **After** and paint with one finger.
-Use two fingers to pan or pinch to zoom. Scroll the tool settings independently
+brush modes and shortcuts as on desktop. **Texture** starts selected.
+Use two fingers to pan or pinch to zoom. Scroll the brush settings independently
 of the photo. In landscape, **Show controls** opens them beside the photo.
 A pressure-sensitive pen can control diameter through **Options**.
 

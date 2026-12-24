@@ -160,7 +160,7 @@ struct Gesture {
     sample: Option<[f32; 2]>,
     /// Replace, add or subtract a rectangle or lasso.
     selection_mode: Option<String>,
-    /// Stack brush effect.
+    /// Stack brush effect. Omission uses the editor default, Texture (`detail`).
     effect: Option<String>,
     /// Edge hardness in percent.
     hardness: Option<u8>,
@@ -179,7 +179,7 @@ struct Gesture {
 }
 
 impl Gesture {
-    /// Replay the same gesture accepted from a pointer or keyboard.
+    /// Replay a recorded gesture through the shared editor.
     /// # Errors
     /// Returns an invalid tool, sample, stroke, or brush setting.
     fn apply(self, editor: &mut Editor) -> Result<(), String> {
@@ -212,7 +212,6 @@ impl Gesture {
                 "Tone exposure must be between −1200 and 1200 hundredths of a stop.".into(),
             );
         }
-        let tone = self.tool == "tone";
         let stack = self.tool == "brush";
         let _update = editor.input(&Input {
             action: "workspace-tool".into(),
@@ -220,14 +219,6 @@ impl Gesture {
             numbers: [0.0; 3],
             zoom: None,
         })?;
-        if tone {
-            let _target = editor.input(&Input {
-                action: "tone-target".into(),
-                text: "paint".into(),
-                numbers: [0.0; 3],
-                zoom: None,
-            })?;
-        }
         if let Some(effect) = self.effect {
             if !stack
                 || !matches!(

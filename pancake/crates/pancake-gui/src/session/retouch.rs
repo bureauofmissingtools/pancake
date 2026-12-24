@@ -148,7 +148,7 @@ struct Request {
 struct Display {
     /// Visible edit or diagnostic, unchanged during source browsing.
     raster: Option<Raster>,
-    /// Named comparison on the same crop and sampling grid.
+    /// Comparison on the same crop and sampling grid.
     comparison: Option<Comparison>,
     /// Fixed Before raster with the same viewing transform.
     original: Option<Raster>,
@@ -161,8 +161,6 @@ struct Display {
 /// Both comparison resolutions share the same source and registration.
 #[derive(Debug)]
 struct Comparison {
-    /// The donor or stack represented by these pixels.
-    label: String,
     /// Comparison sampled on the displayed grid.
     raster: Raster,
     /// Updated overview behind the detail raster when the source changes while zoomed.
@@ -172,8 +170,6 @@ struct Comparison {
 /// Distinguish a change in geometry from a change that invalidates both resolutions.
 #[derive(Clone, Copy)]
 enum ComparisonUpdate {
-    /// Only the moving source needs new pixels during manual alignment.
-    Align,
     /// Reuse the current comparison.
     Keep,
     /// Render the same source for a new viewport.
@@ -665,7 +661,7 @@ impl Project {
         }
     }
 
-    /// Resolve capture pixels at the brush position before a stroke starts.
+    /// Resolve original pixels for an explicit frame click or cursor-driven choice.
     ///
     /// # Errors
     /// Returns unavailable registration, missing files, or rejected edit commands.
@@ -677,17 +673,18 @@ impl Project {
             self.editor.pin_original(donor, index)?;
             return Ok(true);
         }
-        if let Some(point) = self.editor.stack_brush_start(input)? {
-            self.prepare_brush(point)?;
+        if input.action == "suggest" {
+            let [x, y, _] = input.numbers;
+            return self.auto_source([x, y]);
         }
         Ok(self.editor.input(input)? == Update::Image)
     }
 
-    /// Limit the first click to likely alternative frames and reuse decoded originals.
+    /// Rank a bounded set of likely sources and reuse decoded originals.
     ///
     /// # Errors
-    /// Returns invalid pixels or no original that can cover the brush point.
-    fn prepare_brush(&mut self, point: [f32; 2]) -> Result<(), String> {
+    /// Returns invalid pixels or registration.
+    fn auto_source(&mut self, point: [f32; 2]) -> Result<bool, String> {
         let exposure = self
             .base
             .as_ref()
@@ -699,9 +696,9 @@ impl Project {
         );
         let sources: Vec<_> = candidates
             .into_iter()
-            .filter_map(|index| self.frame(index).ok())
+            .filter_map(|index| self.frame(index).ok().map(|donor| (index, donor)))
             .collect();
-        self.editor.prepare_stack_brush(point, &sources, exposure)
+        Ok(self.editor.auto_source(point, &sources, exposure)? == Update::Image)
     }
 
     /// Count the retained originals for either an open stack or a reopened project.
@@ -809,7 +806,6 @@ pub(super) struct Jobs {
     active: Option<usize>,
     /// Standalone workfile available after leaving Retouch.
     standalone: bool,
-    /// Active assisted operation cancellation, when applicable.
     /// Opened documents whose latest work has not been saved.
     dirty: BTreeSet<usize>,
     /// Originals protected while any document that refers to them is retained.
@@ -1160,7 +1156,7 @@ fn replaceable(work: &Work) -> Option<&str> {
         Work::Input(input)
             if matches!(
                 (input.action.as_str(), input.text.as_str()),
-                ("mask", "preview-feather") | ("align-drag", "move")
+                ("mask", "preview-feather") | ("suggest", _)
             ) =>
         {
             Some(&input.action)
@@ -1267,9 +1263,8 @@ fn apply(
     let mut compare = match &request.work {
         Work::Start(..) | Work::Open { .. } | Work::Recover => ComparisonUpdate::Source,
         Work::View => ComparisonUpdate::Viewport,
-        Work::Input(input) if input.action == "capture" => ComparisonUpdate::Capture,
-        Work::Input(input) if input.action == "align-drag" && input.text == "move" => {
-            ComparisonUpdate::Align
+        Work::Input(input) if matches!(input.action.as_str(), "capture" | "suggest") => {
+            ComparisonUpdate::Capture
         }
         _ => ComparisonUpdate::Keep,
     };
@@ -1324,7 +1319,7 @@ fn apply(
             let before = project.editor.document().save_point();
             let previous_source = project.editor.comparison_state();
             render = project.command(command)?;
-            if !matches!(compare, ComparisonUpdate::Capture | ComparisonUpdate::Align)
+            if !matches!(compare, ComparisonUpdate::Capture)
                 && project.editor.comparison_state() != previous_source
             {
                 compare = ComparisonUpdate::Source;
@@ -1418,7 +1413,7 @@ fn render_display(
 ) -> Result<Display, String> {
     let detail = detail.and_then(|[x, y, w, h]| Bounds::new(x, y, w, h).ok());
     let bounds = detail.unwrap_or_else(|| editor.document().crop());
-    let raster = (!matches!(compare, ComparisonUpdate::Capture | ComparisonUpdate::Align))
+    let raster = (!matches!(compare, ComparisonUpdate::Capture))
         .then(|| editor.preview(viewport, detail).map(|(_, raster)| raster))
         .transpose()?;
     let original = matches!(
@@ -1444,11 +1439,7 @@ fn render_display(
         } else {
             None
         };
-        Some(Comparison {
-            label: editor.comparison_label(),
-            raster,
-            overview,
-        })
+        Some(Comparison { raster, overview })
     };
     Ok(Display {
         raster,
@@ -1502,18 +1493,13 @@ fn present_display(window: &ComponentInstance, display: Display) -> UiResult {
             display.detail,
         )?;
     }
-    if let Some(Comparison {
-        label,
-        raster,
-        overview,
-    }) = display.comparison
-    {
+    if let Some(Comparison { raster, overview }) = display.comparison {
         if let Some(overview) = overview {
             let image = effect_image(overview.size, &overview.pixels)?;
-            view::comparison(window, image, false, &label)?;
+            view::comparison(window, image, false)?;
         }
         let image = effect_image(raster.size, &raster.pixels)?;
-        view::comparison(window, image, display.detail, &label)?;
+        view::comparison(window, image, display.detail)?;
     }
     Ok(())
 }
@@ -1538,7 +1524,6 @@ pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Va
         if key != PROJECT && !session.results.iter().any(|result| result.editor == key) {
             continue;
         }
-        let success = outcome.is_ok();
         match outcome {
             Ok(patch) => {
                 if opening {
@@ -1605,7 +1590,7 @@ pub(super) fn receive(session: &mut Session, window: &ComponentInstance, _: &[Va
         if let Some(index) = capture
             && session.retouch.active == Some(key)
         {
-            view::capture_finished(window, index, success)?;
+            view::capture_finished(window, index)?;
         }
     }
     Ok(())
@@ -1808,7 +1793,7 @@ pub(super) fn input(session: &mut Session, window: &ComponentInstance, args: &[V
             window.set_property("retouch-active-result", i32::try_from(index)?.into())?;
             Ok(())
         }
-        "capture" | "accept-suggestion" => {
+        "capture" | "suggest" => {
             session.retouch.request(window, Work::Input(input))?;
             window.set_property("retouch-active-result", (-1_i32).into())?;
             Ok(())
@@ -1948,6 +1933,85 @@ mod tests {
         let _written = next.persist(&path)?;
         if stamp.matches(&path) {
             return Err(std::io::Error::other("Replacement kept the previous stamp"));
+        }
+        Ok(())
+    }
+
+    /// A slow source search skips stale cursor positions without skipping explicit clicks.
+    /// # Errors
+    /// Returns an invalid workfile, reordered requests or unnecessary raster generation.
+    #[test]
+    fn retouch_replaces_only_pending_source_searches() -> Result<(), Box<dyn std::error::Error>> {
+        use super::{Affine, Bounds, CaptureCatalog, Input, OriginalCapture, Request, Work};
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("source.pancake");
+        let image = Arc::new(RgbImage::new(16, 16, vec![0.25; 768])?);
+        let mut document = Document::new(Arc::clone(&image), Bounds::new(0, 0, 16, 16)?)?;
+        let donor = document.add_donor("Near", image, Affine::IDENTITY)?;
+        document.set_capture_catalog(CaptureCatalog {
+            canvas: [0, 0, 16, 16],
+            resize_unregistered: false,
+            originals: vec![OriginalCapture {
+                name: "near.png".into(),
+                transform: Affine::IDENTITY.matrix(),
+                sampling: pancake::registration::Resampling::Bilinear,
+                projective_transform: None,
+                fingerprint: None,
+                embedded: Some(donor),
+            }],
+        })?;
+        std::fs::write(&path, document.save()?)?;
+        let (send, input) = std::sync::mpsc::channel();
+        let command = |work| Request {
+            document: 0,
+            viewport: [16, 16],
+            detail: None,
+            work,
+        };
+        send.send(command(Work::Open {
+            path,
+            originals: None,
+            cache: folder.path().into(),
+        }))?;
+        for (action, x) in [
+            ("suggest", 50.0),
+            ("suggest", 8.0),
+            ("capture", 0.0),
+            ("suggest", 9.0),
+        ] {
+            send.send(command(Work::Input(Input {
+                action: action.into(),
+                text: String::new(),
+                numbers: [x, 7.0, 0.0],
+                zoom: None,
+            })))?;
+        }
+        drop(send);
+        let report: super::Reporter = Arc::new(|_, _| {});
+        let mut replies = Vec::new();
+        super::run(&input, folder.path(), &report, |reply| {
+            replies.push(reply);
+            Ok(())
+        });
+        let [opened, selected, clicked, repeated] = replies.as_slice() else {
+            return Err("A queued cursor search was not replaced or a click was dropped".into());
+        };
+        if !opened.opening
+            || clicked.capture != Some(0_i32)
+            || !selected.outcome.as_ref().is_ok_and(|patch| {
+                !patch.dirty
+                    && patch.picture.as_ref().is_some_and(|image| {
+                        image.comparison.is_some()
+                            && image.original.is_none()
+                            && image.raster.is_none()
+                    })
+            })
+            || !repeated
+                .outcome
+                .as_ref()
+                .is_ok_and(|patch| !patch.dirty && patch.picture.is_none())
+        {
+            return Err(format!("Incorrect source selection or redraw: {replies:?}").into());
         }
         Ok(())
     }

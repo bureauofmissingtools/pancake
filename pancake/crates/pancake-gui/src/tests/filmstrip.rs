@@ -1191,6 +1191,29 @@ fn request_close_with_results(workspace: &ComponentInstance) -> Result<(), Box<d
     Ok(())
 }
 
+/// Use exact replacement for the solid-color capture fixtures, which have no texture.
+/// # Errors
+/// Returns a callback or worker publication failure.
+fn use_replace_brush(
+    window: &ComponentInstance,
+    events: &Receiver<Event>,
+) -> Result<(), Box<dyn Error>> {
+    drop(window.invoke(
+        "retouch-input",
+        &[
+            Value::String("mode".into()),
+            Value::String("pixels".into()),
+            0_i32.into(),
+            0_i32.into(),
+            0_i32.into(),
+            1_i32.into(),
+        ],
+    )?);
+    until(events, || {
+        Ok(window.get_property("retouch-brush-mode")? == Value::String("pixels".into()))
+    })
+}
+
 /// Preserve Retouch delivery while keeping a result-row export tied to the stack.
 /// # Errors
 /// Returns a routing or worker publication error.
@@ -1204,6 +1227,7 @@ fn exercise_retouch_export_routes(
         Ok(workspace.get_property("retouch-ready")? == Value::Bool(true))
     })?;
     check_project_options(workspace, receive, folder)?;
+    use_replace_brush(workspace, receive)?;
     drop(workspace.invoke(
         "retouch-input",
         &[
@@ -1293,7 +1317,7 @@ fn exercise_retouch_export_routes(
     Ok(())
 }
 
-/// Draw a small rectangular selection through the native edit dispatcher.
+/// Seed a small selection using the command supported by recorded CLI gestures.
 /// # Errors
 /// Returns a callback or editor update error.
 fn select_retouch_region(
@@ -1762,20 +1786,12 @@ fn retouch_native_pointer_selection_tracks_the_latest_click() -> Result<(), Box<
         let _painted = adapter.draw_if_needed(|renderer| {
             let _damage = renderer.render(&mut buffer, 2340);
         });
-        drop(window.invoke(
-            "retouch-input",
-            &[
-                Value::String("workspace-tool".into()),
-                Value::String("clone".into()),
-                0_i32.into(),
-                0_i32.into(),
-                0_i32.into(),
-                1_i32.into(),
-            ],
-        )?);
-        until(&events, || {
-            Ok(window.get_property("retouch-sampling")? == true.into())
-        })?;
+        if window.get_property("retouch-brush-mode")? != Value::String("detail".into()) {
+            return Err("A fresh Retouch session should select Texture.".into());
+        }
+        use_replace_brush(&window, &events)?;
+        // Simulate a wheel adjustment while a capture reply with the previous size is queued.
+        window.set_property("retouch-brush-size", 51_f32.into())?;
         let result = window.get_property("retouch-picture")?;
         let original = window.get_property("retouch-before-picture")?;
         for (x, index) in [(150.0, 1_i32), (250.0, 2_i32), (350.0, 3_i32)] {
@@ -1789,9 +1805,12 @@ fn retouch_native_pointer_selection_tracks_the_latest_click() -> Result<(), Box<
             Ok(window.get_property("retouch-requested-capture")? == (-1_i32).into())
         })?;
         if window.get_property("retouch-active-capture")? != 3_i32.into()
-            || window.get_property("retouch-tool")? != Value::String("brush".into())
+            || window.get_property("retouch-brush-size")? != 51_f32.into()
+            || window.get_property("retouch-brush-mode")? != Value::String("pixels".into())
         {
-            return Err("The last click must arm the requested source.".into());
+            return Err(
+                "The last click must arm the requested source without resetting the brush.".into(),
+            );
         }
         if window.get_property("retouch-picture")? != result
             || window.get_property("retouch-before-picture")? != original
