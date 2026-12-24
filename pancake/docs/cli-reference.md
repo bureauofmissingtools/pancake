@@ -434,7 +434,7 @@ Options:
           Locate moved original photos in this folder
 
       --mode <MODE>
-          Repair mode such as pixels, lighten, darken, detail, or restore
+          Repair mode such as pixels, selective_detail (Detail), detail (Texture), or restore
 
           [default: pixels]
 
@@ -451,7 +451,7 @@ Usage: pancake-cli retouch edit --output <OUTPUT> <PROJECT> stroke [OPTIONS] <GE
 
 Arguments:
   <GESTURE>
-          JSON file with tool, points, and optional donor, sample, size and exposure
+          JSON file with tool and points. Brush effect defaults to selective_detail (Detail). Use detail for Texture
 
 Options:
       --json

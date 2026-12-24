@@ -135,7 +135,7 @@ pub enum Mode {
     Lighten,
     /// Mix a donor only where it darkens the edited image.
     Darken,
-    /// Replace local donor detail while retaining broad tones.
+    /// Texture. Keep the original serialized name for older projects and CLI gestures.
     Detail,
     /// Match donor shading near the repair before blending.
     Seamless,
@@ -151,6 +151,26 @@ pub enum Mode {
     Tone,
     /// Bring back the unedited stack.
     Restore,
+    /// Detail. Transfer only stronger, locally supported source features.
+    SelectiveDetail,
+}
+
+impl Mode {
+    /// Effects that use a registered original as the brush source.
+    #[must_use]
+    pub const fn is_stack_brush(self) -> bool {
+        matches!(
+            self,
+            Self::SelectiveDetail
+                | Self::Pixels
+                | Self::Detail
+                | Self::Seamless
+                | Self::Lighten
+                | Self::Darken
+                | Self::Color
+                | Self::Luminance
+        )
+    }
 }
 
 /// Tone controls expressed in stable integer units.

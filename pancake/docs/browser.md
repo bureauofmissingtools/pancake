@@ -145,7 +145,8 @@ moves. Hold **period** to see the unedited stack and release it to paint again.
 ## Save and export Retouch edits
 
 [Retouch a finished stack](desktop.md#retouch-a-finished-stack) with the same
-brush modes and shortcuts as on desktop. **Texture** starts selected.
+brush modes and shortcuts as on desktop. **Detail** starts selected and
+uses sharper areas of the source. Choose **Texture** to copy softer detail too.
 Use two fingers to pan or pinch to zoom. Scroll the brush settings independently
 of the photo. In landscape, **Show controls** opens them beside the photo.
 A pressure-sensitive pen can control diameter through **Options**.

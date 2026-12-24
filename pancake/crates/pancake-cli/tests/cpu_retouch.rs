@@ -200,18 +200,31 @@ fn edit_brush_gesture_and_restore_history() -> Result<(), Box<dyn std::error::Er
     if rejected.status.success() || paint.exists() {
         return Err("An invalid gesture wrote a file.".into());
     }
-    let texture = root.path().join("texture.pancake");
-    std::fs::write(&gesture, br#"{"tool":"brush","donor":1,"points":[[0,0]]}"#)?;
-    let default_brush = edit(&project, &texture)
-        .arg("stroke")
-        .arg(&gesture)
-        .output()?;
-    if !default_brush.status.success() {
-        return Err(String::from_utf8(default_brush.stderr)?.into());
-    }
-    let textured = Document::read_project(std::fs::File::open(&texture)?)?;
-    if textured.repairs().first().map(|repair| repair.mode) != Some(Mode::Detail) {
-        return Err("A recorded gesture without an effect must default to Texture.".into());
+    for (name, effect, expected) in [
+        ("default", "", "selective_detail"),
+        ("texture", r#""effect":"detail","#, "detail"),
+        (
+            "detail",
+            r#""effect":"selective_detail","#,
+            "selective_detail",
+        ),
+    ] {
+        let target = root.path().join(format!("{name}.pancake"));
+        std::fs::write(
+            &gesture,
+            format!(r#"{{"tool":"brush",{effect}"donor":1,"points":[[0,0]]}}"#),
+        )?;
+        let output = edit(&project, &target)
+            .arg("stroke")
+            .arg(&gesture)
+            .output()?;
+        if !output.status.success() {
+            return Err(String::from_utf8(output.stderr)?.into());
+        }
+        let edited = Document::read_project(std::fs::File::open(&target)?)?;
+        if serde_json::to_value(edited.repairs().first().map(|repair| repair.mode))? != expected {
+            return Err(format!("Wrong brush mode for {name}.").into());
+        }
     }
     std::fs::write(
         &gesture,

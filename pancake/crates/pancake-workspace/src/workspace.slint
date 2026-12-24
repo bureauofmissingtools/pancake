@@ -19,7 +19,7 @@ component Rule inherits Rectangle {
 
 enum Glyph {
     none, folder, list, inspect, export, chevron, chevron-right, heart, plus, close, history,
-    brush, replace, blend, texture, lighten, darken, brightness, chroma, undo, redo,
+    brush, detail, replace, blend, texture, lighten, darken, brightness, chroma, undo, redo,
 }
 
 component IconLine inherits Path {
@@ -63,6 +63,10 @@ component ToolIcon inherits Rectangle {
     if root.glyph == Glyph.blend: IconLine {
         stroke: root.ink;
         commands: "M15 12a6.5 6.5 0 1 1-13 0a6.5 6.5 0 1 1 13 0M22 12a6.5 6.5 0 1 1-13 0a6.5 6.5 0 1 1 13 0";
+    }
+    if root.glyph == Glyph.detail: IconLine {
+        stroke: root.ink;
+        commands: "M3 8V3H8M16 3h5v5M21 16v5h-5M8 21H3v-5M12 6l1.5 4.5L18 12l-4.5 1.5L12 18l-1.5-4.5L6 12l4.5-1.5Z";
     }
     if root.glyph == Glyph.texture: IconLine {
         stroke: root.ink;
@@ -3087,9 +3091,9 @@ component BrushSettings inherits VerticalLayout {
         }
         DeskText { text: "px"; }
     }
-    if root.brush-mode == "detail" || root.brush-mode == "seamless": RetouchKnob {
+    if root.brush-mode == "selective_detail" || root.brush-mode == "detail" || root.brush-mode == "seamless": RetouchKnob {
         label: "Detail scale"; identifier: "retouch.radius"; minimum: 1; maximum: 64; value: root.settings.radius;
-        description: "Texture radius in image pixels.";
+        description: "Radius for comparing local detail in image pixels.";
         enabled: root.enabled;
         display: "\{round(self.value)} px";
         edit(v) => { root.adjust("radius", v); }
@@ -3837,9 +3841,9 @@ export component Workspace inherits Window {
     in property <int> retouch-active-result: -1;
     in property <[string]> retouch-versions;
     in property <[int]> retouch-version-ids;
-    in property <string> retouch-brush-mode: "detail";
+    in property <string> retouch-brush-mode: "selective_detail";
     pure function brush-label(mode: string) -> string {
-        return mode == "pixels" ? "Replace" : mode == "seamless" ? "Blend edges"
+        return mode == "selective_detail" ? "Detail" : mode == "pixels" ? "Replace" : mode == "seamless" ? "Blend edges"
             : mode == "detail" ? "Texture" : mode == "lighten" ? "Lighten"
             : mode == "darken" ? "Darken" : mode == "luminance" ? "Brightness only" : "Color only";
     }
@@ -4586,11 +4590,11 @@ export component Workspace inherits Window {
                 HorizontalLayout {
                     x: 0px;
                     width: parent.width;
-                    property <length> button-width: parent.width < 360px ? 30px : 34px;
+                    property <length> button-width: min(34px, (self.width - 46px) / 10);
                     padding-left: 8px;
                     padding-right: 8px;
                     spacing: 3px;
-                    if root.width >= 460px: HorizontalLayout {
+                    if root.width >= 476px: HorizontalLayout {
                         width: 78px;
                         spacing: 6px;
                         alignment: start;
@@ -4598,6 +4602,7 @@ export component Workspace inherits Window {
                         DeskText { text: "Brush"; font-weight: 600; }
                     }
                     for mode in [
+                        { id: "selective_detail", glyph: Glyph.detail },
                         { id: "pixels", glyph: Glyph.replace },
                         { id: "seamless", glyph: Glyph.blend },
                         { id: "detail", glyph: Glyph.texture },

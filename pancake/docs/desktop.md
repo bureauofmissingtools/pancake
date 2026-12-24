@@ -294,9 +294,15 @@ brackets can have intentional differences in brightness.
    finished image.
 
 **Choose what to copy.** Hover over a brush icon in the top bar to see its
-name. **Texture** starts selected. It replaces fine detail while keeping
-the result’s local shading. Texture and Blend edges keep repaired edges
-within the brightness range of the source and result at each pixel.
+name. **Detail** starts selected. It compares fine features and their
+surroundings in both panes, then paints where the source looks sharper.
+For example, brush across an insect’s eye to recover sharper facets while
+keeping those already in focus. Weak or conflicting detail may produce
+little or no change.
+
+Choose **Texture** to transfer fine detail even where the source is softer,
+while keeping the result’s local shading. Detail, Texture and Blend edges
+keep repaired edges within the brightness range of the two images.
 **Replace** copies the source pixels directly. **Blend edges** blends a
 patch into its surroundings.
 **Lighten** and **Darken** apply the source where it changes the result in
@@ -313,8 +319,11 @@ at the cursor or **R** to reuse its source.
 **Navigate and adjust.** Hold Space, Ctrl or Cmd over either image and
 drag to pan or scroll to zoom at the pointer. Both panes move together.
 In **Brush settings**, enter the diameter in image pixels and press Enter
-or use the slider. **Detail scale** sets the radius for Texture and Blend
-edges. Open **Options** to adjust hardness, flow, opacity and spacing or
+or use the slider. **Detail scale** sets the neighborhood radius for
+Detail, Texture and Blend edges. Detail always checks adjacent pixels and
+uses at least two pixels for its wider comparison. At 1 px, only the finest
+scale contributes to the edit. Open **Options** to adjust hardness, flow,
+opacity and spacing or
 enable **Pressure controls size** on a supported device.
 
 **Limit a repair.** When a project or quality finding has a selection,

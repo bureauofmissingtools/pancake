@@ -1786,8 +1786,8 @@ fn retouch_native_pointer_selection_tracks_the_latest_click() -> Result<(), Box<
         let _painted = adapter.draw_if_needed(|renderer| {
             let _damage = renderer.render(&mut buffer, 2340);
         });
-        if window.get_property("retouch-brush-mode")? != Value::String("detail".into()) {
-            return Err("A fresh Retouch session should select Texture.".into());
+        if window.get_property("retouch-brush-mode")? != Value::String("selective_detail".into()) {
+            return Err("A fresh Retouch session should select Detail.".into());
         }
         use_replace_brush(&window, &events)?;
         // Simulate a wheel adjustment while a capture reply with the previous size is queued.
