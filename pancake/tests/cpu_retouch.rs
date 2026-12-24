@@ -1731,3 +1731,197 @@ fn retouch_tile_cache_matches_fresh_composite() -> Result<(), String> {
     edit_command(&mut editor, "cancel", "", [0.0; 3])?;
     check(&editor)
 }
+
+/// Render an opaque repair on a one-row stack with an explicit detail scale.
+/// # Errors
+/// Returns invalid test geometry or a failed render.
+fn brush_strip(
+    stack: &[[f32; 3]],
+    source: &[[f32; 3]],
+    mode: Mode,
+    encoding: Encoding,
+) -> Result<Document, String> {
+    use pancake::retouch::{Mask, Settings};
+    let crop = Bounds::new(0, 0, stack.len(), 1)?;
+    let image =
+        |row: &[[f32; 3]]| RgbImage::new(row.len(), 1, row.as_flattened().to_vec()).map(Arc::new);
+    let mut document = Document::with_encoding(image(stack)?, crop, encoding)?;
+    let donor =
+        document.add_with_encoding("Aligned", image(source)?, Affine::IDENTITY, encoding)?;
+    let settings = Settings {
+        radius: 1,
+        ..Settings::default()
+    };
+    document.apply("Paint", donor, mode, settings, Mask::full(crop))?;
+    Ok(document)
+}
+
+/// An in-focus edge shared by both images must never be sharpened on repaint.
+/// # Errors
+/// Returns a changed sample or a failed render.
+#[test]
+fn brush_identical_registered_detail_is_unchanged() -> Result<(), String> {
+    let row = [[0.01, 0.02, 0.03], [0.45, 0.32, 0.19], [1.0, 0.95, 0.84]];
+    for mode in [
+        Mode::Detail,
+        Mode::Seamless,
+        Mode::Heal,
+        Mode::Luminance,
+        Mode::Color,
+        Mode::Pixels,
+        Mode::Lighten,
+        Mode::Darken,
+        Mode::Clone,
+        Mode::Restore,
+    ] {
+        let document = brush_strip(&row, &row, mode, Encoding::Encoded)?;
+        if document.render()?.samples() != row.as_flattened() {
+            return Err(format!("{mode:?} changed a matching edge"));
+        }
+    }
+    Ok(())
+}
+
+/// A sharp source over a blurred boundary should resolve detail without a black rim
+/// or a bright fringe, even after overlapping strokes and at a crop boundary.
+/// # Errors
+/// Returns a failed render, contrast overshoot or missing texture.
+#[test]
+fn brush_edge_stays_between_source_and_result() -> Result<(), String> {
+    let stack = [0.03, 0.20, 0.55, 0.80, 0.82].map(|v| [v; 3]);
+    let source = [0.02, 0.02, 0.85, 0.87, 0.89].map(|v| [v; 3]);
+    for encoding in [Encoding::Linear, Encoding::Encoded] {
+        for mode in [
+            Mode::Seamless,
+            Mode::Heal,
+            Mode::Detail,
+            Mode::Luminance,
+            Mode::Color,
+            Mode::Pixels,
+            Mode::Lighten,
+            Mode::Darken,
+        ] {
+            let mut document = brush_strip(&stack, &source, mode, encoding)?;
+            for pass in 1_u8..=2 {
+                let result = document.render()?;
+                for ((&value, &before), &sample) in result
+                    .samples()
+                    .iter()
+                    .zip(stack.as_flattened())
+                    .zip(source.as_flattened())
+                {
+                    if !(before.min(sample) - 1e-6..=before.max(sample) + 1e-6).contains(&value) {
+                        return Err(format!(
+                            "{mode:?} pass {pass} gave {value} outside {before} and {sample}"
+                        ));
+                    }
+                }
+                if mode == Mode::Detail && result.samples().get(6).is_none_or(|v| *v <= 0.6) {
+                    return Err("Texture failed to bring back the edge.".into());
+                }
+                if pass == 1 {
+                    document.paint(
+                        "Repaint",
+                        1,
+                        mode,
+                        Brush::hard(12),
+                        &[Dab::at(2.0, 0.0, 1.0)?],
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Replace the stack's fine detail while retaining its own broad brightness.
+/// # Errors
+/// Returns a missing or incorrect local tone match.
+#[test]
+fn brush_texture_replaces_existing_detail_at_the_requested_scale() -> Result<(), String> {
+    let stack = [0.4, 0.52, 0.58].map(|v| [v; 3]);
+    let source = [0.65, 0.85, 0.9].map(|v| [v; 3]);
+    let document = brush_strip(&stack, &source, Mode::Detail, Encoding::Linear)?;
+    let center =
+        document.render_region(Bounds::new(1, 0, 1, 1)?, pancake::retouch::View::Result)?;
+    // Source detail is 0.85 - 0.80, destination shading is 0.50.
+    if center
+        .image
+        .samples()
+        .iter()
+        .any(|&v| (v - 0.55).abs() > 1e-6)
+    {
+        return Err(format!(
+            "Wrong texture transfer {:?}",
+            center.image.samples()
+        ));
+    }
+    Ok(())
+}
+
+/// Transferring one color component must not generate clipped shadows or highlights.
+/// # Errors
+/// Returns a failed render, lost luminance or out-of-range channel.
+#[test]
+fn brush_color_transfer_preserves_brightness_in_gamut() -> Result<(), String> {
+    let color = [[0.90, 0.10, 0.10]; 2];
+    let gray = [[0.04; 3], [0.95; 3]];
+    for (mode, base, donor) in [(Mode::Color, gray, color), (Mode::Luminance, color, gray)] {
+        let document = brush_strip(&base, &donor, mode, Encoding::Linear)?;
+        let result = document.render()?;
+        for (&[r, g, b], [target, ..]) in result.samples().as_chunks::<3>().0.iter().zip(gray) {
+            let light = r.mul_add(0.2126, g.mul_add(0.7152, b * 0.0722));
+            if (light - target).abs() > 1e-6
+                || [r, g, b].iter().any(|v| !(0.0..=1.0).contains(v))
+                || r <= g
+            {
+                return Err(format!("{mode:?} produced {r} {g} {b} at {target}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Red and green can change in opposite directions while brightness barely moves.
+/// # Errors
+/// Returns a false brightness edge from independent channel corrections.
+#[test]
+fn brush_colored_edges_do_not_overshoot_luminance() -> Result<(), String> {
+    let stack = [[0.5; 3]; 3];
+    let source = [[0.5, 0.2, 0.5], [0.85, 0.40, 0.5], [0.5, 0.2, 0.5]];
+    let light = |[r, g, b]: [f32; 3]| r.mul_add(0.2126, g.mul_add(0.7152, b * 0.0722));
+    for mode in [Mode::Detail, Mode::Seamless, Mode::Heal] {
+        let result = brush_strip(&stack, &source, mode, Encoding::Linear)?.render()?;
+        for ((&pixel, before), sample) in result
+            .samples()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(stack)
+            .zip(source)
+        {
+            let (a, b) = (light(before), light(sample));
+            if !(a.min(b) - 1e-6..=a.max(b) + 1e-6).contains(&light(pixel)) {
+                return Err(format!("{mode:?} made a false edge at {pixel:?}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One covered pixel cannot establish a detail residual or a shading difference.
+/// # Errors
+/// Returns an unmeasured brightness change on the edge of a donor.
+#[test]
+fn brush_insufficient_support_preserves_input() -> Result<(), String> {
+    for mode in [Mode::Detail, Mode::Seamless, Mode::Heal] {
+        let stack = [[0.1; 3], [0.3; 3]];
+        let document = brush_strip(&stack, &[[0.9; 3]], mode, Encoding::Encoded)?;
+        if document.render()?.samples() != stack.as_flattened() {
+            return Err(format!(
+                "{mode:?} copied brightness without matching neighbors"
+            ));
+        }
+    }
+    Ok(())
+}

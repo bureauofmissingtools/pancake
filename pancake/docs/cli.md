@@ -282,7 +282,9 @@ Brush gestures can include `hardness`, `flow`, `opacity` and `spacing` as
 percentages, and `radius` in image pixels for detail or healing. The stack
 brush accepts `effect` values of `pixels`, `seamless`, `detail`, `lighten`,
 `darken`, `luminance` and `color`. If you omit `effect` from a brush stroke,
-it defaults to `detail` (Texture), just as in the viewer. Set `"effect":"pixels"`
+it defaults to `detail` (Texture), just as in the viewer. Texture replaces
+fine detail at the selected radius. Both `detail` and `seamless` limit edge
+contrast to the source and result at each pixel. Set `"effect":"pixels"`
 for direct replacement. The `history` array in `retouch inspect`
 lists actions by revision number. Use `--revision` to revisit an earlier edit.
 

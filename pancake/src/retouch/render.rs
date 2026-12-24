@@ -574,6 +574,13 @@ impl PreparedRepair<'_> {
         let Some(raw) = raw else {
             return Ok(None);
         };
+        // Matching source pixels need no transfer, including an ICC round trip.
+        if self.same_encoding
+            && raw.map(f32::to_bits) == rgb.map(f32::to_bits)
+            && settings.tone == Tone::default()
+        {
+            return Ok(None);
+        }
         if weight >= 1.0
             && self.same_encoding
             && settings.tone == Tone::default()
@@ -589,29 +596,61 @@ impl PreparedRepair<'_> {
             Mode::Lighten if luminance(donor) <= luminance(current) => return Ok(None),
             Mode::Darken if luminance(donor) >= luminance(current) => return Ok(None),
             Mode::Detail | Mode::Seamless | Mode::Heal => {
-                let extent = f32::from(settings.radius);
-                let low = donor_mean(self.donor, donor_color, source, extent)?.unwrap_or(donor);
-                let basis = if mode == Mode::Detail {
-                    current
-                } else {
-                    tile_mean(
-                        tile.ok_or("Missing repair neighborhood.")?,
-                        output,
-                        point,
-                        extent,
-                    )?
-                    .unwrap_or(current)
+                let Some(shading) = self.shading_difference(
+                    tile.ok_or("Missing repair neighborhood.")?,
+                    output,
+                    donor_color,
+                    point,
+                )?
+                else {
+                    return Ok(None);
                 };
-                adjusted_detail(basis, donor, low, mode)
+                transfer_detail(current, donor, shading, mode)
             }
-            Mode::Luminance => shift_color(current, luminance(donor) - luminance(current)),
-            Mode::Color => shift_color(donor, luminance(current) - luminance(donor)),
+            Mode::Luminance => with_brightness(current, luminance(donor)),
+            Mode::Color => with_brightness(donor, luminance(current)),
             _ => donor,
         };
         if settings.tone != Tone::default() && mode != Mode::Restore {
             replacement = tone(replacement, settings.tone);
         }
+        if replacement.map(f32::to_bits) == current.map(f32::to_bits) {
+            return Ok(None);
+        }
         output.encode(mix(current, replacement, weight)).map(Some)
+    }
+
+    /// Mean source minus input over the same covered, unsaturated taps. Sampling
+    /// the two neighborhoods independently biases the match near crop edges.
+    ///
+    /// # Errors
+    /// Returns a donor read or color conversion failure.
+    fn shading_difference(
+        &self,
+        tile: &Tile,
+        output: &Color,
+        color: &Color,
+        point: [f32; 2],
+    ) -> Result<Option<Pixel>, String> {
+        let settings = self.repair.settings;
+        neighborhood_mean(point, f32::from(settings.radius), |[x, y]| {
+            let Some(target) = x
+                .to_usize()
+                .zip(y.to_usize())
+                .and_then(|(x, y)| tile.at(x, y))
+            else {
+                return Ok(None);
+            };
+            let Some(source) = donor_color(self.donor, source_point(settings, [x, y]))? else {
+                return Ok(None);
+            };
+            if saturated(output, target) || saturated(color, source) {
+                return Ok(None);
+            }
+            let [r, g, b] = color.linear(source)?;
+            let [tr, tg, tb] = output.linear(target)?;
+            Ok(Some([r - tr, g - tg, b - tb]))
+        })
     }
 }
 
@@ -637,7 +676,7 @@ fn expand(region: Bounds, clip: Bounds, radius: usize) -> Result<Bounds, String>
 /// Neighborhood support for modes that read adjacent repair-input samples.
 fn radius(repair: &Repair) -> usize {
     match repair.mode {
-        Mode::Heal | Mode::Seamless => usize::from(repair.settings.radius),
+        Mode::Detail | Mode::Heal | Mode::Seamless => usize::from(repair.settings.radius),
         _ => 0,
     }
 }
@@ -752,9 +791,26 @@ fn luminance([r, g, b]: Pixel) -> f32 {
     r.mul_add(0.2126, g.mul_add(0.7152, b * 0.0722))
 }
 
-/// Add luminance without scaling chromatic differences.
-fn shift_color(pixel: Pixel, shift: f32) -> Pixel {
-    pixel.map(|value| value + shift)
+/// Shift brightness without clipping individual channels. Reduce chroma only
+/// as much as needed to fit, retaining extended-range values already present.
+fn with_brightness(pixel: Pixel, target: f32) -> Pixel {
+    let light = luminance(pixel);
+    let min = pixel.into_iter().fold(f32::INFINITY, f32::min);
+    let max = pixel.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    let mut scale = 1.0_f32;
+    if light > min {
+        scale = scale.min((target - min.min(0.0)) / (light - min));
+    }
+    if max > light {
+        scale = scale.min((max.max(1.0) - target) / (max - light));
+    }
+    let floor = min.min(0.0).min(target);
+    let ceiling = max.max(1.0).max(target);
+    pixel.map(|value| {
+        (value - light)
+            .mul_add(scale.max(0.0), target)
+            .clamp(floor, ceiling)
+    })
 }
 
 /// Bounded neighborhood probe for texture transfer and local shading.
@@ -782,62 +838,74 @@ fn donor_mean(
     point: [f32; 2],
     step: f32,
 ) -> Result<Option<Pixel>, String> {
-    let pixels = neighbors(point, step)
-        .into_iter()
-        .map(|point| donor_color(asset, point))
-        .collect::<Result<Vec<_>, _>>()?;
-    mean(pixels.into_iter().flatten(), color)
+    neighborhood_mean(point, step, |tap| {
+        donor_color(asset, tap)?
+            .filter(|&rgb| !saturated(color, rgb))
+            .map(|rgb| color.linear(rgb))
+            .transpose()
+    })
 }
 
-/// Average covered input samples in the common working space.
+/// Exclude clipped highlights from local shading estimates for encoded images.
+fn saturated(color: &Color, rgb: Pixel) -> bool {
+    !matches!(color, Color::Linear) && rgb.iter().any(|&value| value >= 0.998)
+}
+
+/// Average matching linear samples without allocating per pixel. A single
+/// sample cannot establish local shading, so leave the pixel alone in that case.
 ///
 /// # Errors
-/// Returns a color conversion failure.
-fn tile_mean(
-    tile: &Tile,
-    color: &Color,
+/// Propagates missing storage or invalid profile conversions.
+fn neighborhood_mean(
     point: [f32; 2],
     step: f32,
+    mut read: impl FnMut([f32; 2]) -> Result<Option<Pixel>, String>,
 ) -> Result<Option<Pixel>, String> {
-    mean(
-        neighbors(point, step)
-            .into_iter()
-            .filter_map(|[x, y]| tile.at(x.to_usize()?, y.to_usize()?)),
-        color,
-    )
-}
-
-/// Mean of eligible neighborhood samples. Values near saturation are excluded from matching.
-///
-/// # Errors
-/// Returns a color conversion failure.
-fn mean(pixels: impl Iterator<Item = Pixel>, color: &Color) -> Result<Option<Pixel>, String> {
     let mut totals = [0.0; 3];
     let mut count = 0.0;
-    for rgb in pixels {
-        if matches!(color, Color::Srgb | Color::Icc { .. })
-            && rgb.iter().any(|&value| value >= 0.998)
-        {
-            continue;
+    for tap in neighbors(point, step) {
+        if let Some(sample) = read(tap)? {
+            for (sum, value) in totals.iter_mut().zip(sample) {
+                *sum += value;
+            }
+            count += 1.0;
         }
-        for (sum, value) in totals.iter_mut().zip(color.linear(rgb)?) {
-            *sum += value;
-        }
-        count += 1.0;
     }
     Ok((count >= 2.0).then(|| totals.map(|total| total / count)))
 }
 
-/// Recombine donor texture with the input's low-frequency color.
-fn adjusted_detail(target: Pixel, donor: Pixel, low: Pixel, mode: Mode) -> Pixel {
-    if mode == Mode::Detail {
-        return shift_color(target, luminance(donor) - luminance(low));
+/// Replace existing detail with source detail, never add the two. Limit the
+/// correction at edges where the estimated shading crosses a subject boundary.
+fn transfer_detail(current: Pixel, donor: Pixel, shading: Pixel, mode: Mode) -> Pixel {
+    let base = luminance(current);
+    let source = luminance(donor);
+    let low = base.min(source);
+    let high = base.max(source);
+    let shift = (source - luminance(shading)).clamp(low, high) - base;
+    let channel = |a: f32, b: f32, difference: f32| {
+        let value = if mode == Mode::Detail {
+            a + shift
+        } else {
+            b - difference
+        };
+        value.clamp(a.min(b), a.max(b))
+    };
+    let result = [
+        channel(current[0], donor[0], shading[0]),
+        channel(current[1], donor[1], shading[1]),
+        channel(current[2], donor[2], shading[2]),
+    ];
+    // Opposing channel changes can create a false brightness edge even when
+    // each channel is bounded. Limit the correction along the same RGB line.
+    let light = luminance(result);
+    if light < low || light > high {
+        return mix(
+            current,
+            result,
+            ((source - base) / (light - base)).clamp(0.0, 1.0),
+        );
     }
-    [
-        target[0] + (donor[0] - low[0]),
-        target[1] + (donor[1] - low[1]),
-        target[2] + (donor[2] - low[2]),
-    ]
+    result
 }
 
 /// Apply the editor's masked numeric tone controls.
