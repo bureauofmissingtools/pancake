@@ -238,6 +238,11 @@ impl SourceViewer {
         }
         if let Some(index) = anchor {
             self.warm(paths, index, size, false)?;
+            // The GPU window can publish its physical viewport while the
+            // renderer is still starting. Release decoders before first paint.
+            if window.window().has_winit_window() {
+                self.0.laid_out();
+            }
         }
         Ok(())
     }

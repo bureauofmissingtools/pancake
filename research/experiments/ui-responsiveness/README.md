@@ -93,3 +93,5 @@ bash scripts/build-web.sh
 To record process memory on Linux, add `--rss` to a desktop invocation. Its final `rss` event contains the peak resident size in KiB for the GUI child.
 
 The browser probe serves the built worker and Wasm on loopback. After the worker reports its version, it requests the first fitted image, eight neighbors and nine thumbnails. Each run starts a fresh worker. IDs 0–8 are fitted images and 100–108 are thumbnails. The probe verifies each RGBA buffer and its dimensions. It measures worker replies, excluding Slint and presentation.
+
+To include GPU initialization and the normal desktop renderer, add `--default-renderer` to the cold command. This removes the forced Slint backend from the child environment. Keep those traces in a separate output directory. Use four launches per method at 33 ms and 1×, then three each at 17 ms and 1× and at 33 ms and 2×. Record the GPU, display server and driver environment when comparing machines.

@@ -163,6 +163,8 @@ def measure(args):
             SLINT_BACKEND="winit-software",
             SLINT_SCALE_FACTOR=str(args.scale),
         )
+        if args.default_renderer:
+            env.pop("SLINT_BACKEND")
         env.pop("WAYLAND_DISPLAY", None)
         trace = Trace(args.directory, args.scale)
         with subprocess.Popen([args.binary, *files], env=env) as app:
@@ -187,6 +189,11 @@ if __name__ == "__main__":
         "--rss",
         action="store_true",
         help="Report the child peak resident size in KiB in a final rss event.",
+    )
+    parser.add_argument(
+        "--default-renderer",
+        action="store_true",
+        help="Allow the GUI to select its normal rendering backend.",
     )
     parser.add_argument("--binary", default="target/release/pancake-gui")
     parser.add_argument("--original-display", required=True)
