@@ -804,7 +804,7 @@ fn closing_background_project_preserves_active_tab() -> Result<(), Box<dyn Error
             let state = profile.path().join("stack-session.json");
             super::session::configure(
                 workspace,
-                &[],
+                super::session::Startup::new(&[]),
                 profile.path(),
                 pancake::job::Options::default(),
                 false,

@@ -2,6 +2,7 @@
 
 import json
 import os
+import resource
 import select
 import subprocess
 import tempfile
@@ -110,19 +111,25 @@ class Trace:
         xtest.fake_input(self.d, X.KeyRelease, code)
         self.d.flush()
 
-    def run(self, mode, interval):
-        self.listen(self.start + 30, lambda: self.frame == 0 and len(self.tiles) == 9)
+    def run(self, mode, interval, cold):
+        self.listen(
+            self.start + 30, lambda: self.frame == 0 and (cold or len(self.tiles) == 9)
+        )
         self.move(450, 320)
         xtest.fake_input(self.d, X.ButtonPress, 1)
         xtest.fake_input(self.d, X.ButtonRelease, 1)
         self.d.flush()
-        self.listen(time.perf_counter() + 1.5)
         last = 0
-        for label, indices in [
+        phases = [
             ("adjacent", [1, 0] * 5),
             ("forward", range(1, 9)),
             ("reverse", range(7, -1, -1)),
-        ]:
+        ]
+        if cold:
+            phases = [("forward", range(1, 9))]
+        else:
+            self.listen(time.perf_counter() + 1.5)
+        for label, indices in phases:
             self.log("phase", label)
             start = time.perf_counter()
             for step, index in enumerate(indices):
@@ -134,8 +141,11 @@ class Trace:
                     self.move(183 + 109 * index, 653)
                 last = index
             self.listen(time.perf_counter() + 5, lambda goal=last: self.frame == goal)
-            self.listen(time.perf_counter() + 1.5)
+            if not cold:
+                self.listen(time.perf_counter() + 1.5)
         self.log("phase", "end")
+        if cold:
+            self.listen(self.start + 30, lambda: len(self.tiles) == 9)
         return self.events
 
 
@@ -153,11 +163,13 @@ def measure(args):
             SLINT_BACKEND="winit-software",
             SLINT_SCALE_FACTOR=str(args.scale),
         )
+        if args.default_renderer:
+            env.pop("SLINT_BACKEND")
         env.pop("WAYLAND_DISPLAY", None)
         trace = Trace(args.directory, args.scale)
         with subprocess.Popen([args.binary, *files], env=env) as app:
             try:
-                return trace.run(args.mode, args.interval)
+                return trace.run(args.mode, args.interval, args.cold)
             finally:
                 app.terminate()
 
@@ -168,6 +180,31 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["key", "mouse"])
     parser.add_argument("interval", type=int, choices=[17, 33, 50, 100, 250])
     parser.add_argument("--scale", type=int, default=1, choices=[1, 2])
+    parser.add_argument(
+        "--cold",
+        action="store_true",
+        help="Sweep immediately after the first photograph paints.",
+    )
+    parser.add_argument(
+        "--rss",
+        action="store_true",
+        help="Report the child peak resident size in KiB in a final rss event.",
+    )
+    parser.add_argument(
+        "--default-renderer",
+        action="store_true",
+        help="Allow the GUI to select its normal rendering backend.",
+    )
     parser.add_argument("--binary", default="target/release/pancake-gui")
     parser.add_argument("--original-display", required=True)
-    print(json.dumps(measure(parser.parse_args())))
+    args = parser.parse_args()
+    events = measure(args)
+    if args.rss:
+        events.append(
+            [
+                events[-1][0],
+                "rss",
+                resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+            ]
+        )
+    print(json.dumps(events))

@@ -856,6 +856,9 @@ for (const failure of ["blocked", "load error", "Wasm failure"]) {
                         worker.onerror = event => reject(new Error(event.message));
                         worker.onmessage = ({ data }) => {
                             if (data.type === "unavailable") {
+                                const nearby = { type: "preview", id: 5, file, viewport: [144, 96] };
+                                worker.postMessage({ type: "warm-previews", requests: [nearby] });
+                                worker.postMessage({ ...nearby, target: "hover" });
                                 worker.postMessage({ type: "thumbnail", id: 1, file });
                                 if (${failure === "load error"}) {
                                     worker.postMessage({ type: "thumbnail", id: 2, file });
@@ -867,7 +870,7 @@ for (const failure of ["blocked", "load error", "Wasm failure"]) {
                                 reject(new Error(data.message));
                             } else if (data.bytes) {
                                 images[data.id] = [data.type, data.bytes.length];
-                                if (images[1] && images[3] && images[4]) resolve(images);
+                                if (images[1] && images[3] && images[4] && images[5]) resolve(images);
                             }
                         };
                     });
@@ -878,6 +881,7 @@ for (const failure of ["blocked", "load error", "Wasm failure"]) {
         `);
         assert.deepEqual(sizes, {
             1: ["thumbnail", 96 * 64 * 4], 3: ["preview", 192 * 128 * 4], 4: ["thumbnail", 96 * 64 * 4],
+            5: ["preview", 144 * 96 * 4],
         });
     });
 }
@@ -4407,6 +4411,57 @@ test("recent folders open independent brackets and clearing history preserves th
     assert.deepEqual(failures, []);
 });
 
+
+test("a cold sweep shares fitted previews with the thumbnail worker", { timeout: 40_000 }, async t => {
+    const { evaluate, failures } = await openBrowser(t, undefined, softwareWebGpu, "/fixtures/focus-far.png", {
+        respond(path, response, data, contentType) {
+            if (!path.endsWith("/worker.js")) return false;
+            response.writeHead(200, { "Content-Type": contentType }).end(`
+                const readForTest = File.prototype.arrayBuffer;
+                File.prototype.arrayBuffer = function () {
+                    postMessage({ type: "read-photo" });
+                    return readForTest.call(this);
+                };
+                const deliverForTest = self.postMessage.bind(self);
+                self.postMessage = (reply, transfer) => deliverForTest({ ...reply, nested: reply.nested ?? location.search === "?sources" }, transfer);
+            ` + data.toString("utf8"));
+            return true;
+        },
+    });
+    const replies = await evaluate(`
+        (async () => {
+            const file = new File([await (await fetch("/fixtures/focus-far.png")).blob()], "frame.png");
+            const worker = new Worker(runtimeAsset("worker.js"));
+            const preview = id => ({ type: "preview", id, file, sourceId: id, viewport: [144, 96] });
+            try {
+                return await new Promise((resolve, reject) => {
+                    const seen = {};
+                    let reads = 0;
+                    worker.onerror = event => reject(new Error(event.message));
+                    worker.onmessage = ({ data }) => {
+                        if (data.type.endsWith("-error")) reject(new Error(data.message));
+                        if (data.type === "read-photo") reads++;
+                        if (!data.bytes) return;
+                        seen[data.id] = [data.nested, data.previewWidth, data.previewHeight];
+                        if (Object.keys(seen).length === 4) resolve({ ...seen, reads });
+                    };
+                    worker.postMessage({ ...preview(1), target: "source" });
+                    worker.postMessage({ type: "warm-previews", requests: [preview(2), preview(3)] });
+                    worker.postMessage({ ...preview(3), target: "hover" });
+                    worker.postMessage({ type: "thumbnail", id: 4, sourceId: 1, file });
+                });
+            } finally {
+                worker.terminate();
+            }
+        })()
+    `);
+    assert.equal(replies.reads, 3);
+    assert.deepEqual(replies[1], [false, 144, 96]);
+    assert.deepEqual(replies[2], [false, 144, 96]);
+    assert.deepEqual(replies[3], [true, 144, 96]);
+    assert.deepEqual(replies[4].slice(1), [96, 64]);
+    assert.deepEqual(failures, []);
+});
 
 test("the real Wasm worker supplies separate thumbnail and high-DPI viewer rasters", { timeout: 40_000 }, async (t) => {
     const { evaluate, failures } = await openBrowser(t);

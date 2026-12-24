@@ -477,6 +477,7 @@ impl BrowserImage {
             .preview_at(self.result.crop(), [width, height])
             .map_err(js_error)?;
         Ok(BrowserPreview {
+            thumbnail: None,
             width,
             height,
             sample_size: [width, height],
@@ -510,6 +511,7 @@ impl BrowserImage {
         let raster = result_export::preview(&self.result, artifact).map_err(js_error)?;
         let [width, height] = raster.size;
         Ok(BrowserPreview {
+            thumbnail: None,
             width,
             height,
             sample_size: [width, height],
@@ -646,6 +648,8 @@ impl BrowserScene {
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct BrowserPreview {
+    /// Optional filmstrip image from the same original as a fitted preview.
+    thumbnail: Option<Box<Self>>,
     /// Encoded source preview or raw grayscale RGBA transferred once.
     bytes: Vec<u8>,
     /// Width of the represented image.
@@ -670,6 +674,12 @@ impl BrowserPreview {
         self.sample_size.to_vec()
     }
 
+    /// Transfer the companion tile once, if the fitted request included one.
+    #[must_use]
+    pub fn take_thumbnail(&mut self) -> Option<Self> {
+        self.thumbnail.take().map(|tile| *tile)
+    }
+
     /// Transfer the bounded preview without retaining an extra Wasm copy.
     pub fn take_bytes(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.bytes)
@@ -677,6 +687,9 @@ impl BrowserPreview {
 }
 
 /// Decode one source and return a bounded display preview.
+///
+/// True requests a tile, false requests a viewer raster, and an omitted
+/// thumbnail flag requests both from the same decode.
 ///
 /// # Errors
 /// Returns file read, decoding or preview errors.
@@ -687,7 +700,7 @@ impl BrowserPreview {
 )]
 pub async fn preview_file(
     file: File,
-    thumbnail: bool,
+    thumbnail: Option<bool>,
     width: u32,
     height: u32,
     rgba: Option<bool>,
@@ -703,7 +716,7 @@ pub async fn preview_file(
             .try_into()
             .map_err(|_| JsValue::from_str("Invalid preview rectangle."))?;
         source.region(bounds, viewport)
-    } else if thumbnail {
+    } else if thumbnail == Some(true) {
         source.sample(Quality::Thumbnail)
     } else if inspect.unwrap_or(false) || viewport.contains(&0) {
         source.sample(display_quality(viewport))
@@ -711,13 +724,17 @@ pub async fn preview_file(
         source.sample(Quality::Fit(viewport))
     }
     .map_err(js_error)?;
-    transport(
-        raster,
-        usize::try_from(w).map_err(js_error)?,
-        usize::try_from(h).map_err(js_error)?,
-        rgba.unwrap_or(false),
-    )
-    .map_err(js_error)
+    let width = usize::try_from(w).map_err(js_error)?;
+    let height = usize::try_from(h).map_err(js_error)?;
+    let raw = rgba.unwrap_or(false);
+    let mut preview = transport(raster, width, height, raw).map_err(js_error)?;
+    if thumbnail.is_none() {
+        let tile = source.sample(Quality::Thumbnail).map_err(js_error)?;
+        preview.thumbnail = Some(Box::new(
+            transport(tile, width, height, raw).map_err(js_error)?,
+        ));
+    }
+    Ok(preview)
 }
 
 /// Sample the same display raster for both the Slint transport and encoded preview callers.
@@ -752,6 +769,7 @@ fn transport(
         raster.png()?
     };
     Ok(BrowserPreview {
+        thumbnail: None,
         bytes,
         width,
         height,

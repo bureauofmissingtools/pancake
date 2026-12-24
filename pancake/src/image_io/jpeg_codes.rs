@@ -78,7 +78,7 @@ pub fn decode_camera_codes(name: &str, bytes: Vec<u8>) -> Result<Option<CameraCo
     {
         return Ok(None);
     }
-    let (image, profile, _) = read_raster(&mut stream, Some(ImageFormat::Jpeg))?;
+    let (image, profile, _) = read_raster(&mut stream, Some(ImageFormat::Jpeg), super::MAX_PIXELS)?;
     let DynamicImage::ImageRgb8(image) = image else {
         return Ok(None);
     };

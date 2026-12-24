@@ -61,3 +61,37 @@ frames=("$d"/{large,portrait,tagged,small}/00.jpg "$d/tiff/00.tif")
 ```
 
 The native probe links against the release GUI build's core library. To repeat the audit on `f90a7a70`, copy the probes to that checkout and pass `--baseline` to `build-stages.py`. The baseline used `Raster::source` for a viewer miss and full float decoding for a tile. The new probe calls `Source::open` independently for each stage so a shared tile and viewer decode in the running app can cost less than the sum. It emits file, stage, width, height and microseconds. The `fit` comparison supplies the photograph's physical bounds for these 3:2 and 2:3 fixtures. It only times sampling an already decoded image. The browser probe runs the packaged source worker in headless Chrome with requests fulfilled locally, and emits file, stage, zero-based run, width, height and milliseconds. For each file and stage discard the first of six trials and take the median of the other five. Neither probe measures presentation latency.
+
+### Freshly opened stacks
+
+The [cold measurements](cold.md) start the first input immediately after the first photograph appears. Use the same fixtures and Python environment above. Build each revision separately and pass its release binary to the same probe. Each launch uses a fresh application cache. The OS can still cache file data.
+
+```bash
+cargo build --locked --release -p pancake-gui
+binary=target/release/pancake-gui
+out=$(mktemp -d ../artifacts/cold.XXXXXXXX)
+cold_trace() {
+    xvfb-run -a -s '-screen 0 2560x1600x24' "$py" "$r/scrub.py" "$d/$1" "$2" "$3" \
+        --cold --scale "$4" --binary "$binary" --original-display "${DISPLAY-}" > "$out/$1-$2-$3-$4-$5.json"
+}
+for n in {1..10}; do
+    for mode in key mouse; do cold_trace large "$mode" 33 1 "$n"; done
+done
+for mode in key mouse; do
+    for n in 1 2 3; do
+        for stack in portrait tiff tagged small n4096; do cold_trace "$stack" "$mode" 33 1 "$n"; done
+        cold_trace large "$mode" 33 2 "$n"
+        cold_trace large "$mode" 17 1 "$n"
+        cold_trace large "$mode" 100 1 "$n"
+    done
+done
+"$py" "$r/summarize.py" "$out"/*.json > "$out/summary.csv"
+bash scripts/build-web.sh
+"$py" "$r/cold_worker.py" target/web/runtime/* "$d/large" 5 > "$out/worker.csv"
+```
+
+To record process memory on Linux, add `--rss` to a desktop invocation. Its final `rss` event contains the peak resident size in KiB for the GUI child.
+
+The browser probe serves the built worker and Wasm on loopback. After the worker reports its version, it requests the first fitted image, eight neighbors and nine thumbnails. Each run starts a fresh worker. IDs 0–8 are fitted images and 100–108 are thumbnails. The probe verifies each RGBA buffer and its dimensions. It measures worker replies, excluding Slint and presentation.
+
+To include GPU initialization and the normal desktop renderer, add `--default-renderer` to the cold command. This removes the forced Slint backend from the child environment. Keep those traces in a separate output directory. Use four launches per method at 33 ms and 1×, then three each at 17 ms and 1× and at 33 ms and 2×. Record the GPU, display server and driver environment when comparing machines.

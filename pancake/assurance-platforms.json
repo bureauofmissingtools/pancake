@@ -30,7 +30,7 @@
       "cfg!(target_family=\"wasm\")": 1,
       "cfg(all(test,not(target_family=\"wasm\")))": 1,
       "cfg(any(test,target_family=\"wasm\"))": 2,
-      "cfg(not(target_family=\"wasm\"))": 5,
+      "cfg(not(target_family=\"wasm\"))": 6,
       "cfg(target_family=\"wasm\")": 1
     },
     "src/image_io/strips.rs": {
@@ -75,7 +75,7 @@
       "cfg(not(target_family=\"wasm\"))": 4
     },
     "src/preview/source.rs": {
-      "cfg(not(target_family=\"wasm\"))": 2
+      "cfg(not(target_family=\"wasm\"))": 3
     },
     "src/preview.rs": {
       "cfg(all(test,not(target_family=\"wasm\")))": 1,

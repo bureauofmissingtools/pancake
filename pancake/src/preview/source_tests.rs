@@ -138,3 +138,37 @@ fn source_detail_tracks_nonzero_origin_and_checks_bounds() -> Result<(), String>
     }
     Ok(())
 }
+
+/// Extra speculative readers may never fall through to a full-precision decode.
+/// # Errors
+/// Returns a file, pixel budget or raster equivalence failure.
+#[test]
+fn compact_prefetch_obeys_byte_and_pixel_limits() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("frame.jpg");
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut bytes).encode(
+        &[37; 16 * 8 * 3],
+        16,
+        8,
+        image::ExtendedColorType::Rgb8,
+    )?;
+    std::fs::write(&path, &bytes)?;
+    let length = u64::try_from(bytes.len())?;
+    if Source::open_compact(&path, length, 127).is_ok_and(|source| source.is_some())
+        || Source::open_compact(&path, length.saturating_sub(1), 128)?.is_some()
+    {
+        return Err("Speculative decode exceeded admission limits.".into());
+    }
+    let source = Source::open_compact(&path, length, 128)?.ok_or("Missing compact source.")?;
+    let quality = Quality::Fit([8, 8]);
+    if source.sample(quality)?.pixels != Source::open(&path)?.sample(quality)?.pixels {
+        return Err("Cold prefetch changed viewer samples.".into());
+    }
+    let png = dir.path().join("not-a-jpeg.jpg");
+    image::RgbImage::new(8, 8).save_with_format(&png, image::ImageFormat::Png)?;
+    if Source::open_compact(&png, 4096, 128)?.is_some() {
+        return Err("Prefetch fell through to unrestricted decode.".into());
+    }
+    Ok(())
+}
