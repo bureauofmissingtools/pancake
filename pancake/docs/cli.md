@@ -22,6 +22,10 @@ Each command checks the signed stable feed. Add `--preview` to include release c
 
 ## Stack files
 
+The desktop and browser viewers prepare screen-sized source previews automatically.
+The CLI reads the originals directly, so viewer zoom and preview caching have
+no effect on CLI results.
+
 Use `--input` to list two or more files and `--output` to name the result. Quote paths that contain spaces. For example, this command uses the CPU and writes a 16-bit TIFF.
 
 ```sh

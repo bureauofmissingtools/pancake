@@ -219,6 +219,12 @@ for a temporary preview, or click to keep that frame in the viewer. The viewer
 returns to the previous image 100 ms after you move off the thumbnails. Use the
 arrow keys to step through frames.
 
+Pancake prepares nearby photographs in the background at the size they
+occupy on your display. When you move faster than new images can load, the
+viewer keeps the last photograph and its filename together. Zooming past
+**Fit** loads more detail for the area in view. Stacking and export still
+use the full originals.
+
 Point at a detail in a source or result and scroll to zoom in or out around
 that point. A wheel step changes zoom by about 4%. Scroll lightly on a trackpad
 for finer adjustments. Drag to pan. **Fit** recenters the image.

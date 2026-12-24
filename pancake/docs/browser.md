@@ -45,7 +45,9 @@ a write fails, check available space and access, then retry the save. Use **Impo
    or the zoom buttons to inspect the result. A wheel step changes zoom by
    about 4%. Scroll lightly on a trackpad for finer adjustments.
    Click a thumbnail to inspect a source, or a retained result under **Results**
-   to return to that stack. Choose **Rebuild result** when a saved render is
+   to return to that stack. Hover or use the arrow keys to browse nearby
+   frames. Pancake prepares fitted previews in the background and loads
+   the visible detail as you zoom in. Choose **Rebuild result** when a saved render is
    missing from local storage. The clock icon restores a past stack's settings,
    frame order, and exclusions. Use **Ctrl+Z** or **Cmd+Z** in Stack to undo the restore.
    Use **×** inside a result's tab to delete it after confirming. Read alignment

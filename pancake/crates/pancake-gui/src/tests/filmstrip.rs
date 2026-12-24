@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use pancake::config::BitDepth;
 use pancake::image_io::{RgbImage, export};
 use pancake::job::Options;
-use pancake::preview::viewport_size;
+use pancake::preview::fit_size;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{EventLoopProxy, Key, Platform, PointerEventButton, WindowEvent};
 use slint::{
@@ -91,8 +91,28 @@ fn exercise_scrolled_strip(
         Options::default(),
         false,
     )?;
+    // Observe reads of the backing model, not just requests to the thumbnail decoder.
+    let Value::Model(frames) = workspace.get_property("frames")? else {
+        return Err("Expected a source catalog.".into());
+    };
+    let read_tail = Rc::new(Cell::new(false));
+    let observed = Rc::clone(&read_tail);
+    let names = slint::ModelExt::map(frames, move |name| {
+        if matches!(&name, Value::String(text) if text.as_str() == "frame-35.png") {
+            observed.set(true);
+        }
+        name
+    });
+    workspace.set_property("frames", ModelRc::new(names).into())?;
+    // Slint validates every value on assignment. Only count reads from layout and paint.
+    read_tail.set(false);
     workspace.show()?;
     let _painted = paint_strip(&workspace, adapter)?;
+    if read_tail.get() {
+        return Err(
+            "The initial filmstrip accessed an offscreen frame at the catalog tail.".into(),
+        );
+    }
     wait_for_thumbnails(&workspace, receive, 0..9)?;
     let _scroll = workspace
         .window()
@@ -107,6 +127,18 @@ fn exercise_scrolled_strip(
         return Err("Scrolling did not evict the first thumbnail.".into());
     }
     check_strip_tiles(&workspace, adapter, 10)?;
+    hover(&workspace, TILES[1_usize])?;
+    if workspace.get_property("hovered-source")? != 11_i32.into() {
+        return Err("A scrolled tile hovered the wrong source.".into());
+    }
+    click(&workspace, 1, &[])?;
+    check_selection(&workspace, &[11])?;
+    let window = workspace.window();
+    let key = Key::RightArrow;
+    let _press = window.dispatch_event_with_result(WindowEvent::KeyPressed { text: key.into() })?;
+    let _release =
+        window.dispatch_event_with_result(WindowEvent::KeyReleased { text: key.into() })?;
+    check_selection(&workspace, &[12])?;
 
     workspace.set_property("retouch-active", true.into())?;
     check_hidden_strip(&workspace, adapter)?;
@@ -801,12 +833,41 @@ fn exercise_preview_resize(
     export(&profile.join("0.png"), &frame, BitDepth::Eight, 95, &[])?;
     click(workspace, 0, &[])?;
     let before = crate::preview::viewport(workspace)?;
-    let expected = viewport_size(&frame, before)?;
+    let expected = fit_size([2200, 1280], before);
     until(events, || {
         Ok(picture_size(&workspace.get_property("source-preview")?)? == expected)
     })?;
 
+    click_at(workspace, CANVAS, &[])?;
     let window = workspace.window();
+    for key in ["1", "0"] {
+        let _press =
+            window.dispatch_event_with_result(WindowEvent::KeyPressed { text: key.into() })?;
+        let _release =
+            window.dispatch_event_with_result(WindowEvent::KeyReleased { text: key.into() })?;
+        slint::platform::update_timers_and_animations();
+        let request = pancake_workspace::presentation::SourceDetail::requested(workspace)?;
+        if key == "1" {
+            let detail = request.ok_or("Actual size must request the visible source region.")?;
+            let [left, top, w, h] = detail.region;
+            if left == 0 || top == 0 || detail.size != [w, h] {
+                return Err(format!("Expected a native resolution crop, got {detail:?}").into());
+            }
+            until(events, || {
+                Ok(
+                    matches!(workspace.get_property("source-detail-picture")?, Value::Image(image)
+                    if [image.size().width, image.size().height] == detail.size),
+                )
+            })?;
+        } else if request.is_some()
+            || !matches!(workspace.get_property("source-detail-picture")?, Value::Image(image) if image.size().width == 0)
+        {
+            return Err("Fit should release the previous source detail.".into());
+        }
+        if picture_size(&workspace.get_property("source-preview")?)? != expected {
+            return Err("Changing zoom must preserve the Fit layer.".into());
+        }
+    }
     let _scaled =
         window.dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 })?;
     let [width, height] = [WIDTH, HEIGHT].map(|axis| axis.saturating_mul(2));
@@ -827,7 +888,7 @@ fn exercise_preview_resize(
         )
         .into());
     }
-    let larger = viewport_size(&frame, after)?;
+    let larger = fit_size([2200, 1280], after);
     if larger == expected {
         return Err("The resize fixture must need more pixels on the 2× monitor.".into());
     }

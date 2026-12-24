@@ -691,14 +691,33 @@ pub async fn preview_file(
     width: u32,
     height: u32,
     rgba: Option<bool>,
+    inspect: Option<bool>,
+    region: Option<Vec<u32>>,
 ) -> Result<BrowserPreview, JsValue> {
-    let frame = read_file(&file).await.map_err(js_error)?;
-    let quality = if thumbnail {
-        Quality::Thumbnail
+    let bytes = read_encoded_file(&file).await.map_err(js_error)?;
+    let source = pancake::preview::Source::from_bytes(&file.name(), bytes).map_err(js_error)?;
+    let [w, h] = source.dimensions();
+    let viewport = [width, height];
+    let raster = if let Some(region) = region {
+        let bounds = region
+            .try_into()
+            .map_err(|_| JsValue::from_str("Invalid preview rectangle."))?;
+        source.region(bounds, viewport)
+    } else if thumbnail {
+        source.sample(Quality::Thumbnail)
+    } else if inspect.unwrap_or(false) || viewport.contains(&0) {
+        source.sample(display_quality(viewport))
     } else {
-        display_quality([width, height])
-    };
-    browser_preview(&frame, quality, rgba.unwrap_or(false)).map_err(js_error)
+        source.sample(Quality::Fit(viewport))
+    }
+    .map_err(js_error)?;
+    transport(
+        raster,
+        usize::try_from(w).map_err(js_error)?,
+        usize::try_from(h).map_err(js_error)?,
+        rgba.unwrap_or(false),
+    )
+    .map_err(js_error)
 }
 
 /// Sample the same display raster for both the Slint transport and encoded preview callers.
@@ -709,7 +728,23 @@ fn browser_preview(
     quality: Quality,
     raw: bool,
 ) -> Result<BrowserPreview, String> {
-    let raster = Raster::sample(frame, quality)?;
+    transport(
+        Raster::sample(frame, quality)?,
+        frame.width(),
+        frame.height(),
+        raw,
+    )
+}
+
+/// Prepare the worker transfer without another sampling pass.
+/// # Errors
+/// Returns an encoding failure for PNG consumers.
+fn transport(
+    raster: Raster,
+    width: usize,
+    height: usize,
+    raw: bool,
+) -> Result<BrowserPreview, String> {
     let sample_size = raster.size;
     let bytes = if raw {
         raster.pixels.into_flattened()
@@ -718,22 +753,10 @@ fn browser_preview(
     };
     Ok(BrowserPreview {
         bytes,
-        width: frame.width(),
-        height: frame.height(),
+        width,
+        height,
         sample_size,
     })
-}
-
-/// Read one bounded browser File and transfer its ownership into the decoder.
-///
-/// # Errors
-/// Returns a browser read, memory, or codec error.
-#[expect(
-    clippy::future_not_send,
-    reason = "The browser File and promise stay in their creating worker"
-)]
-async fn read_file(file: &File) -> Result<RgbImage, String> {
-    decode_bytes(&file.name(), read_encoded_file(file).await?)
 }
 
 /// Decode the same bytes recorded for a retained render and reject a changed original.

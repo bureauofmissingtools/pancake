@@ -3,11 +3,11 @@
 #[cfg(not(target_family = "wasm"))]
 use std::path::Path;
 
-use moxcms::TransformF32Executor;
-
 use crate::image_io::RgbImage;
 
 mod resize;
+mod source;
+pub use source::Source;
 
 /// The raster resolutions used for source and result inspection.
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +18,8 @@ pub enum Quality {
     Viewer,
     /// A raster covering both physical viewport axes, bounded by the original.
     Viewport([u32; 2]),
+    /// A fitted photograph, excluding any matte around it.
+    Fit([u32; 2]),
 }
 
 /// An opaque RGBA display raster, independent of the full-precision export.
@@ -37,104 +39,25 @@ impl Raster {
     /// Returns a source decode, dimension, or display allocation error.
     #[cfg(not(target_family = "wasm"))]
     pub fn source(path: &Path, viewport: [u32; 2]) -> Result<(Self, [u32; 2]), String> {
-        if let Some(jpeg) = crate::image_io::display_jpeg(path)
-            .map_err(|error| format!("could not decode input {}: {error}", path.display()))?
-        {
-            let native = [jpeg.width(), jpeg.height()];
-            let size = dimensions(fit_viewport(native, viewport)?)?;
-            let source_size = dimensions(native)?;
-            let source = jpeg.as_raw().as_chunks::<3>().0;
-            if source_size == size {
-                let mut pixels = Vec::new();
-                pixels
-                    .try_reserve_exact(source.len())
-                    .map_err(|error| error.to_string())?;
-                pixels.extend(source.iter().map(|&[r, g, b]| [r, g, b, 255]));
-                return Ok((Self { size, pixels }, native));
-            }
-            return Ok((
-                resize::sample(source, source_size, size, 1.0, None)?,
-                native,
-            ));
-        }
-        let image = crate::image_io::decode(path)?;
-        let native = native_dimensions(&image)?;
-        Ok((Self::sample(&image, Quality::Viewport(viewport))?, native))
+        let source = Source::open(path)?;
+        Ok((
+            source.sample(Quality::Viewport(viewport))?,
+            source.dimensions(),
+        ))
     }
 
-    /// Quantize the source's display code values on the desktop's sample grid.
-    ///
-    /// The display raster carries no source ICC tag. Full-resolution exports
-    /// continue to use the original samples and their profile.
-    ///
+    /// Quantize a shared full-precision image using the same display sampler as originals.
     /// # Errors
-    /// Returns an inconsistent source shape or a failed display allocation.
+    /// Returns a display transform, raster or allocation error.
     pub fn sample(image: &RgbImage, quality: Quality) -> Result<Self, String> {
-        let display = crate::color::display_transform(image.icc_profile())?;
-        let display = display.as_deref();
-        let limit = match quality {
-            Quality::Thumbnail => 160,
-            Quality::Viewer => 2048,
-            Quality::Viewport(viewport) => return Self::for_viewport(image, viewport, display),
+        let native = native_dimensions(image)?;
+        let pixels = Pixels {
+            data: image.samples().as_chunks::<3>().0,
+            stride: image.width(),
+            origin: [0, 0],
+            size: [image.width(), image.height()],
         };
-        let (width, height) = (image.width(), image.height());
-        let step = width.max(height).div_ceil(limit).max(1);
-        Self::from_samples(width, height, image.samples(), step, display)
-    }
-
-    /// Fit the display to the physical screen using a filtered raster.
-    /// # Errors
-    /// Returns invalid dimensions or an allocation error.
-    fn for_viewport(
-        image: &RgbImage,
-        viewport: [u32; 2],
-        display: Option<&TransformF32Executor>,
-    ) -> Result<Self, String> {
-        let source = [image.width(), image.height()];
-        let size = dimensions(viewport_size(image, viewport)?)?;
-        if size == source {
-            return Self::from_samples(image.width(), image.height(), image.samples(), 1, display);
-        }
-        resize::sample(
-            image.samples().as_chunks::<3>().0,
-            source,
-            size,
-            255.0,
-            display,
-        )
-    }
-
-    /// Quantize complete RGB pixels to opaque display samples.
-    /// # Errors
-    /// Returns an incomplete raster, invalid sample or allocation error.
-    fn from_samples(
-        width: usize,
-        height: usize,
-        samples: &[f32],
-        step: usize,
-        display: Option<&TransformF32Executor>,
-    ) -> Result<Self, String> {
-        let size = [width.div_ceil(step), height.div_ceil(step)];
-        let [columns, rows] = size;
-        let count = columns.checked_mul(rows).ok_or("Preview is too large.")?;
-        let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(count)
-            .map_err(|error| error.to_string())?;
-        let (original, remainder) = samples.as_chunks::<3>();
-        if !remainder.is_empty() {
-            return Err("Preview source has incomplete RGB pixels.".into());
-        }
-        for row in original.chunks_exact(width).step_by(step) {
-            for &sample in row.iter().step_by(step) {
-                let [red, green, blue] = crate::color::display_sample(display, sample)?;
-                pixels.push([channel(red)?, channel(green)?, channel(blue)?, 255]);
-            }
-        }
-        if pixels.len() != count {
-            return Err("Preview source dimensions do not match its RGB pixels.".into());
-        }
-        Ok(Self { size, pixels })
+        pixels.render(quality.target(native)?, image.icc_profile())
     }
 
     /// Transfer identical display samples to the browser as a lossless PNG.
@@ -155,6 +78,161 @@ impl Raster {
             .map_err(|error| error.to_string())?;
         writer.finish().map_err(|error| error.to_string())?;
         Ok(bytes)
+    }
+}
+
+/// A checked display request, using either the tile grid or triangle filtering.
+#[derive(Clone, Copy)]
+enum Target {
+    /// Integer sample stride for filmstrip tiles and legacy viewer requests.
+    Stride(usize),
+    /// Exact physical output dimensions.
+    Filter([usize; 2]),
+}
+
+impl Quality {
+    /// Resolve display dimensions once, before choosing a pixel representation.
+    /// # Errors
+    /// Returns an empty viewport or unrepresentable output.
+    fn target(self, native: [u32; 2]) -> Result<Target, String> {
+        let limit = match self {
+            Self::Thumbnail => 160,
+            Self::Viewer => 2048,
+            Self::Viewport(view) => {
+                return Ok(Target::Filter(dimensions(fit_viewport(native, view)?)?));
+            }
+            Self::Fit(view) => {
+                let size = fit_size(native, view);
+                if size.contains(&0) {
+                    return Err("A fitted preview requires a nonempty viewport.".into());
+                }
+                return Ok(Target::Filter(dimensions(size)?));
+            }
+        };
+        let [width, height] = dimensions(native)?;
+        Ok(Target::Stride(width.max(height).div_ceil(limit).max(1)))
+    }
+}
+
+/// Display dimensions of the fitted photograph, rounded outward to physical pixels.
+/// An empty photograph or pane has no visible area.
+#[must_use]
+pub fn fit_size([width, height]: [u32; 2], [columns, rows]: [u32; 2]) -> [u32; 2] {
+    if [width, height, columns, rows].contains(&0) {
+        return [0, 0];
+    }
+    let axis = |length: u32, bound: u32, other: u32, other_bound: u32| {
+        let projection = u64::from(length)
+            .saturating_mul(u64::from(other_bound))
+            .div_ceil(u64::from(other));
+        length
+            .min(bound)
+            .min(u32::try_from(projection).unwrap_or(u32::MAX))
+    };
+    [
+        axis(width, columns, height, rows),
+        axis(height, rows, width, columns),
+    ]
+}
+
+/// Encoded channels enter the color transform in normalized floating point.
+trait Channel: Copy + Sync + Into<f32> {
+    /// Multiplier for values filtered directly in their source encoding.
+    const SCALE: f32;
+
+    /// Copy untagged bytes without a round trip through the float representation.
+    fn direct(_pixel: [Self; 3]) -> Option<[u8; 4]> {
+        None
+    }
+
+    /// Normalize one encoded channel without allocating a floating-point image.
+    fn normalized(self) -> f32;
+}
+
+impl Channel for f32 {
+    const SCALE: Self = 255.0;
+
+    fn normalized(self) -> f32 {
+        self
+    }
+}
+
+impl Channel for u8 {
+    const SCALE: f32 = 1.0;
+
+    fn direct([r, g, b]: [Self; 3]) -> Option<[u8; 4]> {
+        Some([r, g, b, 255])
+    }
+
+    fn normalized(self) -> f32 {
+        f32::from(self) / 255.0
+    }
+}
+
+/// A rectangular view into the original oriented RGB plane.
+#[derive(Clone, Copy)]
+struct Pixels<'a, T> {
+    /// Interleaved RGB triples in the original encoding.
+    data: &'a [[T; 3]],
+    /// Original width, including pixels outside the visible region.
+    stride: usize,
+    /// First visible source column and row.
+    origin: [usize; 2],
+    /// Width and height of the visible region.
+    size: [usize; 2],
+}
+
+impl<T: Channel> Pixels<'_, T> {
+    /// Borrow one checked row of the visible source.
+    /// # Errors
+    /// Returns invalid raster geometry.
+    fn row(&self, index: usize) -> Result<&[[T; 3]], String> {
+        let [x, y] = self.origin;
+        let [width, _] = self.size;
+        let start = y
+            .saturating_add(index)
+            .saturating_mul(self.stride)
+            .saturating_add(x);
+        self.data
+            .get(start..start.saturating_add(width))
+            .ok_or_else(|| "Invalid source preview row.".to_owned())
+    }
+
+    /// Filter or sample the requested region before quantizing to display code values.
+    /// # Errors
+    /// Returns invalid color, geometry or display buffer errors.
+    fn render(self, target: Target, profile: Option<&[u8]>) -> Result<Raster, String> {
+        let transform = crate::color::display_transform(profile)?;
+        let display = transform.as_deref();
+        let step = match target {
+            Target::Stride(step) => step,
+            Target::Filter(size) if size != self.size => {
+                return resize::sample(self, size, display);
+            }
+            Target::Filter(_) => 1,
+        };
+        let [width, height] = self.size;
+        let size = [width.div_ceil(step), height.div_ceil(step)];
+        let [columns, rows] = size;
+        let count = columns.checked_mul(rows).ok_or("Preview is too large.")?;
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(count)
+            .map_err(|error| error.to_string())?;
+        for index in (0..height).step_by(step) {
+            for &pixel in self.row(index)?.iter().step_by(step) {
+                if display.is_none()
+                    && let Some(direct) = T::direct(pixel)
+                {
+                    pixels.push(direct);
+                    continue;
+                }
+                let [r, g, b] =
+                    crate::color::display_sample(display, pixel.map(Channel::normalized))?;
+                pixels.push([channel(r)?, channel(g)?, channel(b)?, 255]);
+            }
+        }
+        Ok(Raster { size, pixels })
     }
 }
 
@@ -291,13 +369,12 @@ mod tests {
                 let [columns, rows] = viewport_size(&image, extent)?;
                 let reference =
                     image::imageops::resize(&input, columns, rows, FilterType::Triangle);
-                let reference = Raster::from_samples(
+                let reference_image = RgbImage::new(
                     usize::try_from(columns).map_err(|error| error.to_string())?,
                     usize::try_from(rows).map_err(|error| error.to_string())?,
-                    reference.as_raw(),
-                    1,
-                    None,
+                    reference.into_raw(),
                 )?;
+                let reference = Raster::sample(&reference_image, Quality::Viewer)?;
                 let actual = Raster::sample(&image, Quality::Viewport(extent))?;
                 if actual.size != reference.size
                     || actual
@@ -356,3 +433,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod source_tests;

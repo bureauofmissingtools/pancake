@@ -10,7 +10,7 @@ use js_sys::Function;
 use pancake::config::order_sources;
 use pancake::job::SourcePixel;
 use pancake::registration::Transform;
-use pancake_ui::{Accent, confirmation, neighboring_sources};
+use pancake_ui::{Accent, confirmation, prefetch_sources};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use slint::{ComponentHandle as _, Image, Model as _, ModelRc, SharedString, VecModel};
@@ -411,6 +411,7 @@ impl Session {
         ),
         ("thumbnail-range", |s, w, _| s.thumbnails(w)),
         ("resize-preview", Self::resize),
+        ("request-source-detail", Self::source_detail),
         ("retouch-toggle", retouch::toggle),
         ("retouch-quality-area", retouch::quality_area),
         ("retouch-input", retouch::input),
@@ -607,6 +608,9 @@ impl Session {
             }
             Event::ThumbnailError { id } => self.receive_thumbnail(id, None)?,
             Event::Preview { id, sample } => {
+                if !self.previews.accepts(id) {
+                    return Ok(true);
+                }
                 let picture = Picture::decode(pixels, sample)?;
                 if let Some(target) = self.previews.received(id, picture.clone()) {
                     self.paint(window, target, picture)?;
@@ -1236,6 +1240,7 @@ impl Session {
             .id;
         self.jobs.clear_effect(&self.host)?;
         let ordinal = i32::try_from(index)?;
+        let previous = value::<i32>(window, "selected-source")?;
         let picture = view::preview_for_source(window, ordinal)?;
         window.set_property("selected-source", ordinal.into())?;
         window.set_property("source-preview", picture)?;
@@ -1244,17 +1249,18 @@ impl Session {
         view::original(window)?;
         self.retouch.present_target(window, None)?;
         self.preview(window, Target::Selected, file)?;
-        self.warm(window, index)
+        self.warm(window, index, ordinal < previous)
     }
 
     /// Prewarm a bounded set in shared source order.
     /// # Errors
     /// Returns a Slint binding or browser operation error.
-    fn warm(&mut self, window: &ComponentInstance, index: usize) -> UiResult {
-        let neighbors = neighboring_sources(index, self.sources.len())
+    fn warm(&mut self, window: &ComponentInstance, index: usize, backward: bool) -> UiResult {
+        let size = viewport(window)?;
+        let neighbors = prefetch_sources(index, self.sources.len(), backward, size)
             .into_iter()
             .filter_map(|offset| self.sources.get(offset).map(|source| source.id));
-        self.previews.warm(&self.host, neighbors, viewport(window)?)
+        self.previews.warm(&self.host, neighbors, size)
     }
 
     /// Clear the prior hover before presenting another frame.
@@ -1281,7 +1287,8 @@ impl Session {
         if value::<i32>(window, "selected-source")? == ordinal {
             return self.clear_hover(window);
         }
-        if value::<i32>(window, "hovered-source")? == ordinal {
+        let previous = value::<i32>(window, "hovered-source")?;
+        if previous == ordinal {
             return Ok(());
         }
         let file = self
@@ -1291,7 +1298,7 @@ impl Session {
             .id;
         window.set_property("hovered-source", ordinal.into())?;
         self.preview(window, Target::Hover, file)?;
-        self.warm(window, index)
+        self.warm(window, index, ordinal < previous)
     }
 
     /// Recheck caches after physical viewport changes using the shared sizing rule.
@@ -1309,6 +1316,7 @@ impl Session {
             &self.host,
             &json!({ "type": "preview-viewport", "viewport": size }),
         )?;
+        let mut anchor = None;
         for (property, target) in [
             ("selected-source", Target::Selected),
             ("hovered-source", Target::Hover),
@@ -1317,7 +1325,11 @@ impl Session {
                 && let Some(source) = self.sources.get(index)
             {
                 self.preview(window, target, source.id)?;
+                anchor = Some(index);
             }
+        }
+        if let Some(index) = anchor {
+            self.warm(window, index, false)?;
         }
         if value::<bool>(window, "inspecting-source")?
             && let Some(file) = self.inspect_file
@@ -1325,6 +1337,22 @@ impl Session {
             self.preview(window, Target::Inspect(file), file)?;
         }
         self.jobs.resize(window, &self.host)
+    }
+
+    /// Refine the visible footprint while preserving the fitted base layer.
+    /// # Errors
+    /// Returns a failed viewer binding or worker dispatch.
+    fn source_detail(&mut self, window: &ComponentInstance, _: &[Value]) -> UiResult {
+        if let Some(detail) = view::SourceDetail::requested(window)?
+            && let Some(source) = self.sources.get(detail.index)
+        {
+            self.previews
+                .request_detail(&self.host, source.id, detail)?;
+        } else {
+            self.previews.drop_target(&self.host, Target::Detail)?;
+            view::SourceDetail::clear(window)?;
+        }
+        Ok(())
     }
 
     /// Use a cache hit immediately and wait for worker notification otherwise.
@@ -1344,7 +1372,17 @@ impl Session {
     /// # Errors
     /// Returns a Slint binding or browser operation error.
     fn paint(&self, window: &ComponentInstance, target: Target, picture: Picture) -> UiResult {
-        if !picture.covers(viewport(window)?) {
+        if target == Target::Detail {
+            if let Some(detail) = view::SourceDetail::requested(window)? {
+                detail.publish(window, picture.image)?;
+            }
+            return Ok(());
+        }
+        let size = viewport(window)?;
+        if !match target {
+            Target::Inspect(_) => picture.covers(size),
+            _ => picture.fits(size),
+        } {
             return Ok(());
         }
         match target {
@@ -1368,7 +1406,7 @@ impl Session {
                     picture.into_value(value(window, "inspect-frame")?),
                 )?;
             }
-            Target::Inspect(_) => {}
+            Target::Inspect(_) | Target::Detail => {}
         }
         Ok(())
     }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use pancake::image_io::RgbImage;
-use pancake::preview::{Quality, Raster};
+use pancake::preview::{Quality, Raster, Source};
 use pancake::runtime::SelectedRuntime;
 use slint::wgpu_30::wgpu;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
@@ -144,6 +144,26 @@ impl PreviewRaster {
         )
     }
 
+    /// Use one oriented decode for a filmstrip tile and fitted viewer.
+    /// # Errors
+    /// Returns an allocation, color management, or sample error.
+    pub(super) fn sample(source: &Source, quality: Quality) -> Result<Self, String> {
+        let [width, height] = source.dimensions();
+        Self::from_raster(&source.sample(quality)?, width, height)
+    }
+
+    /// Match the fitted physical picture, excluding the matte around it.
+    pub(super) fn fits(&self, [width, height]: [u32; 2]) -> bool {
+        pancake_ui::covers_fit(
+            self.raster.width(),
+            self.raster.height(),
+            self.width,
+            self.height,
+            width,
+            height,
+        )
+    }
+
     /// Sample a source for its filmstrip tile.
     /// # Errors
     /// Returns a sample or source geometry mismatch.
@@ -254,17 +274,28 @@ impl ImageKey {
     }
 }
 
-/// Least recently used display rasters, limited to four entries and 64 MiB.
+/// Least recently used display rasters. Results default to four entries and 64 MiB.
 #[derive(Debug)]
-pub(super) struct Recent<T>(VecDeque<(ImageKey, T, u64)>);
+pub(super) struct Recent<
+    T,
+    const CAPACITY: usize = 4,
+    const PIXEL_BUDGET: u64 = { 16 * 1024 * 1024 },
+>(VecDeque<(ImageKey, T, u64)>);
 
-impl<T> Default for Recent<T> {
+impl<T, const C: usize, const P: u64> Default for Recent<T, C, P> {
     fn default() -> Self {
         Self(VecDeque::new())
     }
 }
 
-impl<T: Clone> Recent<T> {
+impl<T: Clone, const CAPACITY: usize, const PIXEL_BUDGET: u64> Recent<T, CAPACITY, PIXEL_BUDGET> {
+    /// Identify likely hits for scheduling. The worker still checks the file stamp before reuse.
+    pub(super) fn prepared(&self, candidate: &Path, usable: impl Fn(&T) -> bool) -> bool {
+        self.0.iter().any(|(key, raster, _)| {
+            matches!(key, ImageKey::Source {path, ..} if path == candidate) && usable(raster)
+        })
+    }
+
     /// Reuse only a raster with enough samples for the current viewport.
     pub(super) fn get(&mut self, key: &ImageKey, usable: impl Fn(&T) -> bool) -> Option<T> {
         let index = self
@@ -279,16 +310,33 @@ impl<T: Clone> Recent<T> {
 
     /// Remember a display raster if it fits the budget alongside any recent entries.
     pub(super) fn remember(&mut self, key: ImageKey, raster: T, pixels: u64) {
-        const CAPACITY: usize = 4;
-        const PIXEL_BUDGET: u64 = 16 * 1024 * 1024;
+        self.remember_preserving(key, raster, pixels, None);
+    }
+
+    /// Protect the committed frame when admitting a speculative or hovered neighbor.
+    pub(super) fn remember_preserving(
+        &mut self,
+        key: ImageKey,
+        raster: T,
+        pixels: u64,
+        primary: Option<&Path>,
+    ) {
         if pixels > PIXEL_BUDGET {
             return;
         }
-        self.0.retain(|(identity, _, _)| *identity != key);
+        self.0.retain(|(identity, _, _)| match (&key, identity) {
+            (ImageKey::Source { path, .. }, ImageKey::Source { path: existing, .. }) => {
+                path != existing
+            }
+            _ => *identity != key,
+        });
         let mut total = pixels.saturating_add(self.0.iter().map(|(_, _, count)| count).sum());
         while self.0.len() >= CAPACITY || total > PIXEL_BUDGET {
-            let Some((_, _, count)) = self.0.pop_front() else {
-                break;
+            let available = self.0.iter().position(|(key, _, _)| {
+                !matches!(key, ImageKey::Source { path, .. } if Some(path.as_path()) == primary)
+            });
+            let Some((_, _, count)) = available.and_then(|index| self.0.remove(index)) else {
+                return;
             };
             total = total.saturating_sub(count);
         }

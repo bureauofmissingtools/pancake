@@ -2020,6 +2020,36 @@ const longFilmstrip = `
     window.tileLeft = index => frameNamed("frame-" + index + ".png")?.getBoundingClientRect().left;
 `;
 
+test("source rail only mounts nearby frames and rebinds accessible actions on scroll", { timeout: 40_000 }, async t => {
+    const { evaluate, page, failures } = await openFixture(t);
+    await evaluate(longFilmstrip);
+    const { x, y, originalId, originalLeft, limit } = await evaluate(`
+        (async () => {
+            await loadLongFilmstrip();
+            await until(() => frameNamed("frame-10.png"));
+            const { left, top } = frameNamed("frame-0.png").getBoundingClientRect();
+            return {
+                x: left + 40, y: top + 30, originalId: frameNamed("frame-10.png").dataset.slintId,
+                originalLeft: tileLeft(10),
+                limit: Math.ceil(control("frames").getBoundingClientRect().width / (tileLeft(1) - tileLeft(0))) + 5,
+            };
+        })()
+    `);
+    assert.ok(await evaluate("frameRows().length") <= limit, "the accessible rail should be bounded by the viewport");
+    await evaluate('frameNamed("frame-10.png").focus({ preventScroll: true })');
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await page("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 1090, deltaY: 0 });
+    await evaluate(`until(() => !frameNamed("frame-0.png") && Math.abs(tileLeft(10) - ${originalLeft - 1090}) < 1)`);
+    assert.equal(await evaluate('document.activeElement.dataset.slintId'), originalId);
+    await evaluate('frameNamed("frame-10.png").click()');
+    await evaluate('until(() => frameNamed("frame-10.png")?.getAttribute("aria-pressed") === "true")');
+    const { nodes } = await page("Accessibility.getFullAXTree");
+    const tile = nodes.find(node => node.name?.value === "frame-10.png" && node.role?.value === "button");
+    assert.equal(tile?.description?.value, "Frame 11 of 40");
+    assert.equal(tile.properties.find(p => p.name === "pressed")?.value.value, "true");
+    assert.deepEqual(failures, []);
+});
+
 test("a scrolled source rail keeps its position through Retouch and About", { timeout: 40_000 }, async (t) => {
     const { evaluate, page, failures } = await openFixture(t);
     await evaluate(longFilmstrip);
@@ -5790,4 +5820,92 @@ test("Retouch recovery restores the authored pixels without the other browsed ca
         return [restored.revision, restored.state.donors.length,
             commit.bytes.length === restored.bytes.length && commit.bytes.every((value, i) => value === restored.bytes[i])];
     `), [1, 2, true]);
+});
+
+test("source sweep promotes warm work, retains it across direction changes and reuses ready images", {timeout: 40_000}, async t => {
+    const { evaluate, page, failures } = await openFixture(t);
+    const { x, y, warm } = await evaluate(`(async () => {
+        const data = await pixels();
+        dropFiles(Array.from({length: 8}, (_, i) => new File([data], i + ".png")));
+        await until(() => framesReady(8));
+        await renderOriginal(last("preview"));
+        await until(() => viewerHasImage());
+        const rect = control("viewer").getBoundingClientRect();
+        return { x: rect.x + rect.width/2, y: rect.y + rect.height/2,
+            warm: last("warm-previews").requests.map(r => [r.file.name, r.id]) };
+    })()`);
+    assert.deepEqual(warm.map(([name]) => name), ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png"]);
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, x, y });
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, x, y });
+    await pressKey(page, "ArrowRight", "ArrowRight", 39);
+    await evaluate('until(() => last("preview").file.name === "1.png")');
+    assert.equal(await evaluate('last("preview").id'), warm[0][1]);
+    await pressKey(page, "ArrowRight", "ArrowRight", 39);
+    await evaluate('until(() => last("preview").file.name === "2.png")');
+    assert.equal(await evaluate('last("preview").id'), warm[1][1]);
+    await pressKey(page, "ArrowLeft", "ArrowLeft", 37);
+    await evaluate('until(() => last("preview").file.name === "1.png")');
+    assert.equal(await evaluate('last("preview").id'), warm[0][1], "a reversal should promote the same unfinished work");
+    await evaluate(`(async () => {
+        for (const [,id] of ${JSON.stringify(warm)}) await renderOriginal({id});
+        await until(() => viewerDescription().includes("Source frame 2."));
+    })()`);
+    const before = await evaluate('requests.filter(r => r.type === "preview").length');
+    for (const frame of [3,4,5,6,7,8,7,6,5,4,3,2,1]) {
+        const right = frame > await evaluate('Number(viewerDescription().match(/Source frame (\\d+)/)[1])');
+        await pressKey(page, right ? "ArrowRight" : "ArrowLeft", right ? "ArrowRight" : "ArrowLeft", right ? 39 : 37);
+        await evaluate(`until(() => viewerDescription().includes("Source frame ${frame}."))`);
+    }
+    assert.equal(await evaluate('requests.filter(r => r.type === "preview").length'), before);
+    assert.deepEqual(failures, []);
+});
+
+test("browser source preview fits the photo, and zoom requests only visible detail", {timeout: 40_000}, async t => {
+    const { evaluate, failures } = await openBrowser(t);
+    const result = await evaluate(`(async () => {
+        const { default: init, preview_file } = await import(runtimeAsset("engine.js"));
+        await init();
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 1800;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#eb5231";
+        ctx.fillRect(0,0,1200,1800);
+        const file = new File([await new Promise(resolve => canvas.toBlob(resolve))], "portrait.png");
+        const image = await preview_file(file, false, 960, 540, true);
+        const detail = await preview_file(file, false, 640, 480, true, false, new Uint32Array([64,128,640,480]));
+        try { return [[...image.raster_dimensions()], [...detail.raster_dimensions()], [...detail.take_bytes().slice(0,4)]]; }
+        finally { image.free(); detail.free(); }
+    })()`);
+    assert.deepEqual(result, [[360,540],[640,480],[235,82,49,255]]);
+    assert.deepEqual(failures, []);
+});
+
+test("source zoom keeps the fitted image and discards a late crop after returning to Fit", { timeout: 40_000 }, async t => {
+    const { evaluate, page, failures } = await openFixture(t);
+    const [x, y] = await evaluate(`(async () => {
+        dropFiles([new File([await pixels()], "large.png")]);
+        await until(() => last("preview"));
+        const { id, viewport: [width, height] } = last("preview");
+        const side = Math.min(width, height);
+        reply({ type: "preview", id, bytes: new Uint8Array(side * side * 4),
+            previewWidth: side, previewHeight: side,
+            geometry: { width: 4096, height: 4096, baseWidth: 4096, baseHeight: 4096, x: 0, y: 0 } });
+        await until(() => viewerHasImage());
+        const rect = control("viewer").getBoundingClientRect();
+        return [rect.x + rect.width/2, rect.y + rect.height/2];
+    })()`);
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, x, y });
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, x, y });
+    await pressKey(page, "1", "Digit1", 49);
+    await evaluate('until(() => last("preview").target === "detail")');
+    const { region, viewport } = await evaluate('last("preview")');
+    assert.ok(region[0] > 0 && region[1] > 0);
+    assert.deepEqual(region.slice(2), viewport);
+    assert.equal(await evaluate('viewerHasImage()'), true);
+    await pressKey(page, "0", "Digit0", 48);
+    await evaluate('until(() => viewerFit() && last("drop-preview")?.target === "detail")');
+    await evaluate('renderOriginal(last("preview"))');
+    assert.equal(await evaluate('viewerFit() && viewerHasImage() && viewerDescription().includes("Source frame 1.")'), true);
+    assert.deepEqual(failures, []);
 });
