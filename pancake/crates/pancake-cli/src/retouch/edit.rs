@@ -119,13 +119,13 @@ enum Change {
         /// Label for the repair.
         #[arg(long, default_value = "Masked repair")]
         name: String,
-        /// Repair mode such as pixels, selective_detail (Detail), detail (Texture), or restore.
+        /// Repair mode such as `pixels`, `selective_detail` (Detail), `detail` (Texture), or `restore`.
         #[arg(long, value_parser = repair_mode, default_value = "pixels")]
         mode: Mode,
     },
     /// Replay a brush gesture from a JSON file.
     Stroke {
-        /// JSON file with tool and points. Brush effect defaults to selective_detail (Detail). Use detail for Texture.
+        /// JSON file with tool and points. Brush effect defaults to `selective_detail` (Detail). Use `detail` for Texture.
         gesture: PathBuf,
     },
     /// Commit an image-sized PNG as the selection.
