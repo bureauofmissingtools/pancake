@@ -216,9 +216,14 @@ export function mountAccessibility(root, perform, key) {
             if (document.activeElement === requested) focusSerial = nextFocusSerial;
         } else if (returnId || returnFromCanvas || (priorFocus && !priorFocus.isConnected)) {
             const controls = tabbable();
-            const returning = controls.find(element => element.dataset.slintId
+            // A visible frame can move to another Slint tile as the strip scrolls.
+            // Keep focus on its catalog identity without consuming popup history.
+            const priorId = priorFocus?.dataset.slintId;
+            const rebound = !popupOpened && !popupClosed && priorId?.startsWith("frame.")
+                && controls.find(element => element.dataset.slintId === priorId);
+            const returning = rebound || controls.find(element => element.dataset.slintId
                 && element.dataset.slintId === (returnId ?? restore.at(-1)));
-            if (returning && !returnId) restore.pop();
+            if (returning && !returnId && !rebound) restore.pop();
             else if (!returning && !popupOpened && !popupClosed
                 && priorFocus?.dataset.slintId && restore.at(-1) !== priorFocus.dataset.slintId) {
                 restore.push(priorFocus.dataset.slintId);
