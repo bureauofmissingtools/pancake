@@ -50,6 +50,20 @@ let wasm_bindgen = (function(exports) {
             return v1;
         }
         /**
+         * Start a cooperative recovery write that can yield to an interaction between chunks.
+         * # Errors
+         * Returns an invalid donor index.
+         * @param {number} index
+         * @returns {CheckpointStream}
+         */
+        stream(index) {
+            const ret = wasm.browsercheckpoint_stream(this.__wbg_ptr, index);
+            if (ret[2]) {
+                throw takeFromExternrefTable0(ret[1]);
+            }
+            return CheckpointStream.__wrap(ret[0]);
+        }
+        /**
          * Send one immutable donor to an OPFS writer in bounded chunks.
          *
          * # Errors
@@ -537,7 +551,7 @@ let wasm_bindgen = (function(exports) {
          * @param {string} recipe
          * @param {string} destination
          * @param {Function} progress
-         * @returns {Uint8Array}
+         * @returns {Promise<Uint8Array>}
          */
         export(recipe, destination, progress) {
             let ptr0, len0, ptr1, len1;
@@ -552,12 +566,7 @@ let wasm_bindgen = (function(exports) {
                 throw e;
             }
             const ret = wasm.browserretouch_export(this.__wbg_ptr, ptr0, len0, ptr1, len1, progress);
-            if (ret[3]) {
-                throw takeFromExternrefTable0(ret[2]);
-            }
-            var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-            return v3;
+            return ret;
         }
         /**
          * Import a grayscale selection mask at its validated first-frame placement.
@@ -1162,6 +1171,45 @@ let wasm_bindgen = (function(exports) {
     exports.BrowserStacker = BrowserStacker;
 
     /**
+     * Sequential worker-side encoder with an incremental asset checksum.
+     */
+    class CheckpointStream {
+        static __wrap(ptr) {
+            const obj = Object.create(CheckpointStream.prototype);
+            obj.__wbg_ptr = ptr;
+            CheckpointStreamFinalization.register(obj, obj.__wbg_ptr, obj);
+            return obj;
+        }
+        __destroy_into_raw() {
+            const ptr = this.__wbg_ptr;
+            this.__wbg_ptr = 0;
+            CheckpointStreamFinalization.unregister(this);
+            return ptr;
+        }
+        free() {
+            const ptr = this.__destroy_into_raw();
+            wasm.__wbg_checkpointstream_free(ptr, 0);
+        }
+        /**
+         * Encode the next bounded range, or return zero bytes after its checksum.
+         * # Errors
+         * Returns a failed donor read.
+         * @returns {Uint8Array}
+         */
+        next_chunk() {
+            const ret = wasm.checkpointstream_next_chunk(this.__wbg_ptr);
+            if (ret[3]) {
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+            return v1;
+        }
+    }
+    if (Symbol.dispose) CheckpointStream.prototype[Symbol.dispose] = CheckpointStream.prototype.free;
+    exports.CheckpointStream = CheckpointStream;
+
+    /**
      * The result promise and controls for one active stack.
      */
     class StackTask {
@@ -1377,6 +1425,11 @@ let wasm_bindgen = (function(exports) {
             __wbg_WorkerGlobalScope_448e3830f27a30fd: function(arg0) {
                 const ret = arg0.WorkerGlobalScope;
                 return ret;
+            },
+            __wbg___wbindgen_boolean_get_4f1baf9a00be3c74: function(arg0) {
+                const v = arg0;
+                const ret = typeof(v) === 'boolean' ? v : undefined;
+                return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
             },
             __wbg___wbindgen_debug_string_f249a2a76caa9a55: function(arg0, arg1) {
                 const ret = debugString(arg1);
@@ -2227,28 +2280,28 @@ let wasm_bindgen = (function(exports) {
                 return ret;
             },
             __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 23878, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 24201, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 23879, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 24202, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 23879, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__79);
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 24202, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81);
                 return ret;
             },
             __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 23878, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__80);
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 24201, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82);
                 return ret;
             },
             __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 23878, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81);
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 24201, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83);
                 return ret;
             },
             __wbindgen_generic_0000000000000007: function(arg0) {
@@ -2264,6 +2317,13 @@ let wasm_bindgen = (function(exports) {
             __wbindgen_generic_0000000000000009: function(arg0, arg1) {
                 // Cast intrinsic for `Ref(String) -> Externref`.
                 const ret = getStringFromWasm0(arg0, arg1);
+                return ret;
+            },
+            __wbindgen_generic_000000000000000a: function(arg0, arg1) {
+                var v0 = getArrayU8FromWasm0(arg0, arg1).slice();
+                wasm.__wbindgen_free(arg0, arg1 * 1, 1);
+                // Cast intrinsic for `Vector(U8) -> Externref`.
+                const ret = v0;
                 return ret;
             },
             __wbindgen_init_externref_table: function() {
@@ -2285,8 +2345,8 @@ let wasm_bindgen = (function(exports) {
         wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_(arg0, arg1, arg2);
     }
 
-    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__79(arg0, arg1, arg2) {
-        wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__79(arg0, arg1, arg2);
+    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81(arg0, arg1, arg2) {
+        wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81(arg0, arg1, arg2);
     }
 
     function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___JsValue__core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_(arg0, arg1, arg2) {
@@ -2303,15 +2363,15 @@ let wasm_bindgen = (function(exports) {
         }
     }
 
-    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__80(arg0, arg1, arg2) {
-        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__80(arg0, arg1, arg2);
+    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82(arg0, arg1, arg2) {
+        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82(arg0, arg1, arg2);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
     }
 
-    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81(arg0, arg1, arg2) {
-        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81(arg0, arg1, arg2);
+    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83(arg0, arg1, arg2) {
+        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_363d791c76f4315c___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83(arg0, arg1, arg2);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
@@ -2371,6 +2431,9 @@ let wasm_bindgen = (function(exports) {
     const BrowserStackerFinalization = (typeof FinalizationRegistry === 'undefined')
         ? { register: () => {}, unregister: () => {} }
         : new FinalizationRegistry(ptr => wasm.__wbg_browserstacker_free(ptr, 1));
+    const CheckpointStreamFinalization = (typeof FinalizationRegistry === 'undefined')
+        ? { register: () => {}, unregister: () => {} }
+        : new FinalizationRegistry(ptr => wasm.__wbg_checkpointstream_free(ptr, 1));
     const StackTaskFinalization = (typeof FinalizationRegistry === 'undefined')
         ? { register: () => {}, unregister: () => {} }
         : new FinalizationRegistry(ptr => wasm.__wbg_stacktask_free(ptr, 1));
@@ -2853,6 +2916,7 @@ const resultBackings = new Map();
 const retainedFiles = new Map();
 const captureIds = new Map();
 const retouch = new Map();
+const exportsInProgress = new Map();
 const projectNames = new Map();
 const journals = new Map();
 const pendingCheckpoints = new Map();
@@ -3008,6 +3072,11 @@ self.addEventListener("message", ({ data }) => {
         case "clear-result-effect":
             releaseEffect();
             break;
+        case "cancel-retouch-export": {
+            const exporting = exportsInProgress.get(data.id);
+            if (exporting) exporting.cancelled = true;
+            break;
+        }
         case "retouch-start":
         case "retouch-input":
         case "retouch-samples":
@@ -3018,6 +3087,7 @@ self.addEventListener("message", ({ data }) => {
         case "retouch-export":
         case "retouch-saved":
         case "retouch-alternate":
+            if (data.type === "retouch-export") exportsInProgress.set(data.id, data);
             retouchTail = retouchTail.then(async () => {
                 if (data.input?.action !== "capture" || data.input.text === "initial") return edit(data);
                 let success = false;
@@ -3038,6 +3108,9 @@ self.addEventListener("message", ({ data }) => {
                 } else {
                     postMessage({ type: "retouch-error", document: data.document, message: diagnostic(error) });
                 }
+            }).finally(() => {
+                if (data.type === "retouch-export") exportsInProgress.delete(data.id);
+                if (data.previewId) postMessage({ type: "retouch-settled", previewId: data.previewId });
             });
             break;
         case "clear":
@@ -3642,7 +3715,7 @@ async function edit(command) {
                 try {
                     const stack = await cachedResult(result);
                     const files = retainedFiles.get(result);
-                    if (stack && files) await linkCaptures(editor, stack, files);
+                    if (stack && files) await linkCaptures(editor, stack, files, command);
                 } finally {
                     prepared = Array.from(editor.save_point());
                     if (prepared.some((point, index) => point !== actual[index])) {
@@ -3651,10 +3724,15 @@ async function edit(command) {
                     }
                 }
             }
+            if (command.cancelled) return;
             const bytes = localProject
                 ? editor.local_copy()
-                : editor.export(JSON.stringify(artifact), name,
-                    (completed, total) => postMessage({ type: "export-progress", id, completed, total }));
+                : await editor.export(JSON.stringify(artifact), name, async (completed, total) => {
+                    postMessage({ type: "export-progress", id, completed, total });
+                    await yieldToInput();
+                    return !command.cancelled;
+                });
+            if (command.cancelled) return;
             sendBytes({ type: "retouch-file", document, id, revision: editor.revision(), savePoint: prepared }, bytes);
             return;
         }
@@ -3670,25 +3748,27 @@ async function edit(command) {
             return;
     }
     const event = retouchState(editor, command);
+    event.previewId = command.previewId;
     if (image) {
         const detail = Uint32Array.from(command.detail || []);
         const selecting = command.input?.action === "capture";
-        if (selecting) postMessage(event);
+        const aligning = command.input?.action === "align-drag" && event.state.aligning;
+        if (selecting || aligning) postMessage(event);
         else sendRaster(event, editor.preview(...size, detail, "after"));
         const sourceChanged = selecting || event.opening || type === "retouch-start" ||
             previousComparison !== editor.comparison_state();
         if (event.opening || type === "retouch-start" || type === "retouch-view") {
-            sendRaster({ type: "retouch-comparison", document, detailed: event.detailed, original: true },
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed, original: true },
                 editor.preview(...size, detail, "before"));
         }
         const sourceVisible = Boolean(event.state.pinned_donor || event.state.suggested_donor) || previousComparison !== editor.comparison_state();
-        if (event.detailed && sourceChanged && sourceVisible) {
-            sendRaster({ type: "retouch-comparison", document, detailed: false,
+        if (event.detailed && sourceChanged && sourceVisible && !aligning) {
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.outputBounds, detailed: false,
                 label: event.state.comparison_label },
                 editor.preview(...size, new Uint32Array(), "source"));
         }
         if (sourceVisible && (sourceChanged || type === "retouch-view")) {
-            sendRaster({ type: "retouch-comparison", document, detailed: event.detailed,
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed,
                 label: event.state.comparison_label },
                 editor.preview(...size, detail, "source"));
         }
@@ -3714,9 +3794,10 @@ function retouchState(editor, { type, document, operation, detail }) {
     };
 }
 
-async function linkCaptures(editor, stack, files) {
+async function linkCaptures(editor, stack, files, command) {
     const links = [];
     for (const [index, file] of files.entries()) {
+        if (command?.cancelled) throw new Error("Export cancelled.");
         let digest = editor.known_fingerprint(index);
         if (!digest.length) {
             try {
@@ -3730,16 +3811,30 @@ async function linkCaptures(editor, stack, files) {
     editor.catalog(stack, JSON.stringify(links));
 }
 
+// Amortize synchronous FileReader overhead during sequential validation and paging.
+// A single read-ahead window per file also bounds retained memory for large projects.
+function fileRanges(file) {
+    const reader = new FileReaderSync();
+    let start = 0, bytes = new Uint8Array();
+    return (at, count) => {
+        if (at < start || at + count > start + bytes.length) {
+            start = at;
+            bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(at, at + Math.max(count, 512 * 1024))));
+        }
+        return bytes.subarray(at - start, at - start + count);
+    };
+}
+
 async function openRetouchFile(file, originals) {
     if (file.size > 1024 * 1024 * 1024) throw new Error("The workfile exceeds this browser's supported size.");
-    const reader = new FileReaderSync();
+    const range = fileRanges(file);
     let offset = 0;
     const read = limit => {
-        const bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(offset, offset + limit)));
+        const bytes = range(offset, limit);
         offset += bytes.length;
         return bytes;
     };
-    const header = new Uint8Array(reader.readAsArrayBuffer(file.slice(0, 8)));
+    const header = range(0, 8);
     if ([3, 5].includes(header[6])) {
         const hint = BrowserRetouch.linked_cache_hint(read);
         offset = 0;
@@ -3754,7 +3849,7 @@ async function openRetouchFile(file, originals) {
     return BrowserRetouch.open_backed(read, (start, size) => ({
         read(at, count) {
             if (at < 0 || at + count > size) throw new Error("Retouch storage page is outside the original donor.");
-            return new Uint8Array(reader.readAsArrayBuffer(file.slice(start + at, start + at + count)));
+            return range(start + at, count);
         },
         dispose() {},
     }));
@@ -3820,9 +3915,12 @@ async function writeCheckpoints() {
         const [document, { snapshot, updated }] = pendingCheckpoints.entries().next().value;
         pendingCheckpoints.delete(document);
         try {
-            if (navigator.storage?.getDirectory) await writeCheckpoint(document, snapshot, updated);
+            if (!navigator.storage?.getDirectory) throw new Error("Local recovery storage is unavailable.");
+            postMessage({ type: "retouch-recovery-status", document, message: "Saving recovery copy…" });
+            await writeCheckpoint(document, snapshot, updated);
+            if (!pendingCheckpoints.has(document)) postMessage({ type: "retouch-recovery-status", document, message: "" });
         } catch (error) {
-            postMessage({ type: "retouch-error", document, message: "Recovery could not be saved. " + diagnostic(error) });
+            postMessage({ type: "retouch-recovery-status", document, message: "Recovery could not be saved. " + diagnostic(error) });
         } finally {
             snapshot.free();
         }
@@ -3830,14 +3928,55 @@ async function writeCheckpoints() {
     writingCheckpoint = false;
 }
 
+function yieldToInput() {
+    if (globalThis.scheduler?.yield) return scheduler.yield();
+    return new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => { port1.close(); port2.close(); resolve(); };
+        port2.postMessage(null);
+    });
+}
+
+// A recovered editor can still be reading pages long after a newer journal was
+// published, including in a different tab. Hold shared leases for the worker's
+// lifetime. Only journals created with this protocol are eligible for cleanup.
+const journalLeases = new Map();
+function retainJournal(name) {
+    if (!navigator.locks || !name.startsWith("leased-")) return;
+    if (!journalLeases.has(name)) {
+        const ready = new Promise((resolve, reject) => {
+            navigator.locks.request("pancake-recovery-" + name, { mode: "shared" }, () => {
+                resolve();
+                return new Promise(() => {});
+            }).catch(reject);
+        });
+        journalLeases.set(name, ready);
+    }
+    return journalLeases.get(name);
+}
+
+async function pruneJournals(parent, current) {
+    if (!navigator.locks) return;
+    for await (const [name, directory] of parent.entries()) {
+        if (directory.kind !== "directory" || name === current || !/^leased-[0-9a-f-]{36}$/.test(name)) continue;
+        await navigator.locks.request("pancake-recovery-" + name, { ifAvailable: true }, async lock => {
+            // A different worker may have published and closed since our transaction.
+            if (lock && (await latestCheckpoint())?.name !== name) {
+                await parent.removeEntry(name, { recursive: true });
+            }
+        });
+    }
+}
+
 async function writeCheckpoint(document, snapshot, updated) {
     let journal = journals.get(document);
     if (!journal) {
-        journal = { name: crypto.randomUUID(), assets: 0 };
+        journal = { name: (navigator.locks ? "leased-" : "") + crypto.randomUUID(), assets: 0 };
         journals.set(document, journal);
     }
     const root = await navigator.storage.getDirectory();
     const parent = await root.getDirectoryHandle("pancake-retouch-recovery", { create: true });
+    await retainJournal(journal.name);
     const directory = await parent.getDirectoryHandle(journal.name, { create: true });
     for (let index = journal.assets; index < snapshot.asset_count(); index++) {
         const file = await directory.getFileHandle("asset-" + index, { create: true });
@@ -3845,10 +3984,23 @@ async function writeCheckpoint(document, snapshot, updated) {
         try {
             let offset = 0;
             handle.truncate(0);
-            snapshot.write_asset(index, (bytes) => {
-                if (handle.write(bytes, { at: offset }) !== bytes.length) throw new Error("Recovery storage is full.");
-                offset += bytes.length;
-            });
+            const stream = snapshot.stream(index);
+            try {
+                let start = performance.now();
+                for (;;) {
+                    const bytes = stream.next_chunk();
+                    if (!bytes.length) break;
+                    if (handle.write(bytes, { at: offset }) !== bytes.length) throw new Error("Recovery storage is full.");
+                    offset += bytes.length;
+                    if (performance.now() - start >= 8) {
+                        await yieldToInput();
+                        if (journals.get(document) !== journal) return;
+                        start = performance.now();
+                    }
+                }
+            } finally {
+                stream.free();
+            }
             handle.flush();
         } finally {
             handle.close();
@@ -3856,6 +4008,7 @@ async function writeCheckpoint(document, snapshot, updated) {
         journal.assets = index + 1;
     }
     const store = await recoveryDb();
+    if (journals.get(document) !== journal) return;
     await new Promise((resolve, reject) => {
         const transaction = store.transaction("checkpoints", "readwrite");
         transaction.oncomplete = resolve;
@@ -3864,30 +4017,33 @@ async function writeCheckpoint(document, snapshot, updated) {
             name: journal.name, count: snapshot.asset_count(), header: snapshot.header(), updated,
         }, "latest");
     });
+    if (!journal.published) {
+        journal.published = true;
+        void pruneJournals(parent, journal.name).catch(() => {});
+    }
 }
 
-async function recoverEdits(after = 0) {
+async function latestCheckpoint() {
     const store = await recoveryDb();
-    const entry = await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
         const request = store.transaction("checkpoints").objectStore("checkpoints").get("latest");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
+}
+
+async function recoverEdits(after = 0) {
+    const entry = await latestCheckpoint();
     if (!entry || (after && (entry.updated || 0) <= after)) return null;
+    await retainJournal(entry.name);
     const root = await navigator.storage.getDirectory();
     const parent = await root.getDirectoryHandle("pancake-retouch-recovery");
     const directory = await parent.getDirectoryHandle(entry.name);
-    const handles = [];
-    try {
-        for (let index = 0; index < entry.count; index++) {
-            const file = await directory.getFileHandle("asset-" + index);
-            handles.push(await file.createSyncAccessHandle());
-        }
-        return BrowserRetouch.recover(entry.header, handles.map(handle => (offset, count) => {
-            const data = new Uint8Array(count);
-            return data.subarray(0, handle.read(data, { at: offset }));
-        }));
-    } finally {
-        for (const handle of handles) handle.close();
+    // Immutable File snapshots outlive this call and allow random reads after restoration.
+    const readers = [];
+    for (let index = 0; index < entry.count; index++) {
+        const file = await (await directory.getFileHandle("asset-" + index)).getFile();
+        readers.push(fileRanges(file));
     }
+    return BrowserRetouch.recover(entry.header, readers);
 }
