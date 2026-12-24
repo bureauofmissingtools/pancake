@@ -15,10 +15,10 @@ To tell whether your Mac uses Apple Silicon, open **Apple menu → About This Ma
 Pancake Stacker uses ad-hoc signing, so macOS may ask you to approve it. Confirm you downloaded it from [Pancake Stacker's GitHub Releases](https://github.com/tasercake/pancake/releases) before continuing.
 
 1. Try opening Pancake Stacker from **Applications** once.
-2. Open **System Settings → Privacy & Security**, then scroll down to **Security**.
+2. Double-click **Privacy & Security** in the disk image, or open **System Settings → Privacy & Security** yourself. Scroll down to **Security**.
 3. Click **Open Anyway** for Pancake Stacker and confirm when prompted. If you see **Open** first, click it to get to **Open Anyway**.
 
-The disk image shows these steps and includes **First Launch Help**, with a link to open **Privacy & Security**. [Apple's illustrated instructions](https://support.apple.com/en-us/102445)
+[Apple's illustrated instructions](https://support.apple.com/en-us/102445)
 
 ## Windows x64
 

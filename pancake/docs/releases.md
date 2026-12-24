@@ -4,7 +4,7 @@ In GitHub Actions, open **Pancake Stacker packages** and choose **Run workflow**
 
 | Platform | Package | How to run |
 | --- | --- | --- |
-| macOS on Apple Silicon | `pancake-<version>-macos-arm64.dmg` with `Pancake Stacker.app` and an **Applications** shortcut | Open the DMG and drag the app to **Applications**. The app is ad-hoc signed and has no Apple notarization. |
+| macOS on Apple Silicon | `pancake-<version>-macos-arm64.dmg` with `Pancake Stacker.app` and shortcuts to **Applications** and **Privacy & Security** | Open the DMG and drag the app to **Applications**. The app is ad-hoc signed and has no Apple notarization. |
 | Ubuntu 24.04 x86-64 | `pancake_<version>_amd64.deb` | Install with `sudo apt install ./pancake_<version>_amd64.deb`. Launch Pancake Stacker from the application menu or run `pancake-cli` in a terminal. |
 | Windows x64 | `pancake-setup-<version>-windows-x64.exe`, `pancake-gui-<version>-windows-x64.exe` and `pancake-cli-<version>-windows-x64.exe` | Use Setup for in-app updates. The standalone executables are unsigned and use the x64 Microsoft Visual C++ runtime. The release includes a separate Windows notices archive. |
 

@@ -160,6 +160,17 @@ jobs:
       - name: Provision Linux native build dependencies
         if: runner.os == 'Linux'
         run: bash scripts/ci-linux-native-deps.sh xvfb xauth xdotool at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11
+      - name: Verify Finder layout with a small app bundle
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmg-tools"
+          source "$RUNNER_TEMP/dmg-tools/bin/activate"
+          python -m pip install --require-hashes --only-binary=:all: -r scripts/macos-dmg-requirements.txt
+          app="$RUNNER_TEMP/Pancake Stacker.app"
+          mkdir -p "$app/Contents"
+          echo fixture > "$app/Contents/fixture"
+          bash scripts/build-macos-dmg.sh "$app" "$RUNNER_TEMP/test.dmg" "$RUNNER_TEMP/copy.app"
+          diff -qr "$app" "$RUNNER_TEMP/copy.app"
       - name: Verify the desktop keyboard workflow and CLI
         run: |
           cargo build --locked --release --all-targets -p pancake-gui -p pancake-cli -p pancake-workspace

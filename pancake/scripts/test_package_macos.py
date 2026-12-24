@@ -28,35 +28,56 @@ RELEASE_NOTICES = ("LICENSE", "dependency-notices/inventory.json", "native-llvm/
 class MacDiskImageTests(unittest.TestCase):
     """Keep the drag target and first-launch guidance together in Finder."""
 
-    def test_finder_layout_includes_illustrated_guidance_and_one_help_document(self):
-        app = Path("/tmp/Pancake Stacker/Pancake Stacker.app")
-        assets = Path(__file__).resolve().with_name("macos-dmg")
-        settings = runpy.run_path(str(Path(__file__).with_name("macos-dmg-settings.py")),
-                                  init_globals={"defines": {"app": str(app), "assets": str(assets)}})
-        help_page = assets / "First Launch Help.html"
-        self.assertEqual(settings["files"], [str(app), str(help_page)])
-        self.assertEqual(settings["symlinks"], {"Applications": "/Applications"})
-        self.assertEqual(settings["default_view"], "icon-view")
-        self.assertEqual(settings["background"], str(assets / "first-launch.png"))
-        width, height = settings["window_rect"][1]
+    def setUp(self):
+        self.app = Path("/tmp/Pancake Stacker/Pancake Stacker.app")
+        self.assets = Path(__file__).resolve().with_name("macos-dmg")
+        self.shortcut = self.assets / "Privacy & Security.inetloc"
+        self.settings = runpy.run_path(
+            str(Path(__file__).with_name("macos-dmg-settings.py")),
+            init_globals={"defines": {"app": str(self.app), "assets": str(self.assets)}},
+        )
+
+    def test_finder_shortcut_opens_privacy_and_security_directly(self):
+        self.assertEqual(self.settings["files"], [str(self.app), str(self.shortcut)])
+        self.assertEqual(self.settings["symlinks"], {"Applications": "/Applications"})
+        self.assertIn(self.shortcut.name, self.settings["hide_extensions"])
+        self.assertEqual(plistlib.loads(self.shortcut.read_bytes()), {
+            "URL": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+        })
+        self.assertFalse(list(self.assets.glob("*.html")))
+
+    def test_background_fills_initial_window_at_both_resolutions(self):
+        self.assertEqual(self.settings["default_view"], "icon-view")
+        for bar in ("sidebar", "toolbar", "status_bar", "pathbar", "tab_view"):
+            self.assertFalse(self.settings[f"show_{bar}"])
+        self.assertEqual(self.settings["background"], str(self.assets / "first-launch.png"))
+        width, height = self.settings["window_rect"][1]
         for suffix, scale in (("", 1), ("@2x", 2)):
-            png = (assets / f"first-launch{suffix}.png").read_bytes()
+            png = (self.assets / f"first-launch{suffix}.png").read_bytes()
             self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
             self.assertEqual(int.from_bytes(png[16:20], "big"), width * scale)
             self.assertEqual(int.from_bytes(png[20:24], "big"), height * scale)
 
-        positions = settings["icon_locations"]
-        self.assertEqual(positions.keys(), {app.name, "Applications", help_page.name})
-        left, right = positions[app.name], positions["Applications"]
+    def test_icons_and_two_line_labels_fit_beside_the_illustration(self):
+        positions = self.settings["icon_locations"]
+        self.assertEqual(positions.keys(), {self.app.name, "Applications", self.shortcut.name})
+        left, right = positions[self.app.name], positions["Applications"]
         self.assertLess(left[0], right[0])
         self.assertEqual(left[1], right[1])
-        self.assertGreater(positions[help_page.name][1], left[1])
-
-        html = help_page.read_text(encoding="utf-8")
-        self.assertIn('href="x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"', html)
-        self.assertIn('href="https://support.apple.com/en-us/102445"', html)
-        self.assertIn("Open Anyway", html)
-        self.assertIn("https://github.com/tasercake/pancake/releases", html)
+        width, height = self.settings["window_rect"][1]
+        radius = self.settings["icon_size"] // 2
+        # Reserve space even with Finder's "Show all filename extensions" enabled.
+        label_height = 16 + 2 * (self.settings["text_size"] + 4)
+        for x, y in (left, right):
+            self.assertGreaterEqual(min(x, width - x), 110)
+            self.assertGreaterEqual(y - radius, 60)
+            self.assertLessEqual(y + radius + label_height, 220)
+        x, y = positions[self.shortcut.name]
+        self.assertGreaterEqual(x - 110, 12)
+        self.assertLessEqual(x + 110, 254)  # Left edge of the Settings example.
+        # Keep the live shortcut clear of the numbered instructions above it.
+        self.assertGreaterEqual(y - radius, 350)
+        self.assertLessEqual(y + radius + label_height, height - 32)
 
 
 class MacPackageTests(unittest.TestCase):
