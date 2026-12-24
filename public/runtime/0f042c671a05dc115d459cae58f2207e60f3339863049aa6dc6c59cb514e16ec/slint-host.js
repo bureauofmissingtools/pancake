@@ -73,7 +73,7 @@ export async function open(startup) {
         const superseded = new Set();
         function previewKind(command) {
             if (command.type === "retouch-samples" || command.type === "retouch-view") return command.type;
-            if (command.input?.action === "align-drag" && command.input.text === "move") return "align";
+            if (command.input?.action === "suggest") return "suggest";
             if (command.input?.action === "mask" && command.input.text === "preview-feather") return "feather";
             return null;
         }
@@ -95,7 +95,8 @@ export async function open(startup) {
             }
             if (queued && command.samples) command.samples = queued.samples.concat(command.samples);
             queued = command;
-            superseded.add(rendering.previewId);
+            // Two cursor positions can share a winner. Its raster is only sent on change.
+            if (command.input?.action !== "suggest") superseded.add(rendering.previewId);
         }
 
         function flushRetouchSamples() {
