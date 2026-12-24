@@ -294,9 +294,11 @@ brackets can have intentional differences in brightness.
    finished image.
 
 **Choose what to copy.** Hover over a brush icon in the top bar to see its
-name. **Texture** starts selected and transfers fine detail while keeping
-the result’s local color and brightness. **Replace** copies the source
-pixels directly. **Blend edges** blends a patch into its surroundings.
+name. **Texture** starts selected. It replaces fine detail while keeping
+the result’s local shading. Texture and Blend edges keep repaired edges
+within the brightness range of the source and result at each pixel.
+**Replace** copies the source pixels directly. **Blend edges** blends a
+patch into its surroundings.
 **Lighten** and **Darken** apply the source where it changes the result in
 the chosen direction. **Brightness only** and **Color only** let you
 transfer one part of the source’s appearance.
