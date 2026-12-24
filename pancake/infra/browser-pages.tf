@@ -1,6 +1,17 @@
 locals {
   browser_hostname       = "pancake.penukonda.me"
   browser_release_branch = "pancake-web-release"
+
+  browser_source = {
+    type = "github"
+    config = {
+      owner                          = "bureauofmissingtools"
+      repo_name                      = "pancake"
+      production_branch              = local.browser_release_branch
+      production_deployments_enabled = true
+      preview_deployment_setting     = "none"
+    }
+  }
 }
 
 resource "cloudflare_pages_project" "browser" {
@@ -14,16 +25,7 @@ resource "cloudflare_pages_project" "browser" {
     root_dir        = ""
   }
 
-  source = {
-    type = "github"
-    config = {
-      owner                          = "bureauofmissingtools"
-      repo_name                      = "pancake"
-      production_branch              = local.browser_release_branch
-      production_deployments_enabled = true
-      preview_deployment_setting     = "none"
-    }
-  }
+  source = local.browser_source
 }
 
 resource "cloudflare_pages_domain" "browser" {

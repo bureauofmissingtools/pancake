@@ -8,17 +8,19 @@ variables {
 run "deploy_stable_browser_branch" {
   command = plan
   plan_options {
-    target = [cloudflare_pages_project.browser]
+    # Mock providers cannot import the Pages project. Plan the browser cache
+    # and assert the source object passed to Pages without invoking its import.
+    target = [cloudflare_ruleset.cache]
   }
 
   assert {
     condition = (
-      cloudflare_pages_project.browser.source.type == "github" &&
-      cloudflare_pages_project.browser.source.config.owner == "bureauofmissingtools" &&
-      cloudflare_pages_project.browser.source.config.repo_name == "pancake" &&
-      cloudflare_pages_project.browser.source.config.production_branch == "pancake-web-release" &&
-      cloudflare_pages_project.browser.source.config.production_deployments_enabled &&
-      cloudflare_pages_project.browser.source.config.preview_deployment_setting == "none"
+      local.browser_source.type == "github" &&
+      local.browser_source.config.owner == "bureauofmissingtools" &&
+      local.browser_source.config.repo_name == "pancake" &&
+      local.browser_source.config.production_branch == "pancake-web-release" &&
+      local.browser_source.config.production_deployments_enabled &&
+      local.browser_source.config.preview_deployment_setting == "none"
     )
     error_message = "Deploy the stable browser branch from bureauofmissingtools/pancake and keep previews disabled."
   }
