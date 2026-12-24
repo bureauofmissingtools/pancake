@@ -12,6 +12,7 @@ on:
           - prerelease
           - stable
           - check-secrets
+          - redeploy-browser
       stable_version:
         description: Optional stable version (X.Y.Z). Leave empty for automatic numbering.
         type: string
@@ -35,6 +36,25 @@ defaults:
     working-directory: pancake
 
 jobs:
+  redeploy-browser:
+    name: Retrigger the latest stable Pages deployment
+    if: inputs.mode == 'redeploy-browser' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: pancake-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify and push the unchanged release tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          git fetch --no-tags --depth=1 origin refs/heads/pancake-web-release
+          git -C .. archive FETCH_HEAD public | tar -x -C "$RUNNER_TEMP"
+          python3 -B scripts/release_web.py "$RUNNER_TEMP/public" --redeploy "${tag#v}"
+
   check-secrets:
     name: Check production credentials
     if: inputs.mode == 'check-secrets' && github.ref == 'refs/heads/main'
@@ -68,7 +88,7 @@ jobs:
           gpgv --keyring "$GNUPGHOME/public.gpg" "$GNUPGHOME/check.asc"
 
   prepare:
-    if: inputs.mode != 'check-secrets'
+    if: inputs.mode != 'check-secrets' && inputs.mode != 'redeploy-browser'
     name: Plan the release and prepare its source
     runs-on: ubuntu-24.04
     timeout-minutes: 12

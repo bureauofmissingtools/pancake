@@ -78,7 +78,7 @@ DNS record. It uses the existing Cloudflare GitHub App authorization for
 Pages serves the `public` directory from `pancake-web-release` with
 automatic production deployments. Preview deployments are disabled.
 
-Subsequent stable releases update the site automatically. If the branch push fails, use **Re-run failed jobs** on the same Actions run. Check the Pages project's **Deployments** tab for the Cloudflare deployment status.
+Subsequent stable releases update the site automatically. If the branch push fails, use **Re-run failed jobs** on the same Actions run. If Pages missed the push, run **redeploy-browser** on `main`. This verifies that the branch holds the latest stable version and pushes a new commit with identical files. Check the Pages project's **Deployments** tab for the Cloudflare deployment status.
 
 Each build publishes its browser runtime at `/runtime/<content hash>/` with
 one-year immutable caching. The entry page keeps Pages' default revalidation

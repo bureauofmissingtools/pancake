@@ -109,6 +109,17 @@ jobs:
           : "${TF_VAR_zone_id:?Set CLOUDFLARE_ZONE_ID in the GitHub environment}"
           plan="$RUNNER_TEMP/pancake.tfplan"
           tofu plan -input=false -lock-timeout=1m -no-color -out="$plan"
+          tofu show -json "$plan" | jq -e '
+            .planned_values.root_module.resources[]
+            | select(.address == "cloudflare_pages_project.browser")
+            | .values.source
+            | .type == "github" and
+              .config.owner == "bureauofmissingtools" and
+              .config.repo_name == "pancake" and
+              .config.production_branch == "pancake-web-release" and
+              .config.production_deployments_enabled and
+              .config.preview_deployment_setting == "none"
+          ' >/dev/null || { echo "::error::Unexpected Pages deployment source"; exit 1; }
           if [[ "$OPERATION" == apply ]]; then
             if ! tofu show -json "$plan" | jq -e '
               all(.resource_changes[]?; all(.change.actions[]; . != "delete"))
