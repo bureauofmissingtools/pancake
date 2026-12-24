@@ -1,5 +1,7 @@
 //! Reference color compositor and cropped preview sampling.
 
+mod detail;
+
 use crate::preview::Raster;
 use std::sync::{Arc, Mutex};
 
@@ -595,6 +597,15 @@ impl PreparedRepair<'_> {
             Mode::Tone => current,
             Mode::Lighten if luminance(donor) <= luminance(current) => return Ok(None),
             Mode::Darken if luminance(donor) >= luminance(current) => return Ok(None),
+            Mode::SelectiveDetail => {
+                let tile = tile.ok_or("Missing detail neighborhood.")?;
+                detail::selective(current, donor, settings.radius, |[dx, dy]| {
+                    let tap = [point[0] + dx, point[1] + dy];
+                    Ok(self
+                        .paired_sample(tile, output, donor_color, tap)?
+                        .map(|pair| pair.map(luminance)))
+                })?
+            }
             Mode::Detail | Mode::Seamless | Mode::Heal => {
                 let Some(shading) = self.shading_difference(
                     tile.ok_or("Missing repair neighborhood.")?,
@@ -620,6 +631,34 @@ impl PreparedRepair<'_> {
         output.encode(mix(current, replacement, weight)).map(Some)
     }
 
+    /// Read corresponding registered neighbors from the same pre-stroke
+    /// composite and source. Missing or clipped samples supply no evidence.
+    /// # Errors
+    /// Returns a failed sample read or color conversion.
+    fn paired_sample(
+        &self,
+        tile: &Tile,
+        output: &Color,
+        color: &Color,
+        [x, y]: [f32; 2],
+    ) -> Result<Option<[Pixel; 2]>, String> {
+        let Some(target) = x
+            .to_usize()
+            .zip(y.to_usize())
+            .and_then(|(x, y)| tile.at(x, y))
+        else {
+            return Ok(None);
+        };
+        let Some(source) = donor_color(self.donor, source_point(self.repair.settings, [x, y]))?
+        else {
+            return Ok(None);
+        };
+        if saturated(output, target) || saturated(color, source) {
+            return Ok(None);
+        }
+        Ok(Some([output.linear(target)?, color.linear(source)?]))
+    }
+
     /// Mean source minus input over the same covered, unsaturated taps. Sampling
     /// the two neighborhoods independently biases the match near crop edges.
     ///
@@ -634,21 +673,11 @@ impl PreparedRepair<'_> {
     ) -> Result<Option<Pixel>, String> {
         let settings = self.repair.settings;
         neighborhood_mean(point, f32::from(settings.radius), |[x, y]| {
-            let Some(target) = x
-                .to_usize()
-                .zip(y.to_usize())
-                .and_then(|(x, y)| tile.at(x, y))
+            let Some([[tr, tg, tb], [r, g, b]]) =
+                self.paired_sample(tile, output, color, [x, y])?
             else {
                 return Ok(None);
             };
-            let Some(source) = donor_color(self.donor, source_point(settings, [x, y]))? else {
-                return Ok(None);
-            };
-            if saturated(output, target) || saturated(color, source) {
-                return Ok(None);
-            }
-            let [r, g, b] = color.linear(source)?;
-            let [tr, tg, tb] = output.linear(target)?;
             Ok(Some([r - tr, g - tg, b - tb]))
         })
     }
@@ -676,6 +705,7 @@ fn expand(region: Bounds, clip: Bounds, radius: usize) -> Result<Bounds, String>
 /// Neighborhood support for modes that read adjacent repair-input samples.
 fn radius(repair: &Repair) -> usize {
     match repair.mode {
+        Mode::SelectiveDetail => usize::from(repair.settings.radius.max(2)),
         Mode::Detail | Mode::Heal | Mode::Seamless => usize::from(repair.settings.radius),
         _ => 0,
     }

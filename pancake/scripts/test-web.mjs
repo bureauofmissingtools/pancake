@@ -1742,7 +1742,7 @@ const fixtures = `
             donors: ["Original stack"], versions: {},
             brush: { diameter: 30, hardness: 39321, opacity: 65535, flow: 65535, spacing: 8192, pressure_size: false },
             undo: true, redo: false, status: "Retouch revision",
-            mode: "detail",
+            mode: "selective_detail",
             selection: false, selection_overlay: true,
             settings: { offset: [0, 0], radius: 4, tolerance: 65535, anchor_color: null, repeat: null,
                 tone: { exposure: 0, contrast: 0, highlights: 0, shadows: 0, warmth: 0, tint: 0, saturation: 0 } },
@@ -1893,6 +1893,10 @@ test("phone Retouch fits editing commands and separates original and result rail
         const dirty = await bounds("retouch.dirty", 8);
         assert.ok(dirty.left >= view.left && (dirty.top > view.top + 30 || dirty.left > view.left + 76),
             "The unsaved label must leave room for the result caption");
+        const detail = await bounds("retouch.mode.selective_detail");
+        assert.ok(detail.right <= (await bounds("retouch.mode.pixels")).left);
+        assert.ok((await bounds("retouch.mode.color")).right <= (await bounds("retouch.undo")).left);
+        await bounds("retouch.redo");
         const last = await bounds("retouch.source.original.1");
         assert.ok(last.right <= (await bounds("retouch.source.result.0")).left);
         if (height > width) {
@@ -3381,11 +3385,11 @@ test("keyboard Retouch draws a stroke and uses application Undo and Redo", { tim
         })()
     `);
     const { nodes } = await page("Accessibility.getFullAXTree");
-    assert.match(await evaluate("viewerDescription()"), /Texture brush/);
-    const texture = nodes.find(node => node.name?.value === "Texture");
-    assert.equal(texture?.role?.value, "button");
-    assert.equal(texture.properties.find(property => property.name === "pressed")?.value.value, "true");
-    for (const label of ["Undo", "Redo", "Replace", "Blend edges", "Lighten", "Darken", "Brightness only", "Color only"]) {
+    assert.match(await evaluate("viewerDescription()"), /Detail brush/);
+    const detail = nodes.find(node => node.name?.value === "Detail");
+    assert.equal(detail?.role?.value, "button");
+    assert.equal(detail.properties.find(property => property.name === "pressed")?.value.value, "true");
+    for (const label of ["Undo", "Redo", "Texture", "Replace", "Blend edges", "Lighten", "Darken", "Brightness only", "Color only"]) {
         assert.ok(nodes.some(node => node.name?.value === label && node.role?.value === "button"), label);
     }
     assert.match(nodes.find(node => node.role?.value === "slider" && node.name?.value === "Brush size")?.description?.value ?? "", /30 image pixels/);
@@ -3831,7 +3835,7 @@ test("Retouch keeps the source separate from the edited export after leaving", {
             if (!control("retouch.reference") || control("retouch.compare.before")) return false;
             await activate("retouch.source.original.0");
             await until(() => last("retouch-input")?.input?.action === "capture");
-            const kept = control("retouch.mode.detail")?.getAttribute("aria-pressed") === "true";
+            const kept = control("retouch.mode.selective_detail")?.getAttribute("aria-pressed") === "true";
             await activate("mode.retouch");
             const exports = [];
             for (const button of ["export.start", "result.0.export", "stack.export-result"]) {
@@ -4872,7 +4876,7 @@ test("Retouch keeps editing and saving in reach at phone width", { timeout: 40_0
                 Math.round(control("viewer").getBoundingClientRect().width),
                 visible("retouch.status"), visible("retouch.undo"), visible("retouch.save-now"),
                 Boolean(control("retouch.diameter")),
-                control("retouch.mode.detail")?.getAttribute("aria-pressed"),
+                control("retouch.mode.selective_detail")?.getAttribute("aria-pressed"),
                 control("retouch.dirty")?.textContent,
                 Boolean(heading && tile && results.textContent === "Stack results"
                     && heading.bottom <= tile.top && heading.right <= 390),
@@ -5664,7 +5668,7 @@ test("Retouch pairs source and result, isolates previews and targets the actual 
     await key("keyUp", "g", "KeyG", 71);
     await key("keyDown", ".", "Period", 190);
     await evaluate('until(() => control("retouch.status").textContent.includes("Before"))');
-    assert.ok(await evaluate('control("retouch.undo").disabled && control("retouch.mode.detail").disabled'));
+    assert.ok(await evaluate('control("retouch.undo").disabled && control("retouch.mode.selective_detail").disabled'));
     await click(left, y);
     await click(x, y);
     await pressKey(page, "Enter", "Enter", 13);

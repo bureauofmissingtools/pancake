@@ -172,7 +172,7 @@ impl Editor {
     #[must_use]
     pub fn new(document: Document) -> Self {
         let crop = document.crop();
-        let stack_mode = Mode::Detail;
+        let stack_mode = Mode::SelectiveDetail;
         Self {
             geometry: document.selection().and_then(|mask| mask.occupied_bounds()),
             displays: Default::default(),
@@ -314,11 +314,7 @@ impl Editor {
 
     /// Whether the active brush transfers pixels from an aligned capture.
     const fn stack_paint(&self) -> bool {
-        matches!(self.tool, GestureTool::Paint)
-            && !matches!(
-                self.mode,
-                Mode::Clone | Mode::Heal | Mode::Tone | Mode::Restore
-            )
+        matches!(self.tool, GestureTool::Paint) && self.mode.is_stack_brush()
     }
 
     /// Label the ordered captures without decoding the bracket again.
@@ -1876,6 +1872,7 @@ const fn mode_name(mode: Mode) -> &'static str {
         Mode::Pixels => "Replace",
         Mode::Lighten => "Lighten",
         Mode::Darken => "Darken",
+        Mode::SelectiveDetail => "Detail",
         Mode::Detail => "Texture",
         Mode::Seamless => "Blend edges",
         Mode::Clone => "Clone",

@@ -51,13 +51,14 @@ fn exercise_brush_bar(
         adapter.dispatch_event(WindowEvent::PointerReleased { position, button });
     };
     for (x, action) in [
-        (106.0, "mode/pixels"),
-        (143.0, "mode/seamless"),
-        (180.0, "mode/detail"),
-        (217.0, "mode/lighten"),
-        (254.0, "mode/darken"),
-        (291.0, "mode/luminance"),
-        (328.0, "mode/color"),
+        (106.0, "mode/selective_detail"),
+        (143.0, "mode/pixels"),
+        (180.0, "mode/seamless"),
+        (217.0, "mode/detail"),
+        (254.0, "mode/lighten"),
+        (291.0, "mode/darken"),
+        (328.0, "mode/luminance"),
+        (365.0, "mode/color"),
         (1108.0, "history/undo"),
         (1145.0, "history/redo"),
     ] {

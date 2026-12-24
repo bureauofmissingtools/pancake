@@ -845,11 +845,11 @@ fn retouch_selection_excludes_an_entire_stroke() -> Result<(), String> {
     Ok(())
 }
 
-/// The first stroke transfers texture and keeps the capture's registered placement.
+/// The first stroke transfers selective detail and keeps the capture's registered placement.
 /// # Errors
 /// Returns a rejected command or an incorrect repair mode or placement.
 #[test]
-fn retouch_defaults_to_texture_with_registered_placement() -> Result<(), String> {
+fn retouch_defaults_to_detail_with_registered_placement() -> Result<(), String> {
     let mut editor = workspace_edit()?;
     editor.pin_original(1, 0)?;
     edit_command(&mut editor, "down", "", [8.0, 5.0, 1.0])?;
@@ -859,8 +859,13 @@ fn retouch_defaults_to_texture_with_registered_placement() -> Result<(), String>
     let [repair] = repairs.as_slice() else {
         return Err("The brush should produce one repair.".into());
     };
-    if repair.mode != Mode::Detail || repair.settings.offset != [0_i32; 2] || repair.donor != 1 {
-        return Err("The brush must transfer texture from the registered original.".into());
+    if repair.mode != Mode::SelectiveDetail
+        || repair.settings.offset != [0_i32; 2]
+        || repair.donor != 1
+    {
+        return Err(
+            "The brush must selectively transfer detail from the registered original.".into(),
+        );
     }
     Ok(())
 }
@@ -1426,7 +1431,7 @@ fn retouch_large_original_switches_tools_without_rendering() -> Result<(), Strin
         }
     }
     editor.pin_original(1, 199)?;
-    if repair_state(&editor)?.get("mode") != Some(&"detail".into()) {
+    if repair_state(&editor)?.get("mode") != Some(&"selective_detail".into()) {
         return Err("Selecting an original did not arm the stack brush.".into());
     }
     editor.replay_gesture(&[[4.0, 7.0]])?;
@@ -1763,6 +1768,7 @@ fn brush_strip(
 fn brush_identical_registered_detail_is_unchanged() -> Result<(), String> {
     let row = [[0.01, 0.02, 0.03], [0.45, 0.32, 0.19], [1.0, 0.95, 0.84]];
     for mode in [
+        Mode::SelectiveDetail,
         Mode::Detail,
         Mode::Seamless,
         Mode::Heal,
@@ -1794,6 +1800,7 @@ fn brush_edge_stays_between_source_and_result() -> Result<(), String> {
         for mode in [
             Mode::Seamless,
             Mode::Heal,
+            Mode::SelectiveDetail,
             Mode::Detail,
             Mode::Luminance,
             Mode::Color,
@@ -1890,7 +1897,12 @@ fn brush_colored_edges_do_not_overshoot_luminance() -> Result<(), String> {
     let stack = [[0.5; 3]; 3];
     let source = [[0.5, 0.2, 0.5], [0.85, 0.40, 0.5], [0.5, 0.2, 0.5]];
     let light = |[r, g, b]: [f32; 3]| r.mul_add(0.2126, g.mul_add(0.7152, b * 0.0722));
-    for mode in [Mode::Detail, Mode::Seamless, Mode::Heal] {
+    for mode in [
+        Mode::SelectiveDetail,
+        Mode::Detail,
+        Mode::Seamless,
+        Mode::Heal,
+    ] {
         let result = brush_strip(&stack, &source, mode, Encoding::Linear)?.render()?;
         for ((&pixel, before), sample) in result
             .samples()
@@ -1914,7 +1926,12 @@ fn brush_colored_edges_do_not_overshoot_luminance() -> Result<(), String> {
 /// Returns an unmeasured brightness change on the edge of a donor.
 #[test]
 fn brush_insufficient_support_preserves_input() -> Result<(), String> {
-    for mode in [Mode::Detail, Mode::Seamless, Mode::Heal] {
+    for mode in [
+        Mode::SelectiveDetail,
+        Mode::Detail,
+        Mode::Seamless,
+        Mode::Heal,
+    ] {
         let stack = [[0.1; 3], [0.3; 3]];
         let document = brush_strip(&stack, &[[0.9; 3]], mode, Encoding::Encoded)?;
         if document.render()?.samples() != stack.as_flattened() {
@@ -1922,6 +1939,152 @@ fn brush_insufficient_support_preserves_input() -> Result<(), String> {
                 "{mode:?} copied brightness without matching neighbors"
             ));
         }
+    }
+    Ok(())
+}
+
+/// Render an actual brush stroke, then verify the live preview, committed result,
+/// and reopened project all agree on which details to transfer.
+/// # Errors
+/// Returns a bad fixture, inconsistent replay or preview error.
+fn selective_stroke(
+    stack: &[f32],
+    source: &[f32],
+    effect: Option<&str>,
+    radius: Option<f32>,
+) -> Result<Vec<f32>, String> {
+    use pancake::retouch::Editor;
+    let crop = Bounds::new(0, 0, stack.len(), 9)?;
+    let image = |values: &[f32]| {
+        let row: Vec<_> = values.iter().flat_map(|v| [*v; 3]).collect();
+        RgbImage::new(values.len(), 9, row.repeat(9)).map(Arc::new)
+    };
+    let mut doc = Document::with_encoding(image(stack)?, crop, Encoding::Linear)?;
+    let id = doc.add_with_encoding("Source", image(source)?, Affine::IDENTITY, Encoding::Linear)?;
+    let mut editor = Editor::new(doc);
+    editor.pin_original(id, 0)?;
+    if let Some(mode) = effect {
+        edit_command(&mut editor, "mode", mode, [0.0; 3])?;
+    }
+    if let Some(scale) = radius {
+        edit_command(&mut editor, "brush", "radius", [scale, 0.0, 0.0])?;
+    }
+    edit_command(&mut editor, "brush", "size", [64.0, 0.0, 0.0])?;
+    edit_command(&mut editor, "brush", "hardness", [100.0, 0.0, 0.0])?;
+    let point = [4.0, 4.0, 1.0];
+    edit_command(&mut editor, "down", "", point)?;
+    let draft = editor.preview([64, 9], None)?.1;
+    edit_command(&mut editor, "up", "", point)?;
+    let doc = Document::open(&editor.document().save()?)?;
+    let image = doc.render()?;
+    let center = Bounds::new(3, 4, 3, 1)?;
+    let part = doc.render_region(center, pancake::retouch::View::Result)?;
+    let offset = stack.len().saturating_mul(4);
+    let first = offset.saturating_add(3).saturating_mul(3);
+    if image.samples().get(first..first.saturating_add(9)) != Some(part.image.samples())
+        || Editor::new(doc).committed_preview([64, 9])?.pixels != draft.pixels
+    {
+        return Err("Brush preview and saved result differ.".into());
+    }
+    Ok(image
+        .samples()
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .skip(offset)
+        .take(stack.len())
+        .map(|[r, _, _]| *r)
+        .collect())
+}
+
+/// A single stroke should sharpen a soft feature and preserve an adjacent focused one.
+/// # Errors
+/// Returns a lost feature, sharpened halo, or changed legacy Texture behavior.
+#[test]
+fn selective_detail_only_recovers_sharper_features() -> Result<(), String> {
+    let mut stack = [0.25; 21];
+    let mut source = stack;
+    stack[3] = 0.33;
+    stack[4] = 0.38;
+    stack[5] = 0.33;
+    source[4] = 0.8;
+    stack[16] = 0.8;
+    source[15] = 0.33;
+    source[16] = 0.38;
+    source[17] = 0.33;
+    let result = selective_stroke(&stack, &source, None, None)?;
+    if result.get(4).is_none_or(|v| *v < 0.60 || *v > 0.80) || result.get(10..) != stack.get(10..) {
+        return Err(format!(
+            "Default brush lost or exaggerated detail: {result:?}"
+        ));
+    }
+    let legacy = selective_stroke(&stack, &source, Some("detail"), None)?;
+    if legacy.get(16).is_none_or(|v| *v >= 0.7) {
+        return Err("Existing Texture recordings must still replace softer detail.".into());
+    }
+    Ok(())
+}
+
+/// Exposure changes, ramps, weak fluctuations and shifted edges are not evidence of focus.
+/// # Errors
+/// Returns a spurious change to the stack.
+#[test]
+fn selective_detail_rejects_noise_and_misalignment() -> Result<(), String> {
+    let flat = [0.4; 9];
+    let edge = [0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9, 0.9, 0.9];
+    for (base, source) in [
+        (
+            flat,
+            [0.401, 0.399, 0.4, 0.401, 0.399, 0.4, 0.401, 0.399, 0.4],
+        ),
+        (flat, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]),
+        (edge.map(|v| v * 0.6), edge),
+        (edge, [0.1, 0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9, 0.9]),
+        (edge, [0.2, 0.2, 0.2, 0.35, 0.65, 0.8, 0.8, 0.8, 0.8]),
+    ] {
+        let result = selective_stroke(&base, &source, None, None)?;
+        if result != base {
+            return Err(format!("Unexpected detail from {source:?}: {result:?}"));
+        }
+    }
+    Ok(())
+}
+
+/// A single hot pixel on a flat donor is not a resolved feature.
+/// # Errors
+/// Returns a spurious bright speck from the automatic source.
+#[test]
+fn selective_detail_rejects_a_hot_pixel() -> Result<(), String> {
+    let crop = Bounds::new(0, 0, 9, 9)?;
+    let stack = Arc::new(RgbImage::new(9, 9, vec![0.2; 243])?);
+    let mut editor = pancake::retouch::Editor::new(Document::new(Arc::clone(&stack), crop)?);
+    let mut samples = vec![0.2; 243];
+    samples.get_mut(120..123).ok_or("Missing center")?.fill(0.9);
+    let id = editor.add_donor(
+        "Noise",
+        Arc::new(RgbImage::new(9, 9, samples)?),
+        Affine::IDENTITY,
+        Encoding::Linear,
+    )?;
+    editor.pin_original(id, 0)?;
+    editor.replay_gesture(&[[4.0, 4.0]])?;
+    if editor.document().render()?.samples() != stack.samples() {
+        return Err("Hot pixel copied as focused detail".into());
+    }
+    Ok(())
+}
+
+/// Widening the brush scale should recover more of a broad feature.
+/// # Errors
+/// Returns an ineffective scale adjustment.
+#[test]
+fn selective_detail_respects_the_smallest_scales() -> Result<(), String> {
+    let stack = [0.25; 9];
+    let source = [0.25, 0.25, 0.25, 0.45, 0.8, 0.45, 0.25, 0.25, 0.25];
+    let fine = selective_stroke(&stack, &source, None, Some(1.0))?;
+    let wide = selective_stroke(&stack, &source, None, Some(2.0))?;
+    if fine.get(4).ok_or("Missing fine detail")? >= wide.get(4).ok_or("Missing wide detail")? {
+        return Err("Detail scale did not change the recovered feature.".into());
     }
     Ok(())
 }

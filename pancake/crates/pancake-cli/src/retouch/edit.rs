@@ -119,13 +119,13 @@ enum Change {
         /// Label for the repair.
         #[arg(long, default_value = "Masked repair")]
         name: String,
-        /// Repair mode such as pixels, lighten, darken, detail, or restore.
+        /// Repair mode such as `pixels`, `selective_detail` (Detail), `detail` (Texture), or `restore`.
         #[arg(long, value_parser = repair_mode, default_value = "pixels")]
         mode: Mode,
     },
     /// Replay a brush gesture from a JSON file.
     Stroke {
-        /// JSON file with tool, points, and optional donor, sample, size and exposure.
+        /// JSON file with tool and points. Brush effect defaults to `selective_detail` (Detail). Use `detail` for Texture.
         gesture: PathBuf,
     },
     /// Commit an image-sized PNG as the selection.
@@ -160,7 +160,7 @@ struct Gesture {
     sample: Option<[f32; 2]>,
     /// Replace, add or subtract a rectangle or lasso.
     selection_mode: Option<String>,
-    /// Stack brush effect. Omission uses the editor default, Texture (`detail`).
+    /// Stack brush effect. Omission uses the editor default, Detail (`selective_detail`).
     effect: Option<String>,
     /// Edge hardness in percent.
     hardness: Option<u8>,
@@ -170,7 +170,7 @@ struct Gesture {
     flow: Option<u8>,
     /// Distance between dabs in percent.
     spacing: Option<u8>,
-    /// Texture or healing radius in image pixels.
+    /// Detail, texture or healing radius in image pixels.
     radius: Option<u16>,
     /// Diameter in image pixels.
     size: Option<u16>,
@@ -220,12 +220,7 @@ impl Gesture {
             zoom: None,
         })?;
         if let Some(effect) = self.effect {
-            if !stack
-                || !matches!(
-                    effect.as_str(),
-                    "pixels" | "detail" | "seamless" | "lighten" | "darken" | "color" | "luminance"
-                )
-            {
+            if !stack || !repair_mode(&effect).is_ok_and(Mode::is_stack_brush) {
                 return Err("Choose a Stack brush effect.".into());
             }
             let _effect = editor.input(&Input {
