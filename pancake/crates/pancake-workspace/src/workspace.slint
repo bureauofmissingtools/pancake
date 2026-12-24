@@ -4657,7 +4657,8 @@ export component Workspace inherits Window {
                     accessible-id: "retouch.status";
                     accessible-live-region: polite;
                 }
-                if root.retouch-dirty: DeskText {
+                DeskText {
+                    visible: root.retouch-dirty;
                     text: "Unsaved edits";
                     accessible-id: "retouch.dirty";
                 }
@@ -5235,8 +5236,7 @@ export component Workspace inherits Window {
                                 text: canvas.peeking ? "Before" : "Result";
                             }
                         }
-                        Rectangle {
-                            visible: root.retouch-active && root.retouch-dirty;
+                        if root.retouch-active && root.retouch-dirty: Rectangle {
                             x: parent.width - self.width - 8px;
                             y: canvas.pane-width < self.width + 90px ? parent.height - self.height - 8px : 8px;
                             width: unsaved.preferred-width + 14px;
