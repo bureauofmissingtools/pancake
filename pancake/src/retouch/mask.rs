@@ -407,20 +407,6 @@ impl Mask {
         super::intersection(rect, self.bounds)
     }
 
-    /// A resizable rectangle has no holes and no partially covered pixels.
-    /// Count stored samples once, without a map lookup per image pixel.
-    pub(super) fn solid_rectangle(&self, extent: Bounds) -> bool {
-        if self.fill != 0 {
-            return self.fill == u16::MAX && self.tiles.is_empty();
-        }
-        self.tiles
-            .values()
-            .flat_map(|tile| tile.iter())
-            .filter(|&&sample| sample == u16::MAX)
-            .count()
-            == extent.width().saturating_mul(extent.height())
-    }
-
     /// Return logical storage used by materialized mask samples.
     #[must_use]
     pub fn bytes(&self) -> usize {

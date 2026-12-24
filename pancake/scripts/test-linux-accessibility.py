@@ -321,7 +321,11 @@ def verify_retouch_keyboard(desktop):
     desktop.wait(lambda: pinned("focus-far.png"), "automatically load the first repair source")
     source = desktop.entry("retouch.source.original.1", role.TOGGLE_BUTTON, "focus-near.png")
     desktop.entry("retouch.save-now", role.PUSH_BUTTON, "Save project")
-    desktop.entry("retouch.tool.brush", role.TOGGLE_BUTTON, "Stack brush")
+    texture = desktop.entry("retouch.mode.detail", role.TOGGLE_BUTTON, "Texture")
+    if not texture.get_state_set().contains(Atspi.StateType.PRESSED):
+        raise RuntimeError("Texture should be selected by default")
+    desktop.entry("retouch.mode.pixels", role.TOGGLE_BUTTON, "Replace")
+    desktop.entry("retouch.undo", role.PUSH_BUTTON, "Undo")
     desktop.entry("retouch.reference", role.PANEL)
     desktop.entry("retouch.diameter", role.ENTRY, "Brush diameter in image pixels")
     if not source.grab_focus():

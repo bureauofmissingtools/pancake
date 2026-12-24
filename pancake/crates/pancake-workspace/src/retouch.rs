@@ -12,7 +12,7 @@ use crate::presentation::{UiResult, names, text};
 struct State {
     /// Known descriptions of original captures after a project save or reopen.
     captures: Vec<String>,
-    /// Source used for subsequent repairs and the Source view.
+    /// Source in the left pane used for subsequent repairs.
     #[serde(default)]
     pinned_donor: Option<String>,
     /// Position of a pinned original in capture order.
@@ -21,9 +21,6 @@ struct State {
     /// Available admitted sources, including regional variants.
     #[serde(default)]
     donors: Vec<String>,
-    /// Source recommended before painting.
-    #[serde(default)]
-    suggested_donor: Option<String>,
     /// Saved history branch labels.
     versions: std::collections::BTreeMap<String, i32>,
     /// Brush settings, with the diameter in image pixels.
@@ -33,46 +30,22 @@ struct State {
     history: History,
     /// Ready status, action outcome, or provenance.
     status: String,
-    /// Toolbar tool and the selected effect for stack painting.
-    workspace_tool: String,
     /// Compositing mode of the brush.
     mode: String,
-    /// Brush, tone and texture settings.
+    /// Brush and texture settings.
     settings: Settings,
-    /// Down on the edited pane will choose a sample.
-    sampling: bool,
     /// Geometry and presentation of the current area selection.
     #[serde(flatten)]
     area: SelectionView,
-    /// Previews awaiting a decision.
-    #[serde(flatten)]
-    previews: Previews,
     /// Editing targets and revision details.
     #[serde(flatten)]
     context: Context,
-    /// Canvas point from which Clone or Heal sampled pixels.
-    #[serde(default)]
-    sample_point: Option<[f32; 2]>,
 }
 
 /// Additional properties shared by the two editor hosts.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Context {
-    /// Reference pixel used to rank sources.
-    suggestion_point: Option<[f32; 2]>,
-    /// Number of alternatives with valid coverage.
-    alternatives: i32,
-    /// Relative source position after starting a sampled stroke.
-    clone_offset: Option<[f32; 2]>,
-    /// Revision supplying the immutable sampled pixels.
-    sample_revision: Option<i32>,
-    /// Whether resizing can preserve the shape.
-    rectangular: bool,
-    /// How to combine newly drawn areas.
-    selection_mode: String,
-    /// Apply tone to brush strokes only.
-    tone_paint: bool,
     /// All revisions, including alternate branches.
     history: Vec<String>,
     /// Current revision number.
@@ -84,34 +57,6 @@ impl Context {
     /// # Errors
     /// Returns an unavailable property.
     fn present(self, window: &ComponentInstance) -> UiResult {
-        let [x, y] = self.suggestion_point.unwrap_or_default();
-        window.set_property(
-            "retouch-suggestion-point",
-            Struct::from_iter([
-                ("x".into(), x.into()),
-                ("y".into(), y.into()),
-                ("valid".into(), self.suggestion_point.is_some().into()),
-            ])
-            .into(),
-        )?;
-        window.set_property("retouch-alternatives", self.alternatives.into())?;
-        let [x, y] = self.clone_offset.unwrap_or_default();
-        window.set_property(
-            "retouch-clone-offset",
-            Struct::from_iter([
-                ("x".into(), x.into()),
-                ("y".into(), y.into()),
-                ("valid".into(), self.clone_offset.is_some().into()),
-            ])
-            .into(),
-        )?;
-        window.set_property(
-            "retouch-sample-revision",
-            self.sample_revision.unwrap_or_default().into(),
-        )?;
-        window.set_property("retouch-rectangular", self.rectangular.into())?;
-        text(window, "retouch-selection-mode", &self.selection_mode)?;
-        window.set_property("retouch-tone-paint", self.tone_paint.into())?;
         window.set_property("retouch-revision", self.revision.into())?;
         source_names(
             window,
@@ -125,12 +70,9 @@ impl Context {
     }
 }
 
-/// Selection controls and the active source alignment gesture.
+/// Selection from a quality finding or an existing workfile.
 #[derive(Debug, Deserialize)]
 struct SelectionView {
-    /// Source alignment preview is active.
-    #[serde(default)]
-    aligning: bool,
     /// A region is currently selected.
     selection: bool,
     /// Whether the area overlay is enabled.
@@ -154,19 +96,6 @@ struct History {
     /// Description of the next operation available to redo.
     #[serde(default)]
     redo_action: Option<String>,
-}
-
-/// Temporary changes rendered before they enter the project history.
-#[derive(Debug, Deserialize)]
-struct Previews {
-    /// A smoothing preview awaits a decision.
-    background_preview: bool,
-    /// Pending tone changes ready to apply.
-    #[serde(default)]
-    tone_preview: bool,
-    /// Sequence of the last adjustment processed by this editor.
-    #[serde(default)]
-    tone_serial: i32,
 }
 
 /// Present a 16-bit mask value as a slider percentage.
@@ -224,10 +153,6 @@ fn source_names(window: &ComponentInstance, property: &str, labels: Vec<String>)
 /// Returns malformed state or a missing Slint view binding.
 pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
     let state: State = serde_json::from_str(serialized)?;
-    window.set_property("retouch-tone-ack", state.previews.tone_serial.into())?;
-    if matches!(window.get_property("tone-waiting")?, Value::Bool(true)) {
-        return Ok(());
-    }
     state.context.present(window)?;
     text(
         window,
@@ -240,11 +165,6 @@ pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
     )?;
     source_names(window, "retouch-donors", state.donors)?;
     source_names(window, "retouch-captures", state.captures)?;
-    text(
-        window,
-        "retouch-suggested-donor",
-        state.suggested_donor.as_deref().unwrap_or(""),
-    )?;
     text(
         window,
         "retouch-undo-action",
@@ -268,20 +188,11 @@ pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
     }
     window.set_property("retouch-undo", state.history.undo.into())?;
     window.set_property("retouch-redo", state.history.redo.into())?;
-    window.set_property("retouch-brush-size", f32::from(state.brush.diameter).into())?;
-    window.set_property("retouch-sampling", state.sampling.into())?;
-    window.set_property("retouch-aligning", state.area.aligning.into())?;
-    let [x, y] = state.sample_point.unwrap_or_default();
-    window.set_property(
-        "retouch-sample-point",
-        Struct::from_iter([
-            ("x".into(), x.into()),
-            ("y".into(), y.into()),
-            ("valid".into(), state.sample_point.is_some().into()),
-        ])
-        .into(),
-    )?;
-    window.set_property("retouch-tone-preview", state.previews.tone_preview.into())?;
+    // After initialization the viewer owns the live diameter. A delayed worker
+    // reply can still describe an earlier wheel event or source selection.
+    if matches!(window.get_property("retouch-ready")?, Value::Bool(false)) {
+        window.set_property("retouch-brush-size", f32::from(state.brush.diameter).into())?;
+    }
     window.set_property("retouch-selection", state.area.selection.into())?;
     window.set_property(
         "retouch-selection-overlay",
@@ -292,13 +203,7 @@ pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
         .zip(state.area.selection_bounds.unwrap_or_default())
         .map(|(field, value)| (field.into(), Value::from(value)));
     window.set_property("retouch-selection-region", Struct::from_iter(bounds).into())?;
-    window.set_property(
-        "retouch-background-preview",
-        state.previews.background_preview.into(),
-    )?;
-    text(window, "retouch-tool", &state.workspace_tool)?;
     text(window, "retouch-brush-mode", &state.mode)?;
-    let tone = state.settings.tone;
     let settings = Struct::from_iter([
         ("hardness".into(), percent(state.brush.hardness).into()),
         ("opacity".into(), percent(state.brush.opacity).into()),
@@ -306,13 +211,6 @@ pub fn state(window: &ComponentInstance, serialized: &str) -> UiResult {
         ("spacing".into(), percent(state.brush.spacing).into()),
         ("pressure".into(), state.brush.pressure_size.into()),
         ("radius".into(), f32::from(state.settings.radius).into()),
-        ("exposure".into(), f32::from(tone.exposure).into()),
-        ("contrast".into(), f32::from(tone.contrast).into()),
-        ("highlights".into(), f32::from(tone.highlights).into()),
-        ("shadows".into(), f32::from(tone.shadows).into()),
-        ("warmth".into(), f32::from(tone.warmth).into()),
-        ("tint".into(), f32::from(tone.tint).into()),
-        ("saturation".into(), f32::from(tone.saturation).into()),
     ]);
     window.set_property("retouch-settings", settings.into())?;
     text(window, "retouch-status", state.status.as_str())
@@ -328,9 +226,6 @@ pub fn picture(
     bounds: [usize; 4],
     detail: bool,
 ) -> UiResult {
-    if matches!(window.get_property("tone-waiting")?, Value::Bool(true)) {
-        return Ok(());
-    }
     if detail {
         if region(window, "retouch-detail-placement")? != Some(bounds) {
             window.set_property("retouch-compare-detail", Image::default().into())?;
@@ -368,11 +263,11 @@ pub fn picture(
     Ok(())
 }
 
-/// Transfer the named comparison raster on the edit's sample grid.
+/// Transfer the source raster on the edit's sample grid.
 ///
 /// # Errors
 /// Returns a missing Slint view binding.
-pub fn comparison(window: &ComponentInstance, image: Image, detail: bool, label: &str) -> UiResult {
+pub fn comparison(window: &ComponentInstance, image: Image, detail: bool) -> UiResult {
     let slot = if detail {
         "retouch-compare-detail"
     } else {
@@ -380,7 +275,7 @@ pub fn comparison(window: &ComponentInstance, image: Image, detail: bool, label:
         "retouch-compare-picture"
     };
     window.set_property(slot, image.into())?;
-    text(window, "retouch-comparison-label", label)
+    Ok(())
 }
 
 /// Transfer the fixed original independently of the selected source.
@@ -432,7 +327,7 @@ fn region(window: &ComponentInstance, property: &str) -> UiResult<Option<[usize;
 /// A newer pending click is dispatched by Slint after this handler returns.
 /// # Errors
 /// Returns a missing workspace callback.
-pub fn capture_finished(window: &ComponentInstance, index: i32, success: bool) -> UiResult {
-    drop(window.invoke("retouch-capture-finished", &[index.into(), success.into()])?);
+pub fn capture_finished(window: &ComponentInstance, index: i32) -> UiResult {
+    drop(window.invoke("retouch-capture-finished", &[index.into()])?);
     Ok(())
 }

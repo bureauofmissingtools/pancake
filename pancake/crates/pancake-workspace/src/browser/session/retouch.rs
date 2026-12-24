@@ -345,8 +345,6 @@ enum Reply {
         /// Exact region the pixels describe in first-frame coordinates.
         #[serde(default)]
         bounds: Option<[usize; 4]>,
-        /// Source whose pixels are enclosed in this event.
-        label: Option<String>,
         /// The raster belongs to the immutable before view.
         #[serde(default)]
         original: bool,
@@ -364,8 +362,6 @@ enum Reply {
         document: u32,
         /// Zero-based original index.
         index: i32,
-        /// Whether the preview can be used for painting.
-        success: bool,
     },
     /// Current status of a recovery write independent of the active gesture.
     #[serde(rename = "retouch-recovery-status")]
@@ -477,7 +473,6 @@ pub(super) fn receive(
         Reply::Comparison {
             document,
             bounds,
-            label,
             original,
             detailed,
             preview_width,
@@ -488,7 +483,7 @@ pub(super) fn receive(
                     return Ok(true);
                 }
                 let raster = rgba(pixels, preview_width, preview_height)?;
-                present_comparison(window, raster, detailed, original, label.as_deref())?;
+                present_comparison(window, raster, detailed, original)?;
             }
         }
         other => present_notice(session, window, other)?,
@@ -505,13 +500,9 @@ fn present_notice(session: &Session, window: &ComponentInstance, reply: Reply) -
         Reply::State { .. } | Reply::Comparison { .. } => {
             return Err("Unexpected image in Retouch notice.".into());
         }
-        Reply::CaptureFinished {
-            document,
-            index,
-            success,
-        } => {
+        Reply::CaptureFinished { document, index } => {
             if session.retouch.active == Some(document) {
-                view::capture_finished(window, index, success)?;
+                view::capture_finished(window, index)?;
             }
         }
         Reply::NeedsOriginals { document, message } => {
@@ -558,18 +549,17 @@ fn present_snapshot(
 
 /// Route the immutable original and the selected source to separate views.
 /// # Errors
-/// Returns a missing comparison image or label binding.
+/// Returns a missing source or original image binding.
 fn present_comparison(
     window: &ComponentInstance,
     raster: slint::Image,
     detailed: bool,
     original: bool,
-    label: Option<&str>,
 ) -> UiResult {
     if original {
         view::original(window, raster, detailed)
     } else {
-        view::comparison(window, raster, detailed, label.unwrap_or("Original stack"))
+        view::comparison(window, raster, detailed)
     }
 }
 
@@ -710,13 +700,6 @@ pub(super) fn input(session: &mut Session, window: &ComponentInstance, args: &[V
     if session.retouch.active.is_none() {
         return Ok(());
     }
-    if input.action == "tone"
-        && !session.retouch.pending_preview
-        && value::<bool>(window, "pending-edit")?
-    {
-        session.retouch.pending_preview = true;
-        session.retouch.notify_unsaved(&session.host)?;
-    }
     match input.action.as_str() {
         "alternate" => {
             let index = ordinal(Some(&Value::from(input.numbers[0])))?;
@@ -732,7 +715,7 @@ pub(super) fn input(session: &mut Session, window: &ComponentInstance, args: &[V
             window.set_property("retouch-active-result", i32::try_from(index)?.into())?;
             Ok(())
         }
-        "capture" | "accept-suggestion" => {
+        "capture" | "suggest" => {
             session.retouch.command(
                 window,
                 &session.host,

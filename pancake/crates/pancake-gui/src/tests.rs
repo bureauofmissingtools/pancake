@@ -23,7 +23,9 @@ use slint_interpreter::{ComponentInstance, Value};
 use super::preferences::{Accent, Preferences, Store, Theme};
 use super::sponsor::Prompt;
 
+mod brush_bar;
 mod filmstrip;
+mod retouch_canvas;
 
 /// Count successful stacks across launches and preserve each prompt's opt-out independently.
 /// # Errors

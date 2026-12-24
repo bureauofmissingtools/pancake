@@ -83,7 +83,7 @@ pub fn resize_original_native(
     cubecl::future::block_on(resize_original(device, original, canvas, budget))
 }
 
-/// Bound the stack brush's search to likely alternatives near the recorded source.
+/// Compare the recorded winner and its neighboring focus planes at the brush point.
 ///
 /// Where attribution is unavailable, sample across the capture order to cover
 /// near, middle and far focus planes without decoding the entire bracket.
@@ -93,7 +93,8 @@ pub fn stack_brush_candidates(count: usize, original: Option<usize>) -> Vec<usiz
     if count == 0 {
         return frames;
     }
-    if let Some(frame) = original.filter(|&frame| frame < count && count > 1) {
+    if let Some(frame) = original.filter(|&frame| frame < count) {
+        frames.push(frame);
         for distance in 1..=2 {
             frames.extend(frame.checked_sub(distance));
             frames.extend(frame.checked_add(distance).filter(|&index| index < count));
@@ -105,7 +106,7 @@ pub fn stack_brush_candidates(count: usize, original: Option<usize>) -> Vec<usiz
     frames
 }
 
-/// Obtain likely alternatives from the automatic result and the brush position.
+/// Obtain likely sources from the automatic result and the brush position.
 #[must_use]
 pub fn stack_brush_frames(
     stack: &crate::job::StackResult,
@@ -304,7 +305,7 @@ enum Edit {
     Repair(Arc<Repair>),
     /// Change only the active selection.
     Selection,
-    /// Change the placement for future repairs from this donor.
+    /// Legacy workfile placement retained when reopening an existing revision.
     Alignment {
         /// Source in the document asset table.
         donor: Donor,
@@ -581,7 +582,7 @@ impl Document {
         self.commit(name.into(), Edit::Selection, selection)
     }
 
-    /// Offset to use for future strokes with this source at the current revision.
+    /// Read a saved workfile offset, defaulting to the registered source placement.
     #[must_use]
     pub fn source_alignment(&self, source: Donor) -> [i32; 2] {
         let mut head = Some(self.current);
@@ -594,21 +595,6 @@ impl Document {
             head = revision.parent;
         }
         [0; 2]
-    }
-
-    /// Record one source alignment as part of the chronological edit history.
-    /// # Errors
-    /// Returns an unavailable donor or a full history.
-    fn align_source(&mut self, donor: Donor, offset: [i32; 2]) -> Result<(), String> {
-        let _source = self.asset(donor)?;
-        if self.source_alignment(donor) == offset {
-            return Ok(());
-        }
-        self.commit(
-            "Align source".into(),
-            Edit::Alignment { donor, offset },
-            self.selection().cloned(),
-        )
     }
 
     /// Return labels for immutable donors in their recorded order.
@@ -1139,5 +1125,42 @@ mod rect_serde {
         deserializer: D,
     ) -> Result<Bounds, D::Error> {
         super::rect_from(<[usize; 4]>::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Affine, Arc, Bounds, Document, Edit, RgbImage};
+
+    /// Preserve manual placements already recorded by earlier workfile versions.
+    /// # Errors
+    /// Returns malformed history, changes to the original pixels, or a lost offset.
+    #[test]
+    fn legacy_source_alignment_round_trips() -> Result<(), String> {
+        let image = Arc::new(RgbImage::new(8, 8, vec![0.25; 192])?);
+        let mut document = Document::new(Arc::clone(&image), Bounds::new(0, 0, 8, 8)?)?;
+        let donor = document.add_donor("Original", image, Affine::IDENTITY)?;
+        let offset = [-768_i32, 512_i32];
+        let original = document.render()?;
+        document.commit(
+            "Align source".into(),
+            Edit::Alignment { donor, offset },
+            None,
+        )?;
+        if document.source_alignment(donor) != offset
+            || document.undo_action() != Some("Align source")
+            || document.render()?.samples() != original.samples()
+            || !document.undo()
+        {
+            return Err("The saved placement changed the prior pixels or lost its offset.".into());
+        }
+        let mut reopened = Document::open(&document.save()?)?;
+        if reopened.source_alignment(donor) != [0_i32; 2]
+            || !reopened.redo()
+            || reopened.source_alignment(donor) != offset
+        {
+            return Err("Undo and redo did not preserve the source placement.".into());
+        }
+        Ok(())
     }
 }

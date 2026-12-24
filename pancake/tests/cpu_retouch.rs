@@ -151,7 +151,7 @@ fn pinned_donor_supplies_the_stroke() -> Result<(), String> {
         })
     };
     let _update = send(&mut editor, "pin-donor", 1.0, 0.0, 0.0)?;
-    if editor.uses_stack_brush()
+    if editor.pinned_source() != Some(1)
         || editor.preview([4, 4], None)?.1.pixels.first() != Some(&[0, 0, 0, 255])
         || editor.comparison_preview([4, 4], None)?.1.pixels.first() != Some(&[255; 4])
     {
@@ -362,7 +362,7 @@ fn live_brush_cancel_restores_committed_view() -> Result<(), String> {
         numbers: [4.0, 4.0, 1.0],
         zoom: None,
     };
-    let _view = editor.input(&request("view", "edited"))?;
+    let _mode = editor.input(&request("mode", "pixels"))?;
     let before = editor.preview([8, 8], None)?.1.pixels;
     let _draft = editor.input(&request("down", ""))?;
     let staged = editor.preview([8, 8], None)?.1.pixels;
@@ -845,18 +845,38 @@ fn retouch_selection_excludes_an_entire_stroke() -> Result<(), String> {
     Ok(())
 }
 
+/// The first stroke transfers texture and keeps the capture's registered placement.
+/// # Errors
+/// Returns a rejected command or an incorrect repair mode or placement.
+#[test]
+fn retouch_defaults_to_texture_with_registered_placement() -> Result<(), String> {
+    let mut editor = workspace_edit()?;
+    editor.pin_original(1, 0)?;
+    edit_command(&mut editor, "down", "", [8.0, 5.0, 1.0])?;
+    edit_command(&mut editor, "up", "", [8.0, 5.0, 1.0])?;
+    let saved = Document::open(&editor.document().save()?)?;
+    let repairs = saved.repairs();
+    let [repair] = repairs.as_slice() else {
+        return Err("The brush should produce one repair.".into());
+    };
+    if repair.mode != Mode::Detail || repair.settings.offset != [0_i32; 2] || repair.donor != 1 {
+        return Err("The brush must transfer texture from the registered original.".into());
+    }
+    Ok(())
+}
+
 /// Switching to selection and back preserves a chosen Stack Brush effect.
 /// # Errors
 /// Returns a command error or a reset effect.
 #[test]
 fn retouch_stack_brush_keeps_its_effect_after_tool_changes() -> Result<(), String> {
     let mut editor = workspace_edit()?;
-    edit_command(&mut editor, "mode", "detail", [0.0; 3])?;
+    edit_command(&mut editor, "mode", "seamless", [0.0; 3])?;
     edit_command(&mut editor, "workspace-tool", "rectangle", [0.0; 3])?;
     edit_command(&mut editor, "workspace-tool", "brush", [0.0; 3])?;
     let state: serde_json::Value =
         serde_json::from_str(&editor.state()).map_err(|error| error.to_string())?;
-    if state.get("mode").and_then(serde_json::Value::as_str) != Some("detail") {
+    if state.get("mode").and_then(serde_json::Value::as_str) != Some("seamless") {
         return Err("Returning to the Stack Brush reset its effect.".into());
     }
     Ok(())
@@ -879,28 +899,6 @@ fn retouch_clone_keeps_its_alignment_between_strokes() -> Result<(), String> {
     };
     if first.settings.offset != second.settings.offset {
         return Err("The second stroke jumped back to the initial sample.".into());
-    }
-    Ok(())
-}
-
-/// Changing exposure previews the adjustment without creating a revision.
-/// # Errors
-/// Returns a render error, missing preview, or duplicate tone commit.
-#[test]
-fn retouch_tone_previews_before_a_single_commit() -> Result<(), String> {
-    let mut editor = workspace_edit()?;
-    let before = editor.preview([24, 16], None)?.1.pixels;
-    edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
-    edit_command(&mut editor, "tone", "exposure", [100.0, 0.0, 0.0])?;
-    let preview = editor.preview([24, 16], None)?.1.pixels;
-    if before == preview || editor.document().can_undo() {
-        return Err("The exposure preview must change pixels without committing.".into());
-    }
-    edit_command(&mut editor, "mask", "tone", [0.0; 3])?;
-    edit_command(&mut editor, "mask", "tone", [0.0; 3])?;
-    if editor.document().repairs().len() != 1 || editor.preview([24, 16], None)?.1.pixels != preview
-    {
-        return Err("Apply should commit the preview exactly once.".into());
     }
     Ok(())
 }
@@ -933,18 +931,17 @@ fn retouch_undo_preserves_the_pinned_source() -> Result<(), String> {
     Ok(())
 }
 
-/// Suggesting an original leaves the composite and Before alone until the user pins it.
+/// Automatic source selection changes the pin immediately and leaves the composite alone.
 /// # Errors
 /// Returns an unexpected automatic edit or stale comparison.
 #[test]
-fn retouch_suggestion_requires_acceptance() -> Result<(), String> {
+fn retouch_auto_source_is_ready_for_painting() -> Result<(), String> {
     let mut editor = workspace_edit()?;
     let before = editor.original_preview([24, 16], None)?.1.pixels;
-    editor.prepare_stack_brush([8.0, 8.0], &[1], false)?;
-    if editor.pinned_source().is_some() || editor.document().can_undo() {
-        return Err("A suggestion selected a donor or made an edit.".into());
+    let _update = editor.auto_source([8.0, 8.0], &[(0, 1)], false)?;
+    if editor.pinned_source() != Some(1) || editor.document().can_undo() {
+        return Err("A source search must pin immediately without an edit.".into());
     }
-    edit_command(&mut editor, "accept-suggestion", "", [0.0; 3])?;
     editor.replay_gesture(&[[8.0, 8.0]])?;
     if editor.pinned_source() != Some(1)
         || editor.original_preview([24, 16], None)?.1.pixels != before
@@ -1066,33 +1063,25 @@ fn imports_legacy_history_with_exact_order_and_visibility() -> Result<(), Box<dy
     Ok(())
 }
 
-/// An authored alignment is durable and changes future repairs without changing earlier pixels.
+/// Only the registered placement can be used when painting from the filmstrip.
 /// # Errors
-/// Returns an invalid edit or mismatched saved placement.
+/// Returns an obsolete command that changes the selected source or history.
 #[test]
-fn source_alignment_is_a_reversible_workfile_edit() -> Result<(), String> {
+fn retouch_rejects_manual_source_alignment() -> Result<(), String> {
     let mut editor = workspace_edit()?;
     editor.pin(1)?;
-    let original = editor.document().render()?;
-    edit_command(&mut editor, "align-drag", "start-preview", [0.0; 3])?;
-    edit_command(&mut editor, "align-drag", "nudge", [3.0, -2.0, 0.0])?;
-    if editor.document().can_undo() {
-        return Err("An alignment preview entered history.".into());
+    for (action, text) in [
+        ("align-drag", "start-preview"),
+        ("align-drag", "nudge"),
+        ("align-drag", "apply"),
+        ("workspace-tool", "hand"),
+    ] {
+        if edit_command(&mut editor, action, text, [3.0, -2.0, 0.0]).is_ok() {
+            return Err(format!("Unexpected command {action} {text}"));
+        }
     }
-    edit_command(&mut editor, "align-drag", "apply", [0.0; 3])?;
-    if editor.document().source_alignment(1) != [-768_i32, 512_i32]
-        || editor.document().undo_action() != Some("Align source")
-        || editor.document().render()?.samples() != original.samples()
-    {
-        return Err("The committed alignment changed the prior pixels or lost its offset.".into());
-    }
-    edit_command(&mut editor, "history", "undo", [0.0; 3])?;
-    let mut reopened = Document::open(&editor.document().save()?)?;
-    if reopened.source_alignment(1) != [0_i32; 2]
-        || !reopened.redo()
-        || reopened.source_alignment(1) != [-768_i32, 512_i32]
-    {
-        return Err("Undo and redo did not preserve the source placement.".into());
+    if editor.document().can_undo() || editor.pinned_source() != Some(1) {
+        return Err("Rejected input changed the edit history or source.".into());
     }
     Ok(())
 }
@@ -1167,9 +1156,9 @@ fn repair_state(editor: &pancake::retouch::Editor) -> Result<serde_json::Value, 
     serde_json::from_str(&editor.state()).map_err(|error| error.to_string())
 }
 
-/// Resizing must preserve the fixed corner, even within a sparse tile.
+/// Replay combines exact selection bounds, including sparse masks.
 /// # Errors
-/// Returns incorrect handles, coverage or selection history.
+/// Returns incorrect geometry, coverage or selection history.
 #[test]
 fn precise_retouch_selection() -> Result<(), String> {
     let mut editor = workspace_edit()?;
@@ -1177,7 +1166,7 @@ fn precise_retouch_selection() -> Result<(), String> {
     if repair_state(&editor)?.get("selection_bounds")
         != Some(&serde_json::json!([3_i32, 4_i32, 7_i32, 6_i32]))
     {
-        return Err("Box handles must match the pixels".into());
+        return Err("Selection bounds must match the pixels".into());
     }
     edit_command(&mut editor, "workspace-tool", "rectangle", [0.0; 3])?;
     edit_command(&mut editor, "selection-mode", "subtract", [0.0; 3])?;
@@ -1188,9 +1177,10 @@ fn precise_retouch_selection() -> Result<(), String> {
         .ok_or("Missing subtracted selection")?;
     if area.at(6, 6) != 0
         || area.at(4, 5) == 0
-        || repair_state(&editor)?.get("rectangular") != Some(&false.into())
+        || repair_state(&editor)?.get("selection_bounds")
+            != Some(&serde_json::json!([3_i32, 4_i32, 7_i32, 6_i32]))
     {
-        return Err("Subtract must leave a hole without rectangle handles".into());
+        return Err("Subtract must leave a hole while preserving the outer bounds".into());
     }
     edit_command(&mut editor, "selection-mode", "add", [0.0; 3])?;
     editor.replay_gesture(&[[5.0, 5.0], [7.0, 7.0]])?;
@@ -1204,18 +1194,20 @@ fn precise_retouch_selection() -> Result<(), String> {
     Ok(())
 }
 
-/// Size increments must make progress at the minimum and stop at the cap.
+/// Both hosts supply absolute sizes and the final diameter is stored in image pixels.
 /// # Errors
-/// Returns an unresponsive brush size.
+/// Returns a command error or an incorrectly quantized brush size.
 #[test]
-fn small_retouch_steps() -> Result<(), String> {
+fn retouch_size_is_bounded_and_rounded() -> Result<(), String> {
     let mut editor = workspace_edit()?;
-    edit_command(&mut editor, "brush", "size", [1.0, 0.0, 0.0])?;
-    for (step, expected) in [(1.0, 2_u16), (1.0, 3), (-1.0, 2), (-1.0, 1), (-1.0, 1)] {
-        edit_command(&mut editor, "brush", "size-step", [step, 0.0, 0.0])?;
+    for (size, expected) in [(0.5, 1_u16), (10.2, 10), (10.7, 11), (2049.0, 2048)] {
+        edit_command(&mut editor, "brush", "size", [size, 0.0, 0.0])?;
         if repair_state(&editor)?.pointer("/brush/diameter") != Some(&expected.into()) {
-            return Err("Brush stuck".into());
+            return Err(format!("Unexpected brush diameter at {size}"));
         }
+    }
+    if edit_command(&mut editor, "brush", "size", [f32::NAN, 0.0, 0.0]).is_ok() {
+        return Err("Invalid brush size accepted.".into());
     }
     Ok(())
 }
@@ -1228,14 +1220,15 @@ fn exclusive_retouch_gestures() -> Result<(), String> {
     let mut editor = workspace_edit()?;
     editor.pin(1)?;
     editor.select_rectangle(Bounds::new(2, 2, 6, 6)?)?;
-    edit_command(&mut editor, "align-drag", "start-preview", [0.0; 3])?;
     edit_command(&mut editor, "workspace-tool", "clone", [0.0; 3])?;
-    if repair_state(&editor)?.get("aligning") != Some(&false.into()) {
-        return Err("Alignment survived a tool change".into());
-    }
     edit_command(&mut editor, "sample", "", [2.0, 3.0, 1.0])?;
     editor.replay_gesture(&[[5.0, 5.0]])?;
-    if repair_state(&editor)?.get("clone_offset") != Some(&serde_json::json!([-3.0_f32, -2.0_f32]))
+    if editor
+        .document()
+        .repairs()
+        .last()
+        .map(|repair| repair.settings.offset)
+        != Some([-768_i32, -512_i32])
     {
         return Err("Missing moving clone origin".into());
     }
@@ -1253,56 +1246,65 @@ fn exclusive_retouch_gestures() -> Result<(), String> {
     Ok(())
 }
 
-/// A named version cannot silently discard the visible adjustment.
+/// Moving across focus planes must update both the pin and its filmstrip ordinal.
 /// # Errors
-/// Returns a lost preview or an incorrect revision.
+/// Returns stale comparison pixels, a wrong capture, or an unnecessary redraw.
 #[test]
-fn pending_retouch_decision() -> Result<(), String> {
+fn retouch_auto_source_tracks_local_detail() -> Result<(), String> {
+    use pancake::retouch::Update;
     let mut editor = workspace_edit()?;
-    edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
-    edit_command(&mut editor, "tone", "exposure", [120.0, 0.0, 0.0])?;
-    for (action, name) in [
-        ("history", "keep:bright"),
-        ("workspace-tool", "hand"),
-        ("down", ""),
-    ] {
-        if edit_command(&mut editor, action, name, [2.0, 2.0, 1.0]).is_ok()
-            || repair_state(&editor)?.get("tone_preview") != Some(&true.into())
+    let mut sources = Vec::new();
+    for (index, right) in [(4, false), (9, true)] {
+        let pixels = (0_usize..24 * 16)
+            .flat_map(|pixel| {
+                let x = pixel % 24;
+                let bright = (x >= 12) == right && x.is_multiple_of(2);
+                [if bright { 1.0 } else { 0.0 }; 3]
+            })
+            .collect();
+        let image = Arc::new(RgbImage::new(24, 16, pixels)?);
+        let donor = editor.admit_source("same name", image, Affine::IDENTITY, Encoding::Linear)?;
+        sources.push((index, donor));
+    }
+    let saved = editor.document().save_point();
+    for ((index, donor), x) in sources.iter().zip([5.0, 18.0]) {
+        if editor.auto_source([x, 8.0], &sources, false)? != Update::Image
+            || editor.pinned_source() != Some(*donor)
+            || repair_state(&editor)?.get("active_capture") != Some(&(*index).into())
+            || editor.auto_source([x, 9.0], &sources, false)? != Update::State
+            || editor.document().save_point() != saved
         {
-            return Err("A pending preview requires an explicit decision".into());
+            return Err("The automatic source did not track local contrast".into());
         }
     }
-    edit_command(&mut editor, "mask", "tone", [0.0; 3])?;
-    edit_command(&mut editor, "history", "keep:bright", [0.0; 3])?;
-    if editor.document().versions().get("bright") != Some(&1) {
-        return Err("Incorrect named revision".into());
-    }
-    Ok(())
-}
-
-/// Recommendations preview the candidate without changing the active brush source.
-/// # Errors
-/// Returns stale comparison pixels or an unexpected pin.
-#[test]
-fn preview_retouch_candidate() -> Result<(), String> {
-    let mut editor = workspace_edit()?;
-    editor.pin(0)?;
-    let base = editor.comparison_preview([24, 16], None)?.1.pixels;
-    editor.prepare_stack_brush([8.0, 8.0], &[1], false)?;
-    edit_command(&mut editor, "suggest-source", "", [8.0, 8.0, 0.0])?;
-    if editor.pinned_source() != Some(0)
-        || editor.comparison_preview([24, 16], None)?.1.pixels == base
+    let pin = editor.pinned_source();
+    if editor.auto_source([80.0, 8.0], &sources, false)? != Update::State
+        || editor.pinned_source() != pin
+        || editor.auto_source([8.0, 8.0], &[(0, 9999)], false).is_ok()
     {
-        return Err("Suggestion must preview without pinning".into());
-    }
-    edit_command(&mut editor, "dismiss", "", [0.0; 3])?;
-    if editor.comparison_preview([24, 16], None)?.1.pixels != base {
-        return Err("Dismiss did not restore comparison".into());
+        return Err("An uncovered or invalid candidate must not replace the active pin".into());
     }
     Ok(())
 }
 
-/// Tone painting has a dedicated mode and a single undoable operation.
+/// The recorded focus plane competes with its immediate neighbors, even at the edges.
+/// # Errors
+/// Returns an omitted capture or an out-of-range candidate.
+#[test]
+fn retouch_auto_source_candidates() -> Result<(), String> {
+    use pancake::retouch::stack_brush_candidates;
+    if stack_brush_candidates(5, Some(0)) != [0, 1, 2]
+        || stack_brush_candidates(5, Some(2)) != [2, 1, 3, 0, 4]
+        || stack_brush_candidates(5, Some(4)) != [4, 3, 2]
+        || stack_brush_candidates(6, None) != [0, 3, 5]
+        || !stack_brush_candidates(0, None).is_empty()
+    {
+        return Err("Incorrect automatic source search bounds".into());
+    }
+    Ok(())
+}
+
+/// A recorded tone gesture affects only the stroke and remains undoable.
 /// # Errors
 /// Returns unexpected whole-image coverage or preview state.
 #[test]
@@ -1310,7 +1312,11 @@ fn paint_retouch_tone() -> Result<(), String> {
     let mut editor = workspace_edit()?;
     edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
     edit_command(&mut editor, "tone", "exposure", [80.0, 0.0, 0.0])?;
-    edit_command(&mut editor, "tone-target", "paint", [0.0; 3])?;
+    if editor.preview([24, 16], None)?.1.pixels != editor.original_preview([24, 16], None)?.1.pixels
+        || editor.document().can_undo()
+    {
+        return Err("Recorded settings changed the image before the stroke.".into());
+    }
     edit_command(&mut editor, "brush", "size", [3.0, 0.0, 0.0])?;
     editor.replay_gesture(&[[5.0, 5.0]])?;
     edit_command(&mut editor, "inspect-repair", "", [5.0, 5.0, 0.0])?;
@@ -1321,14 +1327,22 @@ fn paint_retouch_tone() -> Result<(), String> {
     {
         return Err("Tone gesture or history mismatch".into());
     }
+    edit_command(&mut editor, "history", "keep:bright", [0.0; 3])?;
+    edit_command(&mut editor, "history", "undo", [0.0; 3])?;
+    if editor.document().versions().get("bright") != Some(&1)
+        || editor.preview([24, 16], None)?.1.pixels
+            != editor.original_preview([24, 16], None)?.1.pixels
+    {
+        return Err("Undo lost the named tone stroke or retained its pixels.".into());
+    }
     Ok(())
 }
 
-/// Candidate browsing must be reversible and inspection must identify real pixels.
+/// Inspection must identify and reuse the actual contributing source.
 /// # Errors
 /// Returns an incorrect source, revision or cursor location.
 #[test]
-fn browse_retouch_candidates() -> Result<(), String> {
+fn inspect_retouch_source() -> Result<(), String> {
     let mut editor = workspace_edit()?;
     editor.pin(1)?;
     editor.replay_gesture(&[[4.0, 7.0]])?;
@@ -1342,19 +1356,8 @@ fn browse_retouch_candidates() -> Result<(), String> {
     if editor.pinned_source() != Some(1) {
         return Err("Expected the contributing source".into());
     }
-    editor.prepare_stack_brush([4.0, 7.0], &[0, 1], false)?;
-    edit_command(&mut editor, "suggest-source", "", [4.0, 7.0, 0.0])?;
-    let first = editor.comparison_state().0;
-    edit_command(&mut editor, "next-suggestion", "", [0.0; 3])?;
-    if editor.comparison_state().0 == first
-        || editor.pinned_source() != Some(1)
-        || editor.document().revision() != 1
-    {
-        return Err("Browsing changed the brush or failed to change the preview".into());
-    }
-    edit_command(&mut editor, "dismiss", "", [0.0; 3])?;
-    if editor.comparison_state().0 != Some(1) {
-        return Err("Original pin was lost".into());
+    if editor.document().revision() != 1 {
+        return Err("Inspection changed the document".into());
     }
     Ok(())
 }
@@ -1411,7 +1414,7 @@ fn retouch_large_original_reuses_filter_rows() -> Result<(), String> {
 fn retouch_large_original_switches_tools_without_rendering() -> Result<(), String> {
     use pancake::retouch::{Input, Update};
     let mut editor = workspace_edit()?;
-    for tool in ["hand", "lasso", "clone"] {
+    for tool in ["rectangle", "lasso", "clone"] {
         if editor.input(&Input {
             action: "workspace-tool".into(),
             text: tool.into(),
@@ -1423,7 +1426,7 @@ fn retouch_large_original_switches_tools_without_rendering() -> Result<(), Strin
         }
     }
     editor.pin_original(1, 199)?;
-    if repair_state(&editor)?.get("workspace_tool") != Some(&"brush".into()) {
+    if repair_state(&editor)?.get("mode") != Some(&"detail".into()) {
         return Err("Selecting an original did not arm the stack brush.".into());
     }
     editor.replay_gesture(&[[4.0, 7.0]])?;
@@ -1570,35 +1573,6 @@ fn incremental_gesture_matches_replay() -> Result<(), String> {
         || (0..16).any(|y| (0..24).any(|x| actual.at(x, y) != expected.at(x, y)))
     {
         return Err("Duplicate input, draft or stamp spacing changed".into());
-    }
-    Ok(())
-}
-
-/// The engine must enforce the same approval token as both presenters.
-/// # Errors
-/// Returns a stale commit or changed pixels after cancel, apply or undo.
-#[test]
-fn approve_only_displayed_tone() -> Result<(), String> {
-    let mut editor = workspace_edit()?;
-    let before = editor.preview([24, 16], None)?.1.pixels;
-    edit_command(&mut editor, "workspace-tool", "tone", [0.0; 3])?;
-    edit_command(&mut editor, "tone", "exposure", [25.0, 1.0, 0.0])?;
-    edit_command(&mut editor, "tone", "exposure", [75.0, 2.0, 0.0])?;
-    let preview = editor.preview([24, 16], None)?.1.pixels;
-    if edit_command(&mut editor, "mask", "tone", [0.0, 1.0, 0.0]).is_ok()
-        || editor.document().revision() != 0
-    {
-        return Err("A stale approval committed another adjustment.".into());
-    }
-    edit_command(&mut editor, "mask", "tone", [0.0, 2.0, 0.0])?;
-    if editor.preview([24, 16], None)?.1.pixels != preview || preview == before {
-        return Err("Applied pixels differed from the approved preview.".into());
-    }
-    edit_command(&mut editor, "history", "undo", [0.0; 3])?;
-    edit_command(&mut editor, "tone", "exposure", [100.0, 3.0, 0.0])?;
-    edit_command(&mut editor, "cancel", "", [0.0, 4.0, 0.0])?;
-    if editor.preview([24, 16], None)?.1.pixels != before || editor.document().revision() != 0 {
-        return Err("Cancelled preview survived undo.".into());
     }
     Ok(())
 }

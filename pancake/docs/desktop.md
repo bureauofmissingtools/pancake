@@ -269,7 +269,7 @@ small share can still supply an important detail.
 a local brightness change between nearby frames. Select **Inspect** to highlight and
 center an area. The entry names an original worth comparing. From a finished
 result, select **Retouch area** to open the same coordinates as a selection,
-ready for a repair source or **Rebuild selected area**.
+ready for a brush repair.
 
 The checks sample visible detail in the common canvas. Flat areas can have
 too little evidence to assess, and a flagged area calls for visual review.
@@ -278,67 +278,55 @@ brackets can have intentional differences in brightness.
 
 ## Retouch a finished stack
 
-1. Select a finished result and open **Retouch**. On a wide screen the source
-   is on the left and the result is on the right. The first original loads
-   automatically on a fresh stack. A standalone project without a selected
-   source opens with just the result. Choose **Split** to show both panes.
-2. Put the pointer over a defect in the result. Hold **Shift** and scroll
-   through the original frames until the left side shows clean detail.
-   You can also click a numbered frame under **Originals**. The outline
-   moves immediately. While the photo loads, you can pick another frame.
-   Pancake skips intermediate choices and shows the latest one. When it
-   arrives, the result is ready to paint with **Brush**.
-3. Scroll to size the brush. Paint **on the result** to copy those pixels.
-   Hold **S** to check the source in place or hold **backslash** to check
-   the automatic stack. Undo with Ctrl+Z or Cmd+Z.
+1. Select a finished result and open **Retouch**. The source stays on the
+   left and the edited result stays on the right. A fresh stack loads the
+   first original automatically.
+2. Point at a defect in either pane. Hold **G** and move the pointer to let
+   Pancake choose a source for each location. Release **G** to keep the
+   chosen frame. You can also hold **Shift** and scroll through originals,
+   or click a numbered frame below the viewer. If you change your mind
+   while a photo loads, Pancake goes to your latest choice.
+3. Scroll to size the brush. Matching circles mark the same spot on both
+   images. Paint on either side to edit only the result. Hold **period** or
+   **backslash** to see the automatic stack on the right. Release the key
+   to resume editing.
 4. **Save** keeps the editable project. **Export edited photo** creates the
    finished image.
 
-The two views share zoom and position. Hold Space and drag to pan, or hold
-Space and scroll to zoom at the pointer. **Split** toggles the second view.
-**Before** and **Source** are read-only. Choose **Edit result** or **After**
-to return without making a stroke. Choosing a numbered original also returns
-to the result and switches from tools such as Clone to the stack brush.
-On the filmstrip, **Before** is the unedited result. You can copy from that
-image or another result, including a [stack of selected frames](#browse-sources-and-adjust-the-workspace).
+**Choose what to copy.** Hover over a brush icon in the top bar to see its
+name. **Texture** starts selected and transfers fine detail while keeping
+the result’s local color and brightness. **Replace** copies the source
+pixels directly. **Blend edges** blends a patch into its surroundings.
+**Lighten** and **Darken** apply the source where it changes the result in
+the chosen direction. **Brightness only** and **Color only** let you
+transfer one part of the source’s appearance.
 
-**Find a better source.** Point at a defect and press G, or move from the
-defect to **Suggest source**. A square marks the area used for comparison.
-**Next** cycles through other covering candidates when available. **Use
-source** selects the previewed frame. Cancel or Escape keeps the previous
-frame. Press I to identify the last repair at the cursor, or R to reuse its
-donor. **Align** overlays the source on the result. Drag or nudge with the
-arrow keys, then press Enter to apply or Escape to revert.
+**Choose a source.** Pancake uses the stack’s alignment. Where the stack
+records which frame contributed at the pointer, **G** compares that frame
+and its neighbors. Otherwise it samples the beginning, middle and end of
+the bracket. Under **Stack results**, choose **Before** to paint from the
+automatic stack or select another result. Press **I** to identify a repair
+at the cursor or **R** to reuse its source.
 
-**Control the brush.** Enter a diameter in image pixels and press Enter.
-Use the slider or the bracket keys for adjustments. **Options** changes
-hardness, flow, opacity and spacing. Enable **Pressure controls size** for
-devices and drivers that report pressure. **Clone** and **Heal** take their
-sample from the edited image. Click a clean point on the result, then paint
-over the defect. The crosshair follows the sampled location across strokes.
-Use **Resample** or Alt/Option-click for a new sample. **Restore** paints
-back the automatic stack.
+**Navigate and adjust.** Hold Space, Ctrl or Cmd over either image and
+drag to pan or scroll to zoom at the pointer. Both panes move together.
+In **Brush settings**, enter the diameter in image pixels and press Enter
+or use the slider. **Detail scale** sets the radius for Texture and Blend
+edges. Open **Options** to adjust hardness, flow, opacity and spacing or
+enable **Pressure controls size** on a supported device.
 
-**Limit a repair.** Draw with **Box** or **Lasso**. Replace, add to or
-subtract from the selection. In Replace mode, drag the corner of a solid
-rectangle to resize it. **Overlay** switches between tint and outline.
-**Refine** previews feathering at the displayed radius. Apply the feather,
-grow or shrink the area, or cancel. **Export mask…** uses the committed
-selection. **Clear** removes the selection.
+**Limit a repair.** When a project or quality finding has a selection,
+the brush affects only that area. **Overlay** switches between tint and
+outline. **Refine** previews feathering at the displayed radius. Apply the
+feather, grow or shrink the area, or cancel. **Export mask…** uses the
+committed selection. **Clear** removes it.
 
-**Adjust tone.** Choose the whole image, the current selection, or **Brush**.
-Drag the Exposure slider or enter a value from −4 to +4 EV and press Enter.
-For the image or selection, **Apply** becomes available when the latest
-preview arrives. **Cancel** returns to the committed image even while the
-preview is updating. Apply or cancel before saving, naming a version or
-leaving. Brush applies the adjustment only where you paint.
-
-**Work from the keyboard.** Focus the result, move the cursor with the
-arrow keys and press Enter to start and finish a stroke. Escape cancels it.
-Shift+Up and Shift+Down browse frames. Alt/Option+Enter resamples Clone or
-Heal. Press **?** for the shortcuts. Undo and redo include selection changes,
-alignment, applied tone and strokes. **Versions** lists the revision history
-and lets you name and revisit revisions.
+**Work from the keyboard.** Focus the viewer, move the brush with the arrow
+keys and press Enter to start and finish a stroke. Escape cancels it.
+Use **[** and **]** for brush size and Shift+Up or Shift+Down to browse
+frames. The Undo and Redo arrows are on the right of the brush bar.
+Use Ctrl+Z or Cmd+Z to undo and add Shift to redo. Press **?** for
+shortcuts. **Versions** lets you name and revisit revisions.
 
 **Save** or Ctrl+S (Cmd+S on macOS) keeps the complete edit history and named
 versions. Choose a destination on the first save. Later saves reuse that

@@ -183,13 +183,11 @@ self.addEventListener("message", ({ data }) => {
             if (data.type === "retouch-export") exportsInProgress.set(data.id, data);
             retouchTail = retouchTail.then(async () => {
                 if (data.input?.action !== "capture" || data.input.text === "initial") return edit(data);
-                let success = false;
                 try {
                     await edit(data);
-                    success = true;
                 } finally {
                     postMessage({ type: "retouch-capture-finished", document: data.document,
-                        index: data.input.numbers[0], success });
+                        index: data.input.numbers[0] });
                 }
             }).catch(error => {
                 if (data.type === "retouch-export") {
@@ -739,25 +737,25 @@ async function edit(command) {
                     break;
                 }
             }
-            const input = JSON.stringify(command.input);
-            const point = editor.stack_brush_start(input);
-            if (point) {
-                const [x, y] = point;
+            if (command.input.action === "suggest") {
+                const [x, y] = command.input.numbers;
                 const source = await cachedResult(result);
                 const files = retainedFiles.get(result);
                 const candidates = [];
                 if (source && files) {
                     for (const frame of source.brush_frames(x, y, files.length)) {
                         try {
-                            candidates.push(await editor.admit_frame(source, await engine, frame, files[frame], scratchBacking));
+                            await editor.admit_frame(source, await engine, frame, files[frame], scratchBacking);
+                            candidates.push(frame);
                         } catch {
                             // Another registered capture can still cover this point.
                         }
                     }
                 }
-                editor.prepare_brush(x, y, Uint32Array.from(candidates));
+                image = editor.auto_source(x, y, Uint32Array.from(candidates));
+                break;
             }
-            image = editor.input(input);
+            image = editor.input(JSON.stringify(command.input));
             if (!image && ["down", "move"].includes(command.input.action)) return;
             break;
         }
@@ -844,9 +842,8 @@ async function edit(command) {
     event.previewId = command.previewId;
     if (image) {
         const detail = Uint32Array.from(command.detail || []);
-        const selecting = command.input?.action === "capture";
-        const aligning = command.input?.action === "align-drag" && event.state.aligning;
-        if (selecting || aligning) postMessage(event);
+        const selecting = ["capture", "suggest"].includes(command.input?.action);
+        if (selecting) postMessage(event);
         else sendRaster(event, editor.preview(...size, detail, "after"));
         const sourceChanged = selecting || event.opening || type === "retouch-start" ||
             previousComparison !== editor.comparison_state();
@@ -854,15 +851,13 @@ async function edit(command) {
             sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed, original: true },
                 editor.preview(...size, detail, "before"));
         }
-        const sourceVisible = Boolean(event.state.pinned_donor || event.state.suggested_donor) || previousComparison !== editor.comparison_state();
-        if (event.detailed && sourceChanged && sourceVisible && !aligning) {
-            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.outputBounds, detailed: false,
-                label: event.state.comparison_label },
+        const sourceVisible = Boolean(event.state.pinned_donor) || previousComparison !== editor.comparison_state();
+        if (event.detailed && sourceChanged && sourceVisible) {
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.outputBounds, detailed: false },
                 editor.preview(...size, new Uint32Array(), "source"));
         }
         if (sourceVisible && (sourceChanged || type === "retouch-view")) {
-            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed,
-                label: event.state.comparison_label },
+            sendRaster({ type: "retouch-comparison", document, previewId: command.previewId, bounds: event.bounds, detailed: event.detailed },
                 editor.preview(...size, detail, "source"));
         }
     } else {

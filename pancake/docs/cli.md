@@ -281,7 +281,9 @@ are `grow`, `contract` and `invert`. The radius range is 1–64 image pixels.
 Brush gestures can include `hardness`, `flow`, `opacity` and `spacing` as
 percentages, and `radius` in image pixels for detail or healing. The stack
 brush accepts `effect` values of `pixels`, `seamless`, `detail`, `lighten`,
-`darken`, `luminance` and `color`. The `history` array in `retouch inspect`
+`darken`, `luminance` and `color`. If you omit `effect` from a brush stroke,
+it defaults to `detail` (Texture), just as in the viewer. Set `"effect":"pixels"`
+for direct replacement. The `history` array in `retouch inspect`
 lists actions by revision number. Use `--revision` to revisit an earlier edit.
 
 ```json
