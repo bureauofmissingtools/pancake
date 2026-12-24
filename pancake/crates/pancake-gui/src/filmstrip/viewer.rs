@@ -1,13 +1,15 @@
-//! Decode interactive previews independently of the visible thumbnail band.
+//! Share file decodes between the filmstrip and viewer without blocking prepared previews.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::error::Error;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
-use slint::{ComponentHandle as _, Image, Weak};
+use pancake::preview::{Quality, Source};
+use slint::{ComponentHandle as _, Image, Model as _, Weak};
 use slint_interpreter::{ComponentInstance, Value};
 
 use crate::preview::{ImageKey, Preview, PreviewRaster, Recent, viewport};
@@ -22,13 +24,31 @@ impl SourceViewer {
     /// # Errors
     /// Returns a thread startup error.
     pub(super) fn new(window: &ComponentInstance) -> Result<Self, Box<dyn Error>> {
-        let mailbox = Arc::new(Mailbox::default());
-        let receiver = Arc::clone(&mailbox);
-        let weak = window.as_weak();
-        let _thread = thread::Builder::new()
-            .name("pancake-source-preview".into())
-            .spawn(move || decode_requests(&receiver, &weak))?;
-        Ok(Self(mailbox))
+        let viewer = Self(Arc::default());
+        // A third lane services prepared rasters while both decoders are occupied.
+        for (name, prepared_only) in [
+            ("pancake-source-preview", false),
+            ("pancake-filmstrip", false),
+            ("pancake-ready-preview", true),
+        ] {
+            let receiver = Arc::clone(&viewer.0);
+            let weak = window.as_weak();
+            let _thread = thread::Builder::new()
+                .name(name.into())
+                .spawn(move || decode_requests(&receiver, &weak, prepared_only))?;
+        }
+        Ok(viewer)
+    }
+
+    /// Share the visible filmstrip's missing rows with the source decoders.
+    /// # Errors
+    /// Returns a queue failure.
+    pub(super) fn thumbnails(
+        &self,
+        bands: [Range<usize>; 2],
+        missing: Vec<(usize, PathBuf)>,
+    ) -> Result<(), &'static str> {
+        self.0.tiles(bands, missing)
     }
 
     /// Commit a frame, reusing its hover raster if it has already arrived.
@@ -134,17 +154,7 @@ impl SourceViewer {
         size: [u32; 2],
         backward: bool,
     ) -> Result<(), &'static str> {
-        let mut neighbors = pancake_ui::neighboring_sources(index, paths.len());
-        if backward {
-            neighbors.reverse();
-        }
-        let neighbors = neighbors
-            .into_iter()
-            .filter_map(|ordinal| paths.get(ordinal))
-            .filter(|_| !size.contains(&0))
-            .map(|path| (path.clone(), size))
-            .collect();
-        self.0.warm(neighbors)
+        self.0.warm(paths, index, size, backward)
     }
 
     /// Return the viewer to a result or the empty workspace.
@@ -154,7 +164,7 @@ impl SourceViewer {
         self.hover(window, -1, &[], [0; 2])?;
         self.0.submit(Target::Selected, None, [0; 2])?;
         self.0.submit(Target::Inspect(-1), None, [0; 2])?;
-        self.0.warm(VecDeque::new())?;
+        self.0.warm(&[], 0, [0; 2], false)?;
         window.set_property("selected-source", (-1_i32).into())?;
         window.set_property("source-preview", Preview::default().into_source())?;
         Ok(())
@@ -171,10 +181,7 @@ impl SourceViewer {
 
 impl Drop for SourceViewer {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.0.state.lock() {
-            state.closed = true;
-            self.0.ready.notify_one();
-        }
+        self.0.close();
     }
 }
 
@@ -187,6 +194,10 @@ enum Target {
     Hover,
     /// Original used by the current retained result, identified by result ordinal.
     Inspect(i32),
+    /// Speculative fitted photograph, published only through a later request.
+    Warm,
+    /// Standalone visible tile outside the nearby preview window.
+    Tile,
 }
 
 /// One source and the catalog revision that gave its ordinal meaning.
@@ -207,16 +218,30 @@ struct Request {
 /// Pending work is coalesced independently for clicks and hovers.
 #[derive(Debug, Default)]
 struct Pending {
+    /// Keep the committed frame resident while the pointer explores other sources.
+    primary: Option<PathBuf>,
     /// Newest committed selection, if any.
     selected: Option<Request>,
     /// Newest transient preview, if any.
     hover: Option<Request>,
     /// Latest focus attribution preview, if any.
     inspect: Option<Request>,
-    /// Up to two neighbors to predecode when there is no interactive request.
+    /// Speculative fitted rasters in the direction of travel.
     neighbors: VecDeque<(PathBuf, [u32; 2])>,
-    /// Drop the cache before reading more sources.
-    reset: bool,
+    /// The first two forward neighbors and first reverse neighbor outrank visible tiles.
+    immediate: usize,
+    /// Visible and working bands still interested in tile publications.
+    bands: [Range<usize>; 2],
+    /// Missing thumbnails in display order.
+    frames: VecDeque<(usize, PathBuf)>,
+    /// No concurrent decodes of a single file, even during hover promotion.
+    active: BTreeSet<PathBuf>,
+    /// Display samples shared by all decoders, never locked across file I/O.
+    cache: Recent<
+        PreviewRaster,
+        { pancake_ui::PREVIEW_CACHE_ENTRIES },
+        { pancake_ui::PREVIEW_CACHE_PIXELS },
+    >,
     /// The owning workspace was dropped.
     closed: bool,
 }
@@ -232,14 +257,72 @@ struct Mailbox {
     revision: AtomicU64,
 }
 
-/// The next action scheduled on the preview worker.
-enum Work {
-    /// Release rasters from the old catalog.
-    Reset,
-    /// Decode or reuse a requested preview.
-    Preview(Request),
-    /// Prepare a neighboring frame for a later interactive request.
-    Warm(PathBuf, [u32; 2]),
+/// Runnable work is claimed under a short lock, with all file I/O outside it.
+impl Pending {
+    /// Demand takes precedence over speculative work and standalone tiles.
+    fn claim(&mut self, revision: u64, prepared_only: bool) -> Option<Request> {
+        let can_take = |request: &Request| {
+            !self.active.contains(&request.path)
+                && (!prepared_only
+                    || self
+                        .cache
+                        .prepared(&request.path, |raster| request.usable(raster)))
+        };
+        for slot in [&mut self.selected, &mut self.inspect, &mut self.hover] {
+            if slot.as_ref().is_some_and(can_take) {
+                return slot.take();
+            }
+        }
+        if prepared_only {
+            return None;
+        }
+        loop {
+            if self.immediate == 0
+                && let Some((_, path)) = self
+                    .frames
+                    .iter()
+                    .find(|(_, path)| !self.active.contains(path))
+            {
+                return Some(Request {
+                    path: path.clone(),
+                    viewport: [0; 2],
+                    revision,
+                    target: Target::Tile,
+                    index: -1,
+                });
+            }
+            let available = self
+                .neighbors
+                .iter()
+                .position(|(path, _)| !self.active.contains(path));
+            if self.immediate > 0 && available.is_none_or(|index| index >= self.immediate) {
+                self.immediate = 0;
+                continue;
+            }
+            let (path, viewport) = self.neighbors.remove(available?)?;
+            self.immediate = self.immediate.saturating_sub(1);
+            if !self.cache.prepared(&path, |raster| raster.fits(viewport)) {
+                return Some(Request {
+                    path,
+                    viewport,
+                    revision,
+                    target: Target::Warm,
+                    index: -1,
+                });
+            }
+        }
+    }
+}
+
+impl Request {
+    /// Retain full pane coverage for linked inspection, and fitted coverage on originals.
+    fn usable(&self, raster: &PreviewRaster) -> bool {
+        match self.target {
+            Target::Inspect(_) => raster.covers(self.viewport),
+            Target::Tile => false,
+            _ => raster.fits(self.viewport),
+        }
+    }
 }
 
 impl Mailbox {
@@ -266,13 +349,17 @@ impl Mailbox {
                 viewport,
             });
         match target {
-            Target::Selected => state.selected = request,
+            Target::Selected => {
+                state.primary = request.as_ref().map(|job| job.path.clone());
+                state.selected = request;
+            }
             Target::Hover => state.hover = request,
             Target::Inspect(_) => state.inspect = request,
+            Target::Warm | Target::Tile => return Err("Only visible frames can be requested."),
         }
         drop(state);
         if frame.is_some() {
-            self.ready.notify_one();
+            self.ready.notify_all();
         }
         Ok(())
     }
@@ -280,108 +367,251 @@ impl Mailbox {
     /// Replace low-priority work as the viewer moves through the collection.
     /// # Errors
     /// Returns a poisoned synchronization state error.
-    fn warm(&self, neighbors: VecDeque<(PathBuf, [u32; 2])>) -> Result<(), &'static str> {
+    fn warm(
+        &self,
+        paths: &[PathBuf],
+        index: usize,
+        viewport: [u32; 2],
+        backward: bool,
+    ) -> Result<(), &'static str> {
+        let neighbors: VecDeque<_> =
+            pancake_ui::prefetch_sources(index, paths.len(), backward, viewport)
+                .into_iter()
+                .filter_map(|ordinal| paths.get(ordinal))
+                .map(|path| (path.clone(), viewport))
+                .collect();
         let has_work = !neighbors.is_empty();
-        self.state
+        let mut state = self
+            .state
             .lock()
-            .map_err(|_| "The preview queue is unavailable.")?
-            .neighbors = neighbors;
+            .map_err(|_| "The preview queue is unavailable.")?;
+        state.immediate = neighbors.len().min(3);
+        state.neighbors = neighbors;
+        drop(state);
         if has_work {
-            self.ready.notify_one();
+            self.ready.notify_all();
         }
         Ok(())
     }
 
-    /// Invalidate pending deliveries even if a decode cannot yet be interrupted.
+    /// Refresh pending tiles without revoking in-flight work in overlapping bands.
     /// # Errors
-    /// Returns a poisoned synchronization state error.
+    /// Returns a synchronization failure.
+    fn tiles(
+        &self,
+        bands: [Range<usize>; 2],
+        missing: Vec<(usize, PathBuf)>,
+    ) -> Result<(), &'static str> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "The preview queue is unavailable.")?;
+        state.bands = bands;
+        state.frames = missing.into();
+        drop(state);
+        self.ready.notify_all();
+        Ok(())
+    }
+
+    /// Promote work that became visible while decoding. A resize can also replace
+    /// the provisional canvas dimensions observed at startup before sampling.
+    fn promote(&self, request: &mut Request) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        if state.closed || request.revision != self.revision.load(Ordering::Acquire) {
+            return false;
+        }
+        let state = &mut *state;
+        for slot in [&mut state.selected, &mut state.inspect, &mut state.hover] {
+            if let Some(demand) = slot.take_if(|pending| pending.path == request.path) {
+                *request = demand;
+                return true;
+            }
+        }
+        if matches!(request.target, Target::Tile | Target::Warm)
+            && let Some(index) = state
+                .neighbors
+                .iter()
+                .position(|(path, _)| *path == request.path)
+            && let Some((_, size)) = state.neighbors.remove(index)
+        {
+            if index < state.immediate {
+                state.immediate = state.immediate.saturating_sub(1);
+            }
+            request.target = Target::Warm;
+            request.viewport = size;
+        }
+        true
+    }
+
+    /// Attach a pending thumbnail to a file already being read.
+    fn tile(&self, request: &Request) -> Option<usize> {
+        let mut state = self.state.lock().ok()?;
+        if request.revision != self.revision.load(Ordering::Acquire) {
+            return None;
+        }
+        let slot = state
+            .frames
+            .iter()
+            .position(|(_, path)| *path == request.path)?;
+        state.frames.remove(slot).map(|(index, _)| index)
+    }
+
+    /// A tile can outlive a scroll only if the catalog still needs that row.
+    fn accepts(&self, revision: u64, index: usize) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            !state.closed
+                && self.revision.load(Ordering::Acquire) == revision
+                && state.bands.iter().any(|band| band.contains(&index))
+        })
+    }
+
+    /// Drop pending work and display samples on catalog replacement.
+    /// # Errors
+    /// Returns a synchronization failure.
     fn reset(&self) -> Result<(), &'static str> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| "The preview queue is unavailable.")?;
         let _previous = self.revision.fetch_add(1, Ordering::AcqRel);
-        state.selected = None;
-        state.hover = None;
-        state.inspect = None;
-        state.neighbors.clear();
-        state.reset = true;
+        *state = Pending::default();
         drop(state);
-        self.ready.notify_one();
         Ok(())
     }
 
-    /// Sleep until the next scheduled preview or catalog change.
-    fn receive(&self) -> Option<Work> {
-        let state = self.state.lock().ok()?;
-        let mut state = self
-            .ready
-            .wait_while(state, |state| {
-                !state.closed
-                    && !state.reset
-                    && state.selected.is_none()
-                    && state.hover.is_none()
-                    && state.inspect.is_none()
-                    && state.neighbors.is_empty()
-            })
-            .ok()?;
-        if state.closed {
-            None
-        } else if std::mem::take(&mut state.reset) {
-            Some(Work::Reset)
-        } else {
-            state
-                .selected
-                .take()
-                .or_else(|| state.inspect.take())
-                .or_else(|| state.hover.take())
-                .map(Work::Preview)
-                .or_else(|| {
-                    state
-                        .neighbors
-                        .pop_front()
-                        .map(|(path, size)| Work::Warm(path, size))
-                })
+    /// Signal every waiting decoder when the owning workspace closes.
+    fn close(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.closed = true;
+            self.ready.notify_all();
+        }
+    }
+
+    /// Wait for an available request or shutdown.
+    fn receive(&self, prepared_only: bool) -> Option<Request> {
+        let mut state = self.state.lock().ok()?;
+        while !state.closed {
+            if let Some(job) = state.claim(self.revision.load(Ordering::Acquire), prepared_only) {
+                let _started = state.active.insert(job.path.clone());
+                return Some(job);
+            }
+            state = self.ready.wait(state).ok()?;
+        }
+        drop(state);
+        None
+    }
+
+    /// Let queued demand reuse a just-completed speculative decode.
+    fn finished(&self, request: &Request) {
+        if let Ok(mut state) = self.state.lock()
+            && self.revision.load(Ordering::Acquire) == request.revision
+        {
+            let _released = state.active.remove(&request.path);
+            self.ready.notify_all();
+        }
+    }
+
+    /// Only reuse a raster with a freshly validated stamp and sufficient resolution.
+    fn cached(&self, request: &Request, key: &ImageKey) -> Option<PreviewRaster> {
+        let mut state = self.state.lock().ok()?;
+        if self.revision.load(Ordering::Acquire) != request.revision {
+            return None;
+        }
+        state.cache.get(key, |raster| request.usable(raster))
+    }
+
+    /// Cache only current-catalog display pixels.
+    fn remember(&self, revision: u64, key: ImageKey, raster: PreviewRaster) {
+        if let Ok(mut state) = self.state.lock()
+            && self.revision.load(Ordering::Acquire) == revision
+            && !state.closed
+        {
+            let pixels = raster.pixels();
+            let Pending { cache, primary, .. } = &mut *state;
+            cache.remember_preserving(key, raster, pixels, primary.as_deref());
         }
     }
 }
 
-/// Cache display rasters by the current file stamp, so modified sources reload.
+/// Deliver a requested thumbnail from the same decoded file as the viewer.
+fn publish_tile(
+    mailbox: &Arc<Mailbox>,
+    window: &Weak<ComponentInstance>,
+    request: &Request,
+    source: Option<&Source>,
+) {
+    let Some(index) = mailbox.tile(request) else {
+        return;
+    };
+    let tile = source.and_then(|source| PreviewRaster::sample(source, Quality::Thumbnail).ok());
+    let revision = request.revision;
+    let delivery = Arc::clone(mailbox);
+    let _sent = window.upgrade_in_event_loop(move |window| {
+        if delivery.accepts(revision, index)
+            && let Ok(Value::Model(model)) = window.get_property("thumbnails")
+        {
+            let photo = tile.map_or_else(
+                || Preview::default().into_source_state(-1, true),
+                |raster| raster.into_preview().into_source(),
+            );
+            model.set_row_data(index, photo);
+        }
+    });
+}
+
+/// Check ready samples before decoding. Keep a tile from the same decode when needed.
 /// # Errors
-/// Returns a metadata, decode, or raster sampling error.
+/// Returns metadata, sampling and file errors.
 fn load(
-    path: &Path,
-    size: [u32; 2],
-    cache: &mut Recent<PreviewRaster>,
-) -> Result<PreviewRaster, String> {
-    let key = ImageKey::source(path)?;
-    if let Some(raster) = cache.get(&key, |raster| raster.covers(size)) {
-        return Ok(raster);
+    mailbox: &Arc<Mailbox>,
+    window: &Weak<ComponentInstance>,
+    request: &mut Request,
+) -> Result<Option<PreviewRaster>, String> {
+    let key = ImageKey::source(&request.path)?;
+    if let Some(raster) = mailbox.cached(request, &key) {
+        return Ok(Some(raster));
     }
-    let raster = PreviewRaster::source(path, size)?;
-    cache.remember(key, raster.clone(), raster.pixels());
+    let source = Source::open(&request.path)?;
+    if !mailbox.promote(request) {
+        return Ok(None);
+    }
+    let quality = match request.target {
+        Target::Tile => None,
+        Target::Inspect(_) => Some(Quality::Viewport(request.viewport)),
+        _ => Some(Quality::Fit(request.viewport)),
+    };
+    let raster = quality
+        .map(|quality| PreviewRaster::sample(&source, quality))
+        .transpose();
+    if ImageKey::source(&request.path)? != key {
+        return Err("Source changed during preview decode.".into());
+    }
+    publish_tile(mailbox, window, request, Some(&source));
+    let raster = raster?;
+    if let Some(preview) = &raster {
+        mailbox.remember(request.revision, key, preview.clone());
+    }
     Ok(raster)
 }
 
 /// Post finished rasters to the UI thread without waiting for a frame or timer.
-fn decode_requests(mailbox: &Arc<Mailbox>, window: &Weak<ComponentInstance>) {
-    let mut cache = Recent::default();
-    while let Some(work) = mailbox.receive() {
-        let request = match work {
-            Work::Preview(request) => request,
-            Work::Reset => {
-                cache.clear();
-                continue;
-            }
-            Work::Warm(path, size) => {
-                let _warmed = load(&path, size, &mut cache);
-                continue;
-            }
-        };
-        let preview = load(&request.path, request.viewport, &mut cache);
-        if request.revision != mailbox.revision.load(Ordering::Acquire) {
+fn decode_requests(mailbox: &Arc<Mailbox>, window: &Weak<ComponentInstance>, prepared_only: bool) {
+    while let Some(mut request) = mailbox.receive(prepared_only) {
+        let result = load(mailbox, window, &mut request);
+        if result.is_err() {
+            publish_tile(mailbox, window, &request, None);
+        }
+        mailbox.finished(&request);
+        if matches!(request.target, Target::Warm | Target::Tile)
+            || request.revision != mailbox.revision.load(Ordering::Acquire)
+        {
             continue;
         }
+        let Some(preview) = result.transpose() else {
+            continue;
+        };
         let delivery = Arc::clone(mailbox);
         if window
             .upgrade_in_event_loop(move |window| {
@@ -445,67 +675,11 @@ fn publish(
     } else {
         return Ok(());
     };
-    if raster.covers(viewport(window)?) {
+    if raster.fits(viewport(window)?) {
         window.set_property(property, raster.into_preview().with_index(index))?;
     }
     Ok(())
 }
 
-/// Clicks take priority over the latest hover and catalog changes revoke both work slots.
-/// # Errors
-/// Returns a synchronization error or a stale delivery contract violation.
 #[cfg(test)]
-#[test]
-fn preview_requests_prioritize_clicks_and_invalidate_old_ordinals() -> Result<(), &'static str> {
-    let mailbox = Mailbox::default();
-    let size = [1200, 1000];
-    mailbox.warm(VecDeque::from([(PathBuf::from("neighbor.png"), size)]))?;
-    mailbox.submit(Target::Hover, Some((1_i32, Path::new("first.png"))), size)?;
-    mailbox.submit(Target::Hover, Some((2_i32, Path::new("latest.png"))), size)?;
-    mailbox.submit(
-        Target::Selected,
-        Some((0_i32, Path::new("clicked.png"))),
-        size,
-    )?;
-    let Some(Work::Preview(clicked)) = mailbox.receive() else {
-        return Err("Click was not queued.");
-    };
-    let Some(Work::Preview(hovered)) = mailbox.receive() else {
-        return Err("Latest hover was not queued.");
-    };
-    if clicked.index != 0_i32 || hovered.index != 2_i32 {
-        return Err("Hover traffic delayed a click or retained a superseded frame.");
-    }
-    if !matches!(mailbox.receive(), Some(Work::Warm(path, extent)) if path == Path::new("neighbor.png") && extent == size)
-    {
-        return Err("The neighboring preview must follow the interactive requests.");
-    }
-    mailbox.warm(VecDeque::from([(PathBuf::from("old-neighbor.png"), size)]))?;
-    mailbox.submit(Target::Hover, Some((3_i32, Path::new("old.png"))), size)?;
-    mailbox.reset()?;
-    mailbox.submit(
-        Target::Selected,
-        Some((0_i32, Path::new("replacement.png"))),
-        size,
-    )?;
-    if !matches!(mailbox.receive(), Some(Work::Reset)) {
-        return Err("Cache reset must precede a new catalog's preview.");
-    }
-    let Some(Work::Preview(replacement)) = mailbox.receive() else {
-        return Err("Replacement was not queued.");
-    };
-    if replacement.revision == clicked.revision || replacement.path != Path::new("replacement.png")
-    {
-        return Err("A reused ordinal still belongs to the previous source catalog.");
-    }
-    if !mailbox
-        .state
-        .lock()
-        .map_err(|_| "The preview queue is unavailable.")?
-        .neighbors
-        .is_empty()
-    {
-        return Err("A replaced catalog retained a neighboring preview request.");
-    }
-    Ok(())
-}
+mod tests;

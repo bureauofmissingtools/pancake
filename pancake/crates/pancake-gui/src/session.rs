@@ -32,6 +32,7 @@ use super::wiggle::WiggleFrames;
 use super::{contract, desktop_menu, sponsor};
 
 mod delivery;
+mod detail;
 mod gallery;
 mod projects;
 mod retouch;
@@ -320,20 +321,22 @@ impl Session {
     fn show_stacked_preview(&mut self, window: &ComponentInstance, index: usize) -> UiResult {
         let result = self.results.get(index).ok_or("Result no longer exists.")?;
         let viewport = self.filmstrip.viewport();
-        let stack = result.stack.load()?;
         let preview = self.previews.get(ImageKey::Result(index), viewport, || {
-            Preview::new(stack.image(), viewport)
+            let stack = result.stack.load()?;
+            let preview = Preview::new(stack.image(), viewport)?;
+            self.resident_result = Some(stack);
+            Ok(preview)
         })?;
-        self.resident_result = Some(stack);
         configure_image(window, &preview)
     }
 
     /// Refresh the depth display within the current result crop.
     /// # Errors
     /// Returns a missing depth map, invalid crop, or dynamic binding error.
-    fn show_depth_preview(&self, window: &ComponentInstance, index: usize) -> UiResult {
+    fn show_depth_preview(&mut self, window: &ComponentInstance, index: usize) -> UiResult {
         let result = self.results.get(index).ok_or("Result no longer exists.")?;
         let stack = result.stack.load()?;
+        self.resident_result = Some(Arc::clone(&stack));
         let depth = stack.depth().ok_or("No depth estimate is available.")?;
         let [width, height] = viewport_size(stack.image(), self.filmstrip.viewport())?;
         let size = [usize::try_from(width)?, usize::try_from(height)?];
@@ -769,6 +772,7 @@ pub fn configure(
     retouch::configure(window, &session)?;
     register_stack_updates(window, &session)?;
     register_filmstrip_events(window, &session)?;
+    detail::bind(window, &session)?;
     register_effects(window, &session)?;
     register_window_close(window, &session);
     Ok(())
@@ -1414,7 +1418,10 @@ fn inspect_pixel(session: &mut Session, window: &ComponentInstance, args: &[Valu
     let inspected = if value::<bool>(window, "inspecting-source")?
         && let Some(point) = point
     {
-        result.stack.load()?.source_at(point)
+        let stack = result.stack.load()?;
+        let sample = stack.source_at(point);
+        session.resident_result = Some(stack);
+        sample
     } else {
         None
     };
@@ -1513,7 +1520,9 @@ fn render_wiggle(session: &mut Session, window: &ComponentInstance) -> UiResult 
         elapsed.mul_add(speed, turn).fract()
     });
     let view = Wiggle::new(turn, magnitude / 100.0, pivot / 100.0)?;
-    session.wiggle.request(result.stack.load()?, view)?;
+    let stack = result.stack.load()?;
+    session.resident_result = Some(Arc::clone(&stack));
+    session.wiggle.request(stack, view)?;
     session.orbit = Some((now, turn));
     Ok(())
 }

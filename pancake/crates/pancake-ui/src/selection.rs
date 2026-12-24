@@ -226,3 +226,48 @@ pub fn thumbnail_band(first: usize, count: usize, visible: usize) -> std::ops::R
     let length = visible.saturating_add(THUMBNAIL_GROUP).clamp(24, 96);
     start..start.saturating_add(length).min(count)
 }
+
+/// RGBA source cache budget per viewer, excluding in-flight and visible images.
+pub const PREVIEW_CACHE_PIXELS: u64 = 32 * 1024 * 1024;
+
+/// Bound bookkeeping even when small previews cost few bytes.
+pub const PREVIEW_CACHE_ENTRIES: usize = 64;
+
+/// Spend two slots along the sweep for every reverse step. Reserve a full
+/// pane for the requested image and never scan beyond the cache horizon.
+#[must_use]
+pub fn prefetch_sources(
+    index: usize,
+    count: usize,
+    backward: bool,
+    [width, height]: [u32; 2],
+) -> Vec<usize> {
+    let area = u64::from(width).saturating_mul(u64::from(height));
+    let capacity = PREVIEW_CACHE_PIXELS.checked_div(area).unwrap_or_default();
+    let limit = usize::try_from(capacity)
+        .unwrap_or(usize::MAX)
+        .min(PREVIEW_CACHE_ENTRIES)
+        .min(count)
+        .saturating_sub(1);
+    if index >= count || limit == 0 {
+        return Vec::new();
+    }
+    let mut left = (0..index).rev();
+    let mut right = index.saturating_add(1)..count;
+    let mut neighbors = Vec::with_capacity(limit);
+    for direction in [backward, backward, !backward]
+        .into_iter()
+        .cycle()
+        .take(limit)
+    {
+        let next = if direction {
+            left.next().or_else(|| right.next())
+        } else {
+            right.next().or_else(|| left.next())
+        };
+        if let Some(ordinal) = next {
+            neighbors.push(ordinal);
+        }
+    }
+    neighbors
+}

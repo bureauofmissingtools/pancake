@@ -1933,6 +1933,7 @@ struct WorkspaceActions {
 export global WorkspacePolicy {
     pure callback follow-start(int, int) -> int;
     pure callback command-state(int, int, bool, bool, bool) -> WorkspaceActions;
+    pure callback covers-fit(int, int, int, int, int, int) -> bool;
     pure callback covers-raster(int, int, int, int, int, int) -> bool;
     pure callback fit(float, float, float, float, float, float) -> float;
     pure callback source-step(int, int, int) -> int;
@@ -2000,6 +2001,9 @@ component ShortcutList inherits VerticalLayout {
 }
 
 global PreviewQuality {
+    pure public function fits(picture: image, width: int, height: int, viewport: PreviewViewport) -> bool {
+        return WorkspacePolicy.covers-fit(picture.width, picture.height, width, height, viewport.width, viewport.height);
+    }
     pure public function covers(picture: image, width: int, height: int, viewport: PreviewViewport) -> bool {
         return WorkspacePolicy.covers-raster(picture.width, picture.height, width, height, viewport.width, viewport.height);
     }
@@ -2009,32 +2013,41 @@ global PreviewQuality {
 component SourcePointer inherits TouchArea {
     callback activate(bool, bool);
     callback context();
-    callback preview(bool);
+    in property <int> ordinal: -1;
+    callback preview(int, bool);
     property <bool> shift;
     property <bool> toggle;
-    property <bool> previewing;
+    property <int> previewing: -1;
+    property <int> pressed-ordinal: -1;
 
-    clicked => { root.activate(root.shift, root.toggle); }
+    // Scrolling can rebind this slot between mouse down and release.
+    clicked => {
+        if root.pressed-ordinal == root.ordinal { root.activate(root.shift, root.toggle); }
+    }
     pointer-event(event) => {
         if event.kind == PointerEventKind.down {
             if event.button == PointerEventButton.left {
+                root.pressed-ordinal = root.ordinal;
                 root.shift = event.modifiers.shift;
                 root.toggle = event.modifiers.control;
             } else if event.button == PointerEventButton.right {
                 root.context();
             }
         }
-        if event.kind == PointerEventKind.move && event.touch-finger-id == 0 && !root.pressed && !root.previewing {
-            root.previewing = true;
-            root.preview(true);
+        if event.kind == PointerEventKind.move && event.touch-finger-id == 0 && !root.pressed
+            && root.ordinal >= 0 && root.previewing != root.ordinal {
+            root.previewing = root.ordinal;
+            root.preview(root.ordinal, true);
         }
     }
-    changed has-hover => {
-        if !root.has-hover && root.previewing {
-            root.previewing = false;
-            root.preview(false);
+    function leave-preview() {
+        if root.previewing >= 0 {
+            root.preview(root.previewing, false);
+            root.previewing = -1;
         }
     }
+    changed has-hover => { if !root.has-hover { root.leave-preview(); } }
+    changed ordinal => { if root.ordinal != root.previewing { root.leave-preview(); } }
 }
 
 component FrameTile inherits Rectangle {
@@ -2053,7 +2066,8 @@ component FrameTile inherits Rectangle {
     in property <length> right-target;
     callback activate(bool, bool);
     callback context();
-    callback preview(bool);
+    in property <int> ordinal: -1;
+    callback preview(int, bool);
 
     width: root.left-target + root.tile-width + root.right-target;
     height: root.short ? 68px : SharedUi.filmstrip-tile-height * 1px;
@@ -2131,7 +2145,8 @@ component FrameTile inherits Rectangle {
         z: 1;
         activate(shift, toggle) => { root.activate(shift, toggle); }
         context => { root.context(); }
-        preview(inside) => { root.preview(inside); }
+        ordinal: root.ordinal;
+        preview(index, inside) => { root.preview(index, inside); }
     }
     Tooltip { text: @markdown("\{root.accessible-label}"); }
 }
@@ -2155,6 +2170,10 @@ component SourceStrip inherits Rectangle {
     private property <image> placeholder;
     out property <int> first-visible: max(0, floor(-strip.content-x / root.stride));
     out property <int> visible-count: ceil(strip.visible-width / root.stride) + 1;
+    // Keep scroll geometry in catalog coordinates, but mount only the viewport and
+    // two extra tiles on each side. Reuse the same slots through the final page.
+    private property <int> slot-count: min(root.frames.length, root.visible-count + 4);
+    private property <int> slot-start: clamp(root.first-visible - 2, 0, root.frames.length - root.slot-count);
     private property <int> working-start: WorkspacePolicy.follow-start(root.working-index, root.visible-count);
     private property <bool> working-thumbnails-ready: root.working-index >= 0
         && root.working-index < root.thumbnails.length
@@ -2282,26 +2301,28 @@ component SourceStrip inherits Rectangle {
                     content-height: self.visible-height;
                     vertical-scrollbar-policy: always-off;
 
-                    for name[index] in root.frames: FrameTile {
+                    for slot in root.slot-count: FrameTile {
+                        ordinal: root.slot-start + slot;
                         short: root.short;
                         // Leave the visible gap intact and split its input area at the midpoint.
-                        x: index * root.stride - self.left-target;
+                        x: self.ordinal * root.stride - self.left-target;
                         y: 0px;
                         tile-width: root.tile-width;
-                        left-target: index > 0 ? root.half-gap : 0px;
-                        right-target: index + 1 < root.frames.length ? root.half-gap : 0px;
-                        photo: index < root.thumbnails.length ? root.thumbnails[index].picture : root.placeholder;
-                        load-failed: index < root.thumbnails.length && root.thumbnails[index].failed;
-                        filename: name;
-                        number: index + 1 < 10 ? "00\{index + 1}" : index + 1 < 100 ? "0\{index + 1}" : "\{index + 1}";
-                        current: root.selected-index == index;
-                        selected: index < root.selected-frames.length && root.selected-frames[index];
-                        included: index >= root.included-sources.length || root.included-sources[index];
-                        working: root.working-index == index;
-                        accessible-id: "frame.\{index < root.frame-identities.length ? root.frame-identities[index] : "\{index}"}";
-                        activate(shift, toggle) => { strip-keys.focus(); root.select-frame(index, shift, toggle); }
-                        context => { root.frame-menu(index); }
-                        preview(inside) => { root.preview-frame(index, inside); }
+                        left-target: self.ordinal > 0 ? root.half-gap : 0px;
+                        right-target: self.ordinal + 1 < root.frames.length ? root.half-gap : 0px;
+                        photo: self.ordinal < root.thumbnails.length ? root.thumbnails[self.ordinal].picture : root.placeholder;
+                        load-failed: self.ordinal < root.thumbnails.length && root.thumbnails[self.ordinal].failed;
+                        filename: root.frames[self.ordinal];
+                        accessible-description: "Frame \{self.ordinal + 1} of \{root.frames.length}";
+                        number: self.ordinal + 1 < 10 ? "00\{self.ordinal + 1}" : self.ordinal + 1 < 100 ? "0\{self.ordinal + 1}" : "\{self.ordinal + 1}";
+                        current: root.selected-index == self.ordinal;
+                        selected: self.ordinal < root.selected-frames.length && root.selected-frames[self.ordinal];
+                        included: self.ordinal >= root.included-sources.length || root.included-sources[self.ordinal];
+                        working: root.working-index == self.ordinal;
+                        accessible-id: "frame.\{self.ordinal < root.frame-identities.length ? root.frame-identities[self.ordinal] : "\{self.ordinal}"}";
+                        activate(shift, toggle) => { strip-keys.focus(); root.select-frame(self.ordinal, shift, toggle); }
+                        context => { root.frame-menu(self.ordinal); }
+                        preview(index, inside) => { root.preview-frame(index, inside); }
                     }
 
                     if root.frames.length == 0: DeskText {
@@ -2420,6 +2441,7 @@ component InspectedSource inherits Rectangle {
 }
 
 // Read-only native state and rendered geometry share the same bindings.
+struct SourceDetail { index: int, x: int, y: int, width: int, height: int, columns: int, rows: int, base: image }
 struct RepairRegion { x: int, y: int, width: int, height: int }
 
 // Both panes draw the same double keyline so the outline survives light and dark detail.
@@ -2506,7 +2528,10 @@ component ViewCanvas inherits Rectangle {
         width: ceil(root.pane-width / root.physical-pixel),
         height: ceil(root.height / root.physical-pixel),
     };
-    property <bool> has-image: root.retouch-ready || root.live-preview || PreviewQuality.covers(root.primary-image, root.image-width, root.image-height, root.viewport);
+    // A fitted source only needs samples within its photograph, excluding the matte.
+    property <bool> has-image: root.retouch-ready || root.live-preview || (root.selected-source >= 0
+        ? PreviewQuality.fits(root.primary-image, root.image-width, root.image-height, root.viewport)
+        : PreviewQuality.covers(root.primary-image, root.image-width, root.image-height, root.viewport));
     property <float> max-scale: SharedUi.max-scale;
     private property <float> live-pixel-scale: WorkspacePolicy.fit(
         root.primary-image.width, root.primary-image.height, root.image-width, root.image-height, 1, 1);
@@ -2532,6 +2557,19 @@ component ViewCanvas inherits Rectangle {
         ceil((root.center-x + root.pane-width / (2 * root.zoom * 1px)) / 64) * 64);
     private property <int> detail-bottom: min(root.image-y + root.image-height,
         ceil((root.center-y + root.height / (2 * root.zoom * 1px)) / 64) * 64);
+    // Align visible detail to stable source blocks while panning, retaining the Fit layer.
+    in property <image> source-detail-picture;
+    in property <SourceDetail> shown-detail;
+    private property <SourceDetail> no-detail;
+    out property <SourceDetail> source-detail: root.selected-source >= 0 && !root.retouch && !root.live-preview
+        && root.has-image && !root.fit-mode && root.detail-right > root.detail-left && root.detail-bottom > root.detail-top
+        && (root.primary-image.width < root.image-width || root.primary-image.height < root.image-height)
+        ? { index: root.selected-source, x: root.detail-left, y: root.detail-top,
+            width: root.detail-right - root.detail-left, height: root.detail-bottom - root.detail-top,
+            columns: ceil((root.detail-right - root.detail-left) * min(1, root.zoom / root.actual-scale)),
+            rows: ceil((root.detail-bottom - root.detail-top) * min(1, root.zoom / root.actual-scale)),
+            base: root.primary-image }
+        : root.no-detail;
     out property <RepairRegion> detail-request: root.retouch-ready && !root.fit-mode && root.zoom >= root.actual-scale
         ? { x: root.detail-left, y: root.detail-top, width: max(0, root.detail-right - root.detail-left),
             height: max(0, root.detail-bottom - root.detail-top) }
@@ -2735,6 +2773,15 @@ component ViewCanvas inherits Rectangle {
             width: root.image-width * root.zoom * 1px;
             height: root.image-height * root.zoom * 1px;
             source: root.primary-image;
+            image-fit: fill;
+            accessible-role: none;
+        }
+        if root.source-detail.width > 0 && root.shown-detail == root.source-detail: Image {
+            x: root.picture-x + root.source-detail.x * root.zoom * 1px;
+            y: root.picture-y + root.source-detail.y * root.zoom * 1px;
+            width: root.source-detail.width * root.zoom * 1px;
+            height: root.source-detail.height * root.zoom * 1px;
+            source: root.source-detail-picture;
             image-fit: fill;
             accessible-role: none;
         }
@@ -3573,11 +3620,11 @@ export component Workspace inherits Window {
     private property <SourcePhoto> empty-photo;
     private property <SourcePhoto> selected-photo:
         !root.source-preview-failed
-        && PreviewQuality.covers(root.source-preview.picture, root.source-preview.width, root.source-preview.height, root.preview-viewport)
+        && PreviewQuality.fits(root.source-preview.picture, root.source-preview.width, root.source-preview.height, root.preview-viewport)
             ? root.source-preview : root.empty-photo;
     out property <bool> showing-hover: root.selected-result < 0 && root.live-mode == "" && !root.inspecting-source && root.hovered-source >= 0
         && root.hover-preview.index >= 0
-        && PreviewQuality.covers(root.hover-preview.picture, root.hover-preview.width, root.hover-preview.height, root.preview-viewport);
+        && PreviewQuality.fits(root.hover-preview.picture, root.hover-preview.width, root.hover-preview.height, root.preview-viewport);
     private property <bool> showing-live: (root.live-mode == "follow" || root.live-mode == "hold")
         && root.live-picture.width > 0;
     private property <bool> fit-live: root.showing-live
@@ -3611,6 +3658,10 @@ export component Workspace inherits Window {
     callback reveal-selected-source();
     reveal-selected-source => { source-strip.reveal(root.selected-source); }
     callback resize-preview();
+    callback request-source-detail();
+    out property <SourceDetail> source-detail-request;
+    in property <SourceDetail> shown-detail;
+    in property <image> source-detail-picture;
     callback select-source(int, bool, bool);
     callback hover-source(int);
     callback inspect-pixel(int, int);
@@ -5012,6 +5063,12 @@ export component Workspace inherits Window {
                                 root.retouch-detail-request = self.detail-request;
                             }
                             changed viewport => { root.preview-viewport = self.viewport; }
+                            shown-detail: root.shown-detail;
+                            source-detail-picture: root.source-detail-picture;
+                            changed source-detail => {
+                                root.source-detail-request = self.source-detail;
+                                root.request-source-detail();
+                            }
                             changed peeking => { root.retouch-peeking = self.peeking; }
                             changed zoom => { root.retouch-current-zoom = self.zoom; }
                             changed detail-request => {

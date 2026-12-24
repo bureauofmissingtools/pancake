@@ -154,3 +154,47 @@ fn live_raster_quality_tracks_the_canvas_aspect() -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+/// A fitted photograph must cover its rounded display rect, excluding the matte.
+/// # Errors
+/// Returns an undersampled or rejected fit.
+#[test]
+fn covers_exact_fitted_pixels() -> Result<(), &'static str> {
+    use super::covers_fit;
+    if !covers_fit(720, 1080, 4000, 6000, 1920, 1080)
+        || !covers_fit(1620, 1080, 6000, 4000, 1920, 1080)
+        || !covers_fit(1920, 480, 6000, 1500, 1920, 1080)
+        || !covers_fit(120, 80, 120, 80, 1920, 1080)
+        || !covers_fit(1, 1, 1, u32::MAX, 1, 1)
+        || covers_fit(719, 1080, 4000, 6000, 1920, 1080)
+        || covers_fit(720, 1079, 4000, 6000, 1920, 1080)
+        || covers_fit(720, 1080, 4001, 6000, 1920, 1080)
+        || covers_fit(159, 79, 160, 80, 1920, 1080)
+        || covers_fit(50, 50, 50, 50, 0, 50)
+        || covers_fit(50, 50, 50, 0, 50, 50)
+    {
+        return Err("Fitted readiness must include fractional edge pixels on both axes.");
+    }
+    Ok(())
+}
+
+/// The scrub window follows direction without starving reversals or overflowing.
+/// # Errors
+/// Returns an incorrect prefetch order or an exceeded raster budget.
+#[test]
+fn scrubbing_keeps_a_bounded_directional_window() -> Result<(), &'static str> {
+    use super::prefetch_sources;
+    let pane = [1024, 1024];
+    if prefetch_sources(3, 7, false, pane) != [4, 5, 2, 6, 1, 0]
+        || prefetch_sources(3, 7, true, pane) != [2, 1, 4, 0, 5, 6]
+        || prefetch_sources(0, 12, false, [1826, 962]) != (1..12).collect::<Vec<_>>()
+        || prefetch_sources(0, usize::MAX, true, [1, 1]).len() != 63
+        || prefetch_sources(0, 600, false, [4096, 2048]) != [1, 2, 3]
+        || !prefetch_sources(0, 600, false, [u32::MAX; 2]).is_empty()
+        || !prefetch_sources(usize::MAX, 2, true, pane).is_empty()
+        || !prefetch_sources(1, 3, false, [0, 800]).is_empty()
+    {
+        return Err("The scrub window must keep useful neighbors within both cache limits.");
+    }
+    Ok(())
+}

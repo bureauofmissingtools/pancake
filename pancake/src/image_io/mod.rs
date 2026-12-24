@@ -431,26 +431,75 @@ fn extension(path: &Path) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
-/// Read ordinary JPEGs for display without expanding their byte samples to float.
+/// An oriented eight-bit display raster. Keep its original codes through filtering and
+/// retain any embedded profile without re-reading the original as float RGB.
+#[derive(Debug)]
+pub(crate) struct DisplayCodes {
+    /// Oriented interleaved RGB samples from the bounded decoder.
+    pub(crate) rgb: image::RgbImage,
+    /// Color transform input shared by viewer and thumbnail sampling.
+    pub(crate) profile: Option<Vec<u8>>,
+}
+
+/// Decode file-backed RGB codes for display only.
 /// # Errors
-/// Returns a file, image limit, orientation, or JPEG decoding error.
+/// Returns a file, image limit, orientation, or raster decoding error.
 #[cfg(not(target_family = "wasm"))]
-pub(crate) fn display_jpeg(path: &Path) -> Result<Option<image::RgbImage>, String> {
-    if !path
-        .extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
-        })
-    {
+pub(crate) fn display_codes(path: &Path) -> Result<Option<DisplayCodes>, String> {
+    if !matches!(
+        extension(path).as_deref(),
+        Some("jpg" | "jpeg" | "tif" | "tiff")
+    ) {
         return Ok(None);
     }
-    let mut stream = BufReader::new(open_regular(path)?);
-    if detect_raster(&mut stream)? != Some(ImageFormat::Jpeg) {
+    read_display_codes(&mut BufReader::new(open_regular(path)?))
+}
+
+/// Decode a browser file using the same input bounds as `decode_bytes`.
+/// # Errors
+/// Returns an encoded size, orientation or raster decoding error.
+pub(crate) fn display_codes_bytes(
+    name: &str,
+    bytes: &[u8],
+) -> Result<Option<DisplayCodes>, String> {
+    if !matches!(
+        extension(Path::new(name)).as_deref(),
+        Some("jpg" | "jpeg" | "tif" | "tiff")
+    ) {
         return Ok(None);
     }
-    let (jpeg, profile, _) = read_raster(&mut stream, Some(ImageFormat::Jpeg))?;
-    Ok(profile.is_none().then(|| jpeg.into_rgb8()))
+    if u32::try_from(bytes.len()).map_or(true, |length| length > MAX_ENCODED_BYTES) {
+        return Err("encoded image exceeds the byte limit".to_owned());
+    }
+    read_display_codes(&mut Cursor::new(bytes))
+}
+
+/// Sniff before narrowing to eight bits, leaving other codecs at their native precision.
+/// # Errors
+/// Returns a malformed input or decode limit failure.
+fn read_display_codes(stream: &mut (impl BufRead + Seek)) -> Result<Option<DisplayCodes>, String> {
+    let format = detect_raster(stream)?;
+    match format {
+        Some(ImageFormat::Jpeg) => {}
+        Some(ImageFormat::Tiff) => {
+            // Let the normal decoder handle high precision, including its
+            // specialized 16-bit tile and strip paths. Probe only the header.
+            let color = Decoder::new(&mut *stream).and_then(|mut decoder| decoder.colortype());
+            if !matches!(color, Ok(tiff::ColorType::RGB(8))) {
+                return Ok(None);
+            }
+            stream.rewind().map_err(|error| error.to_string())?;
+        }
+        _ => return Ok(None),
+    }
+    let (image, profile, _) = read_raster(stream, format)?;
+    if !matches!(image.color(), ColorType::Rgb8 | ColorType::L8) {
+        return Ok(None);
+    }
+    Ok(Some(DisplayCodes {
+        rgb: image.into_rgb8(),
+        profile,
+    }))
 }
 
 /// Open an image only after rejecting special files.

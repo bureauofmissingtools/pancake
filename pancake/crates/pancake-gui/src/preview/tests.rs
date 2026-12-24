@@ -112,3 +112,27 @@ fn thumbnail_samples_a_real_wide_frame_with_bounded_storage() -> Result<(), Stri
     }
     Ok(())
 }
+
+/// Independently enforce both admission limits on bounded source rasters.
+/// # Errors
+/// Returns a mismatched eviction or oversize admission.
+#[test]
+fn preview_cache_limits_bytes_and_entry_count() -> Result<(), &'static str> {
+    let mut cache = super::Recent::<u8, 3, 10>::default();
+    for i in 0_usize..4 {
+        cache.remember(ImageKey::Result(i), 1, 2);
+    }
+    if cache.get(&ImageKey::Result(0), |_| true).is_some() {
+        return Err("Count limit exceeded.");
+    }
+    cache.remember(ImageKey::Result(4), 2, 8);
+    cache.remember(ImageKey::Result(5), 3, 11);
+    if cache.get(&ImageKey::Result(2), |_| true).is_some()
+        || cache.get(&ImageKey::Result(3), |_| true) != Some(1)
+        || cache.get(&ImageKey::Result(4), |_| true) != Some(2)
+        || cache.get(&ImageKey::Result(5), |_| true).is_some()
+    {
+        return Err("Cache admitted an oversized raster or used an incorrect pixel budget.");
+    }
+    Ok(())
+}

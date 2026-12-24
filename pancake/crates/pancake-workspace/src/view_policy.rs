@@ -12,7 +12,10 @@ use crate::{contract, presentation};
 /// Reports a callback missing from the bundled view.
 pub(super) fn connect(window: &ComponentInstance) -> Result<(), Box<dyn Error>> {
     window.set_global_callback("WorkspacePolicy", "command-state", commands)?;
-    window.set_global_callback("WorkspacePolicy", "covers-raster", covers)?;
+    window.set_global_callback("WorkspacePolicy", "covers-raster", |args| {
+        covers(args, false)
+    })?;
+    window.set_global_callback("WorkspacePolicy", "covers-fit", |args| covers(args, true))?;
     window.set_global_callback("WorkspacePolicy", "fit", fit)?;
     window.set_global_callback("WorkspacePolicy", "source-step", step)?;
     window.set_global_callback("WorkspacePolicy", "follow-start", follow)?;
@@ -98,7 +101,7 @@ fn commands(args: &[Value]) -> Value {
 }
 
 /// Check that the actual renderer raster covers the viewport.
-fn covers(args: &[Value]) -> Value {
+fn covers(args: &[Value], fitted: bool) -> Value {
     let [
         width,
         height,
@@ -111,7 +114,12 @@ fn covers(args: &[Value]) -> Value {
         return false.into();
     };
     let size = |value: &Value| u32::try_from(value.clone()).unwrap_or_default();
-    pancake_ui::covers_viewport(
+    let check = if fitted {
+        pancake_ui::covers_fit
+    } else {
+        pancake_ui::covers_viewport
+    };
+    check(
         size(width),
         size(height),
         size(image_width),

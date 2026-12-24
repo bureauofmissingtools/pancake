@@ -302,7 +302,7 @@ function sendLatestPreview(request) {
 function decodeNextPreview() {
     if (active || previewing) return;
     const request = previews.get("source") || previews.get("inspect") || previews.get("hover")
-        || thumbnails.values().next().value || nearby.values().next().value;
+        || previews.get("detail") || thumbnails.values().next().value || nearby.values().next().value;
     if (!request) return;
     if (request.type === "preview") {
         nearby.delete(request.id);
@@ -315,7 +315,8 @@ function decodeNextPreview() {
 
     const { id, file, type } = request;
     const done = wasm.then(async () => {
-        const preview = await preview_file(file, type === "thumbnail", ...(request.viewport ?? [1, 1]), true);
+        const preview = await preview_file(file, type === "thumbnail", ...(request.viewport ?? [1, 1]),
+            true, request.target === "inspect", request.region ? new Uint32Array(request.region) : undefined);
         const [width, height] = preview.dimensions();
         const geometry = { width, height, baseWidth: width, baseHeight: height, x: 0, y: 0 };
         sendRaster({ type, id, geometry }, preview);

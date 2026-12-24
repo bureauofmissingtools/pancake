@@ -709,6 +709,66 @@ pub fn accent_colors(dark: bool, accent: Accent) -> UiResult<([u8; 3], [u8; 3])>
     Ok(accent.presentation(field, dark))
 }
 
+/// One zoomed source footprint, in oriented source coordinates and physical samples.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SourceDetail {
+    /// Displayed ordinal, which may temporarily differ from selection.
+    pub index: usize,
+    /// Left, top, width and height of the visible source, rounded to block edges.
+    pub region: [u32; 4],
+    /// Physical dimensions capped at the source resolution.
+    pub size: [u32; 2],
+}
+
+impl SourceDetail {
+    /// Read a pending refinement from the shared canvas.
+    /// # Errors
+    /// Returns a malformed region or excessive physical size.
+    pub fn requested(window: &ComponentInstance) -> UiResult<Option<Self>> {
+        let request: Struct = value(window, "source-detail-request")?;
+        let field =
+            |name| -> UiResult<u32> { Ok(u32::try_from(ordinal(request.get_field(name))?)?) };
+        let region = [field("x")?, field("y")?, field("width")?, field("height")?];
+        let size @ [columns, rows] = [field("columns")?, field("rows")?];
+        if size.contains(&0)
+            || u64::from(columns).saturating_mul(u64::from(rows)) > pancake_ui::PREVIEW_CACHE_PIXELS
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            index: ordinal(request.get_field("index"))?,
+            region,
+            size,
+        }))
+    }
+
+    /// Drop both detail and its reference to the last fitted image.
+    /// # Errors
+    /// Returns a missing image property.
+    pub fn clear(window: &ComponentInstance) -> UiResult {
+        window.set_property("source-detail-picture", Image::default().into())?;
+        window.set_property(
+            "shown-detail",
+            window.get_property("source-detail-request")?,
+        )?;
+        Ok(())
+    }
+
+    /// Bind the layer to the exact underlying image handle as well as geometry.
+    /// # Errors
+    /// Returns a missing source detail binding.
+    pub fn publish(self, window: &ComponentInstance, picture: Image) -> UiResult {
+        if Self::requested(window)? == Some(self) {
+            window.set_property("source-detail-picture", picture.into())?;
+            window.set_property(
+                "shown-detail",
+                window.get_property("source-detail-request")?,
+            )?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{StackReview, alignment_label};

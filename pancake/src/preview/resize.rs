@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use moxcms::TransformF32Executor;
 
-use super::Raster;
+use super::{Channel, Pixels, Raster};
 
 /// Bound interactive filtering so it has CPU available to paint the result.
 #[cfg(not(target_family = "wasm"))]
@@ -91,20 +91,22 @@ fn coordinate(value: usize) -> Result<f32, String> {
 /// memory and avoids a full floating-point image between the filter and RGBA.
 /// # Errors
 /// Returns an invalid source shape or allocation error.
-pub(super) fn sample<T: Copy + Into<f32> + Sync>(
-    source: &[[T; 3]],
-    [width, height]: [usize; 2],
+pub(super) fn sample<T: Channel>(
+    source: Pixels<'_, T>,
     size: [usize; 2],
-    code_scale: f32,
     display: Option<&TransformF32Executor>,
 ) -> Result<Raster, String> {
+    let [width, height] = source.size;
     let [columns, rows] = size;
+    // Untagged JPEGs retain byte-scale arithmetic. Normalize tagged originals
+    // before filtering so the transform sees the same values as a full decode.
+    let code_scale = if display.is_some() { 255.0 } else { T::SCALE };
     let horizontal = Kernel::axis(width, columns)?;
     let vertical = Kernel::axis(height, rows)?;
     let count = columns.checked_mul(rows).ok_or("Preview is too large.")?;
     let mut pixels = buffer(count, [0_u8; 4])?;
     let render = |scratch: &mut [[f32; 3]], output: &mut [[u8; 4]], y: &Kernel| {
-        filter_row(source, scratch, y)?;
+        filter_row(source, scratch, y, display.is_some())?;
         for (pixel, x) in output.iter_mut().zip(&horizontal) {
             let sample = sample_pixel(scratch, x)?;
             let [red, green, blue] = crate::color::display_sample(display, sample)?;
@@ -149,25 +151,26 @@ pub(super) fn sample<T: Copy + Into<f32> + Sync>(
     clippy::suboptimal_flops,
     reason = "Separate SIMD-friendly operations avoid a scalar software FMA per sample"
 )]
-fn filter_row<T: Copy + Into<f32>>(
-    source: &[[T; 3]],
+fn filter_row<T: Channel>(
+    source: Pixels<'_, T>,
     scratch: &mut [[f32; 3]],
     kernel: &Kernel,
+    normalize: bool,
 ) -> Result<(), String> {
-    let width = scratch.len();
     scratch.fill([0.0; 3]);
-    let start = kernel.start.saturating_mul(width);
-    let end = start.saturating_add(kernel.weights.len().saturating_mul(width));
-    let rows = source
-        .get(start..end)
-        .ok_or("Invalid vertical preview samples.")?;
-    for (&weight, row) in kernel.weights.iter().zip(rows.chunks_exact(width)) {
+    for (offset, &weight) in kernel.weights.iter().enumerate() {
+        let row = source.row(kernel.start.saturating_add(offset))?;
         for (total, &sample) in scratch
             .as_flattened_mut()
             .iter_mut()
             .zip(row.as_flattened())
         {
-            *total += sample.into() * weight;
+            let encoded = if normalize {
+                sample.normalized()
+            } else {
+                sample.into()
+            };
+            *total += encoded * weight;
         }
     }
     Ok(())

@@ -18,6 +18,42 @@ pub fn covers_viewport(
         && raster_height >= image_height.min(view_height)
 }
 
+/// Check a fitted photograph, including fractional edge pixels and excluding matte.
+///
+/// Each sampled axis must cover the lesser of its native length, its pane
+/// length, and the length obtained by fitting the other axis. Cross products
+/// avoid rounding, overflow and division by zero.
+#[must_use]
+pub fn covers_fit(
+    raster_width: u32,
+    raster_height: u32,
+    image_width: u32,
+    image_height: u32,
+    view_width: u32,
+    view_height: u32,
+) -> bool {
+    let axis = |raster: u32, image: u32, view: u32, other: u32, bound: u32| {
+        image > 0
+            && view > 0
+            && (raster >= image.min(view)
+                || u64::from(raster).saturating_mul(u64::from(other))
+                    >= u64::from(image).saturating_mul(u64::from(bound)))
+    };
+    axis(
+        raster_width,
+        image_width,
+        view_width,
+        image_height,
+        view_height,
+    ) && axis(
+        raster_height,
+        image_height,
+        view_height,
+        image_width,
+        view_width,
+    )
+}
+
 /// Accept a proportionate watching raster independently of the window's scale.
 #[must_use]
 pub fn live_preview_ready(

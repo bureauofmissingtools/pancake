@@ -74,7 +74,11 @@
     "src/preview/resize.rs": {
       "cfg(not(target_family=\"wasm\"))": 4
     },
+    "src/preview/source.rs": {
+      "cfg(not(target_family=\"wasm\"))": 2
+    },
     "src/preview.rs": {
+      "cfg(all(test,not(target_family=\"wasm\")))": 1,
       "cfg(not(target_family=\"wasm\"))": 2
     },
     "src/project.rs": {

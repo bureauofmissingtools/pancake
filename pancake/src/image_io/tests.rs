@@ -86,3 +86,49 @@ fn camera_transfer_preserves_jpeg_raster() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Tagged JPEG files must stay on the first decode's compact path.
+/// # Errors
+/// Returns a codec, metadata or compact admission failure.
+#[test]
+fn tagged_display_jpeg_keeps_compact_samples() -> Result<(), Box<dyn std::error::Error>> {
+    use image::ImageEncoder as _;
+
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("tagged.JPEG");
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut bytes);
+    encoder.set_icc_profile(crate::color::linear_srgb().encode()?)?;
+    encoder.encode(&[48_u8; 12], 2, 2, image::ExtendedColorType::Rgb8)?;
+    std::fs::write(&path, bytes)?;
+    if super::display_codes(&path)?.is_none() {
+        return Err("Tagged JPEGs discarded the first decode.".into());
+    }
+    Ok(())
+}
+
+/// Display compression must only select the original eight-bit TIFF codes.
+/// # Errors
+/// Returns a bad TIFF fixture or a lossy precision decision.
+#[test]
+fn compact_tiff_preserves_native_precision() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("frame.tiff");
+    let image = image::RgbImage::from_pixel(3, 2, image::Rgb([1, 46, 255]));
+    image.save(&path)?;
+    let bytes = std::fs::read(&path)?;
+    let file = super::display_codes(&path)?.ok_or("RGB8 TIFF was expanded to float.")?;
+    let memory = super::display_codes_bytes("frame.tif", &bytes)?.ok_or("TIFF was expanded.")?;
+    if file.rgb != image || memory.rgb != image {
+        return Err("TIFF display codes changed.".into());
+    }
+    let precise = image::ImageBuffer::from_pixel(3, 2, image::Rgb([43_u16, 423, 65432]));
+    precise.save(&path)?;
+    let bytes = std::fs::read(&path)?;
+    if super::display_codes(&path)?.is_some()
+        || super::display_codes_bytes("misnamed.jpg", &bytes)?.is_some()
+    {
+        return Err("RGB16 TIFF must keep full precision until display filtering.".into());
+    }
+    Ok(())
+}
