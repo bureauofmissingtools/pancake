@@ -16,7 +16,9 @@ use crate::{
 };
 
 mod batch;
+mod stacks;
 pub use batch::{BatchView, begin_progress, show_progress};
+pub use stacks::TabStacks;
 
 /// Upper bound on the saved drafts retained for undo in one open project.
 const MAX_RESTORE_HISTORY: usize = 32;
@@ -139,7 +141,12 @@ pub fn require_valid_settings(window: &ComponentInstance) -> UiResult {
 /// Draw the selected project and the persistent state of each batch submission.
 /// # Errors
 /// Returns an invalid stored entry or failed Slint binding.
-pub fn show(window: &ComponentInstance, batch: &Batch, inspector: &BatchView) -> UiResult {
+pub fn show<T>(
+    window: &ComponentInstance,
+    batch: &Batch,
+    inspector: &BatchView,
+    stacks: &TabStacks<T>,
+) -> UiResult {
     let tabs = batch
         .tabs()
         .iter()
@@ -151,6 +158,8 @@ pub fn show(window: &ComponentInstance, batch: &Batch, inspector: &BatchView) ->
                     SharedString::from(tab.document.name.as_str()).into(),
                 ),
                 ("selected", (batch.active() == Some(tab.id)).into()),
+                ("status", SharedString::from(stacks.label(tab.id)).into()),
+                ("busy", stacks.contains(tab.id).into()),
             ]))
         })
         .collect::<UiResult<Vec<_>>>()?;
@@ -168,6 +177,7 @@ pub fn show(window: &ComponentInstance, batch: &Batch, inspector: &BatchView) ->
             .is_some_and(|tab| !tab.document.recipe.frames.is_empty())
             .into(),
     )?;
+    window.set_property("stacks-busy", stacks.current().is_some().into())?;
     window.set_property("project-tabs", ModelRc::new(VecModel::from(tabs)).into())?;
     window.set_property("selected-project-tab", selected.into())?;
     window.set_property("projects-enabled", true.into())?;
@@ -298,7 +308,14 @@ pub fn command(args: &[Value]) -> UiResult<(SharedString, u32)> {
 /// # Errors
 /// Returns an invalid busy-state binding.
 pub fn can_switch(window: &ComponentInstance) -> UiResult<bool> {
-    Ok(!value::<bool>(window, "running")?
+    Ok(!value::<bool>(window, "running")? && can_navigate(window)?)
+}
+
+/// Changing tabs leaves a stack intact, while modal operations still own the window.
+/// # Errors
+/// Returns an invalid busy-state binding.
+pub fn can_navigate(window: &ComponentInstance) -> UiResult<bool> {
+    Ok(!value::<bool>(window, "pending-edit")?
         && !value::<bool>(window, "retouch-busy")?
         && !value::<bool>(window, "delivery-visible")?
         && !value::<bool>(window, "host-busy")?

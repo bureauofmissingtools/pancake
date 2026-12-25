@@ -361,7 +361,7 @@ struct FileMenuEntry {
     section: FileMenuSection,
 }
 
-struct ProjectTab { id: int, title: string, selected: bool }
+struct ProjectTab { id: int, title: string, selected: bool, status: string, busy: bool }
 struct ProjectResult { name: string, settings: string, image: int, can-rebuild: bool }
 struct GalleryOption {
     id: string, title: string, detail: string, cover: image, project: bool,
@@ -938,7 +938,7 @@ component ProjectTabs inherits Rectangle {
 
             HorizontalLayout {
                 title := TabTitle {
-                    title: tab.title;
+                    title: tab.status == "" ? tab.title : "\{tab.status} · \{tab.title}";
                     horizontal-stretch: 1;
                     accessible-id: "project.tab.\{tab.id}";
                     accessible-role: AccessibleRole.tab;
@@ -954,7 +954,7 @@ component ProjectTabs inherits Rectangle {
                 close := TabClose {
                     accessible-id: "project.close.\{tab.id}";
                     accessible-label: "Close \{tab.title}";
-                    enabled: root.enabled;
+                    enabled: root.enabled && !tab.busy;
                     clicked => { root.command("close", tab.id); }
                 }
             }
@@ -3297,7 +3297,7 @@ export component Workspace inherits Window {
         }
     }
     public function accept-update() {
-        if root.update-ready && root.can-switch-project && !root.batch-busy && !root.delivery-busy {
+        if root.update-ready && root.can-edit-project && !root.stacks-busy && !root.batch-busy && !root.delivery-busy {
             root.close-preferences();
             root.update-restart = true;
             root.close-request();
@@ -3594,7 +3594,7 @@ export component Workspace inherits Window {
     in property <[ProjectTab]> project-tabs;
     in property <[ProjectResult]> project-results;
     in property <bool> stack-undo-available;
-    out property <bool> can-undo-stack: root.stack-undo-available && root.can-switch-project
+    out property <bool> can-undo-stack: root.stack-undo-available && root.can-edit-project
         && !root.retouch-active;
     in property <int> selected-project-tab: -1;
     changed selected-project-tab => {
@@ -3618,9 +3618,12 @@ export component Workspace inherits Window {
     in property <int> batch-progress-value;
     in property <string> batch-save-status;
     in-out property <bool> batch-visible;
-    private property <bool> can-switch-project: !root.pending-edit && !root.running && !root.retouch-busy && !root.host-busy
+    in property <bool> stacks-busy;
+    private property <bool> can-edit-project: root.can-navigate && !root.running;
+    private property <bool> can-navigate: !root.pending-edit && !root.retouch-busy && !root.host-busy
         && !root.delivery-visible && root.prompt == "";
-    private property <bool> can-act-on-project-tab: root.projects-enabled && root.can-switch-project
+    private property <bool> can-close-project-tab: root.can-step-project && !root.running;
+    private property <bool> can-step-project: root.projects-enabled && root.can-navigate
         && root.selected-project-tab >= 0 && root.selected-project-tab < root.project-tabs.length;
     callback remove-sources(int);
     callback pause();
@@ -3826,22 +3829,22 @@ export component Workspace inherits Window {
         && !root.running && !root.retouch-active && !root.project-has-recipe && root.selected-result < 0;
     private property <string> import-brackets-label: "Import bracket folders…";
     private property <[FileMenuEntry]> file-entries: [
-        { label: "New stack", identifier: "workspace.new", enabled: root.can-switch-project },
+        { label: "New stack", identifier: "workspace.new", enabled: root.can-navigate },
         { label: root.frames.length > 0 ? "Add photos…" : SharedUi.text-open-files, identifier: "file.import.files", enabled: !root.pending-edit && root.actions.edit },
         { label: SharedUi.text-open-folder, identifier: "import.folder", enabled: !root.pending-edit && root.actions.edit },
-        { label: root.import-brackets-label, identifier: "project.import", enabled: root.can-switch-project, hidden: !root.projects-enabled },
-        { label: "Open samples…", identifier: "import.samples", enabled: root.can-switch-project },
+        { label: root.import-brackets-label, identifier: "project.import", enabled: root.can-edit-project, hidden: !root.projects-enabled },
+        { label: "Open samples…", identifier: "import.samples", enabled: root.can-edit-project },
         { label: "Recent folders", identifier: "recent.open", enabled: !root.pending-edit && root.actions.edit, section: FileMenuSection.recent },
         { label: "Open project…", identifier: "retouch.open", enabled: root.project-file-enabled, divider: true },
         { label: "Save project…", identifier: "project.save", enabled: root.retouch-active ? root.project-save-enabled
-            : root.can-switch-project && (root.frames.length > 0 || root.project-has-recipe || root.results.length > 0),
+            : root.can-edit-project && (root.frames.length > 0 || root.project-has-recipe || root.results.length > 0),
             shortcut-action: "save-project" },
         { label: "Save project as…", identifier: "retouch.save-as", enabled: root.project-file-enabled, hidden: !root.retouch-active && !root.retouch-target },
         { label: "Download editable project", identifier: "retouch.download", enabled: root.retouch-delivery-available,
             hidden: !root.browser-host || (!root.retouch-active && !root.retouch-target) },
         { label: "Export original stack…", identifier: "retouch.export-original", enabled: !root.pending-edit && root.delivery-available,
             hidden: !root.retouch-target || root.selected-result < 0 },
-        { label: "Relink originals…", identifier: "project.relink", enabled: root.can-switch-project && root.project-has-recipe,
+        { label: "Relink originals…", identifier: "project.relink", enabled: root.can-edit-project && root.project-has-recipe,
             hidden: !root.projects-enabled || root.retouch-active },
         { label: "Recover edits", identifier: "retouch.recover", enabled: root.project-file-enabled },
         { label: "Relink multiple originals…", identifier: "retouch.relink-all",
@@ -3851,9 +3854,9 @@ export component Workspace inherits Window {
         { label: "Export…", identifier: "file.export", enabled: root.toolbar-export-available, divider: true },
         { label: root.retouch-target ? "Export all original stacks…" : "Export all results…", identifier: "file.export_all", enabled: !root.pending-edit && root.delivery-available && root.results.length > 1 },
         { label: "Close project tab", identifier: "project.close", shortcut-action: root.browser-host ? "" : "close-project-tab",
-            enabled: root.can-act-on-project-tab, hidden: !root.projects-enabled },
+            enabled: root.can-close-project-tab, hidden: !root.projects-enabled },
         { label: "Close window and all tabs", identifier: "window.close", shortcut-action: "close-all-request",
-            enabled: root.can-switch-project, hidden: root.browser-host },
+            enabled: root.can-edit-project && !root.stacks-busy, hidden: root.browser-host },
     ];
 
     property <[string]> themes: ["Light", "Dark"];
@@ -3982,7 +3985,7 @@ export component Workspace inherits Window {
     }
 
     function step-project(step: int) {
-        if root.can-act-on-project-tab && root.project-tabs.length > 1 {
+        if root.can-step-project && root.project-tabs.length > 1 {
             let next = mod(root.selected-project-tab + step + root.project-tabs.length, root.project-tabs.length);
             root.project-command("select", root.project-tabs[next].id);
         }
@@ -3991,7 +3994,7 @@ export component Workspace inherits Window {
     public function previous-project-tab() { root.step-project(-1); }
 
     public function close-project-tab() {
-        if root.can-act-on-project-tab {
+        if root.can-close-project-tab {
             root.project-command("close", root.project-tabs[root.selected-project-tab].id);
         }
     }
@@ -4027,7 +4030,7 @@ export component Workspace inherits Window {
     public function save-project() {
         if root.retouch-active || root.retouch-target {
             if root.retouch-delivery-available && root.project-file-enabled { root.retouch-file("save-now"); }
-        } else if root.can-switch-project && (root.frames.length > 0 || root.project-has-recipe || root.results.length > 0) {
+        } else if root.can-edit-project && (root.frames.length > 0 || root.project-has-recipe || root.results.length > 0) {
             root.project-command("save", 0);
         }
     }
@@ -4231,12 +4234,12 @@ export component Workspace inherits Window {
             title: SharedUi.text-file;
             MenuItem {
                 title: root.import-brackets-label;
-                enabled: root.projects-enabled && root.page == "workspace" && root.can-switch-project;
+                enabled: root.projects-enabled && root.page == "workspace" && root.can-edit-project;
                 activated => { root.file-command("project.import"); }
             }
             MenuItem {
                 title: "Close project tab";
-                enabled: root.can-act-on-project-tab && root.workspace-shortcuts-active && !root.preferences-open;
+                enabled: root.can-close-project-tab && root.workspace-shortcuts-active && !root.preferences-open;
                 activated => { root.close-project-tab(); }
             }
             MenuItem {
@@ -4247,7 +4250,7 @@ export component Workspace inherits Window {
             MenuItem {
                 // The shared shortcut handler routes the key press on every desktop.
                 title: "Close window and all tabs";
-                enabled: root.can-switch-project;
+                enabled: root.can-edit-project && !root.stacks-busy;
                 activated => { root.close-all-request(); }
             }
         }
@@ -4281,7 +4284,7 @@ export component Workspace inherits Window {
                         accessible-id: "file.menu";
                         property <int> return-focus: root.focus-return-serial;
                         changed return-focus => { if root.return-focus-to("file.menu") { self.focus-command(); } }
-                        enabled: root.actions.edit;
+                        enabled: root.actions.edit || root.can-navigate;
                         room-width: root.width - (root.compact ? 8px : 20px);
                         room-height: root.height - 46px;
                         entries: root.file-entries;
@@ -4419,14 +4422,14 @@ export component Workspace inherits Window {
                         tabs: root.project-tabs;
                         step-project(step) => { root.step-project(step); }
                         selected-index: root.selected-project-tab;
-                        enabled: root.can-switch-project;
+                        enabled: root.can-navigate;
                         command(action, id) => { root.project-command(action, id); }
                     }
                     if root.landscape && root.retry-device-available && !root.running && root.included-count >= 2: ViewCommand {
                         text: "Save project…";
                         accessible-id: "stack.desktop_project";
                         accessible-description: "Save a project for CPU stacking in the desktop app. Keep it with the original photos.";
-                        enabled: root.can-switch-project;
+                        enabled: root.can-edit-project;
                         clicked => { root.project-command("save-desktop", 0); }
                     }
                     if root.compact && root.retry-device-available: ViewCommand {
@@ -4807,7 +4810,7 @@ export component Workspace inherits Window {
                                     catalog-status: root.sample-catalog-status;
                                     catalog-loading: root.sample-catalog-loading;
                                     download-status: root.sample-status;
-                                    enabled: root.can-switch-project;
+                                    enabled: root.can-edit-project;
                                     cover-height-limit: root.compact ? clamp(welcome.height - 190px, 16px, 136px) : 210px;
                                     open(id) => { root.load-sample(id); }
                                     retry => { root.retry-samples(); }
@@ -5140,8 +5143,8 @@ export component Workspace inherits Window {
                             busy: root.batch-busy;
                             finishing: root.batch-finishing;
                             save-status: root.batch-save-status;
-                            editable: root.can-switch-project;
-                            can-start: root.can-switch-project && root.compute-ready;
+                            editable: root.can-edit-project;
+                            can-start: root.can-edit-project && !root.stacks-busy && root.compute-ready;
                             command(action, id) => {
                                 if action == "batch-export" { root.delivery-invoker = "batch.export"; }
                                 root.project-command(action, id);
@@ -5192,7 +5195,7 @@ export component Workspace inherits Window {
                                 if root.projects-enabled && root.project-has-recipe && (root.frames.length == 0 || root.originals-missing): ViewCommand {
                                     text: "Relink originals…";
                                     accessible-id: "project.relink_missing";
-                                    enabled: root.can-switch-project;
+                                    enabled: root.can-edit-project;
                                     clicked => { root.project-command("relink", 0); }
                                 }
                                 ViewCommand {
@@ -5358,7 +5361,7 @@ export component Workspace inherits Window {
                                                         changed return-focus => { if root.return-focus-to(self.accessible-id) { self.focus-command(); } }
                                                         accessible-id: "\{stable-id}.delete";
                                                         accessible-label: "Delete \{label}";
-                                                        enabled: root.can-switch-project;
+                                                        enabled: root.can-edit-project;
                                                         clicked => { root.request-result-action("delete-result", index, label); }
                                                     }
                                                 }
@@ -5371,7 +5374,7 @@ export component Workspace inherits Window {
                                                 flat: true;
                                                 accessible-id: "\{stable-id}.restore";
                                                 accessible-label: "Restore settings for \{label}";
-                                                enabled: root.can-switch-project;
+                                                enabled: root.can-edit-project;
                                                 clicked => { root.request-result-action("restore-settings", index, label); }
                                             }
                                             if root.delivery-enabled && result.image >= 0: ViewCommand {
@@ -5398,7 +5401,7 @@ export component Workspace inherits Window {
                                         if result.image < 0 && result.can-rebuild: ViewCommand {
                                             text: "Rebuild result";
                                             flat: true;
-                                            enabled: root.can-switch-project && !root.batch-busy && root.compute-ready;
+                                            enabled: root.can-edit-project && !root.batch-busy && root.compute-ready;
                                             accessible-id: "\{stable-id}.rebuild";
                                             accessible-label: "Rebuild \{label} from its originals";
                                             clicked => { root.project-command("rebuild-result", index); }
@@ -5479,7 +5482,7 @@ export component Workspace inherits Window {
                                     property <int> return-focus: root.focus-return-serial;
                                     init => { if root.return-focus-to("stack.start") { self.focus-command(); } }
                                     changed return-focus => { if root.return-focus-to("stack.start") { self.focus-command(); } }
-                                    text: root.batch-busy ? "Batch is running" : root.stack-export-next ? "Stack again" : SharedUi.text-start-stack;
+                                    text: root.batch-busy ? "Batch is running" : root.stacks-busy ? "Queue stack" : root.stack-export-next ? "Stack again" : SharedUi.text-start-stack;
                                     primary: !root.live-finished && !root.stack-export-next;
                                     accessible-id: "stack.start";
                                     accessible-description: ShortcutBindings.description("start-stack");
@@ -5518,7 +5521,7 @@ export component Workspace inherits Window {
                                 text: "Save project…";
                                 accessible-id: "stack.desktop_project";
                                 accessible-description: "Save a project for CPU stacking in the desktop app. Keep it with the original photos.";
-                                enabled: root.can-switch-project;
+                                enabled: root.can-edit-project;
                                 clicked => { root.project-command("save-desktop", 0); }
                             }
                             if root.retry-device-available && (!root.compact || root.running): ViewCommand {
@@ -5561,7 +5564,7 @@ export component Workspace inherits Window {
                 ViewCommand {
                     text: root.update-busy ? "Cancel" : root.update-ready ? "Restart and install" : "Download update";
                     accessible-id: "update.accept";
-                    enabled: !root.update-ready || (root.can-switch-project && !root.batch-busy && !root.delivery-busy);
+                    enabled: !root.update-ready || (root.can-edit-project && !root.stacks-busy && !root.batch-busy && !root.delivery-busy);
                     clicked => {
                         if root.update-busy { root.update-action("cancel"); }
                         else { root.accept-update(); }
@@ -5885,7 +5888,7 @@ export component Workspace inherits Window {
                                     if root.update-available: ViewCommand {
                                         text: root.update-busy ? "Cancel download" : root.update-ready ? "Restart and install" : "Download update";
                                         accessible-id: "settings.update.accept";
-                                        enabled: !root.update-ready || (root.can-switch-project && !root.batch-busy && !root.delivery-busy);
+                                        enabled: !root.update-ready || (root.can-edit-project && !root.stacks-busy && !root.batch-busy && !root.delivery-busy);
                                         clicked => {
                                             if root.update-busy { root.update-action("cancel"); }
                                             else { root.accept-update(); }
@@ -6215,6 +6218,11 @@ export component Workspace inherits Window {
                         text: root.included-count >= 2
                             ? "The full stack uses \{root.included-count} included frames."
                             : "The full stack needs at least two included frames.";
+                        color: Desk.secondary;
+                        wrap: word-wrap;
+                    }
+                    if root.prompt == "close" && root.stacks-busy: DeskText {
+                        text: "Closing the window stops the current stack and removes waiting stacks.";
                         color: Desk.secondary;
                         wrap: word-wrap;
                     }

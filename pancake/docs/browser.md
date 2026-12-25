@@ -11,6 +11,10 @@ announce. As the stack builds, zoom or pan the live preview to check a
 detail. New previews keep your zoom and position. Reduced-resolution drafts
 show less detail than the finished result.
 
+While a stack runs, select another project tab and choose **Queue stack**.
+[Work on several brackets](desktop.md#work-on-several-brackets) in the same
+browser window. Keep the page open until all waiting stacks finish.
+
 Use **File → Close project tab** or the close button on a project tab.
 With a project tab focused, use the left and right arrows to switch tabs.
 **Ctrl+Tab** and **Ctrl+Shift+Tab** also move between projects when the

@@ -230,7 +230,7 @@ impl Updates {
         let restart = value::<bool>(window, "update-restart")?;
         if value::<bool>(window, "update-ready")? && (restart || Settings::load().automatic) {
             for busy in [
-                "running",
+                "stacks-busy",
                 "batch-busy",
                 "delivery-busy",
                 "retouch-busy",

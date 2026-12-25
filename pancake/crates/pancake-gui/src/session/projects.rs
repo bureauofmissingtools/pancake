@@ -22,8 +22,8 @@ use pancake_workspace::{
 use slint_interpreter::{ComponentInstance, Value};
 
 use super::{
-    FileRequest, Picker, Retained, Session, Sources, Transition, clear_image, delivery, device,
-    launch_config, retouch, transition,
+    FileRequest, Picker, Retained, Session, Sources, Submission, Transition, clear_image, delivery,
+    device, retouch, transition,
 };
 
 mod cache;
@@ -41,6 +41,8 @@ struct Inactive {
     retouch: retouch::Jobs,
     /// Missing source links observed when opening this document.
     missing: bool,
+    /// Recovery for a failed GPU submission in this tab.
+    cpu_retry: Option<Submission>,
     /// Previously viewed result.
     selected: Option<usize>,
 }
@@ -58,10 +60,8 @@ pub(super) struct State {
     desk: ui::BatchView,
     /// Durable job ID and the foreground-independent worker generation.
     background: Option<(u32, Generation)>,
-    /// Frozen recipe of the generation currently admitted to the engine.
-    work: Option<Recipe>,
-    /// Existing variant receiving a verified replacement for its missing local pixels.
-    rebuilding: Option<usize>,
+    /// Manual submissions, identified by the tab that owns the immutable request.
+    pub(super) stacks: ui::TabStacks<Submission>,
     /// Next Retouch document for a retained result, independent of result order.
     next_editor: usize,
     /// Replaced Stack drafts for the open projects.
@@ -87,8 +87,7 @@ impl State {
             inactive: BTreeMap::new(),
             desk: ui::BatchView::default(),
             background: None,
-            work: None,
-            rebuilding: None,
+            stacks: ui::TabStacks::default(),
             next_editor: 0,
             restore_history: ui::RestoreHistory::default(),
             drafts: ui::SettingsDrafts::default(),
@@ -103,8 +102,7 @@ impl State {
             inactive: BTreeMap::new(),
             desk: ui::BatchView::default(),
             background: None,
-            work: None,
-            rebuilding: None,
+            stacks: ui::TabStacks::default(),
             next_editor: 0,
             restore_history: ui::RestoreHistory::default(),
             drafts: ui::SettingsDrafts::default(),
@@ -116,7 +114,14 @@ impl State {
     /// Returns filesystem, document or binding failures.
     fn persist(&self, window: &ComponentInstance) -> UiResult {
         self.write_catalog(&self.batch)?;
-        ui::show(window, &self.batch, &self.desk)
+        self.show(window)
+    }
+
+    /// Refresh the tab strip without writing transient worker state to disk.
+    /// # Errors
+    /// Returns a workspace binding error.
+    pub(super) fn show(&self, window: &ComponentInstance) -> UiResult {
+        ui::show(window, &self.batch, &self.desk, &self.stacks)
     }
 
     /// Atomically write the selected catalog before publishing changed result identities.
@@ -221,7 +226,17 @@ pub(super) fn command(
         }
         return session.projects.persist(window);
     }
-    if !ui::can_switch(window)? || session.file_panel.is_some() {
+    if !ui::can_navigate(window)? || session.file_panel.is_some() {
+        return Ok(());
+    }
+    if !matches!(action.as_str(), "select" | "new" | "close") && value::<bool>(window, "running")? {
+        return Ok(());
+    }
+    if matches!(
+        action.as_str(),
+        "batch-start" | "batch-resume" | "batch-stack-open"
+    ) && session.generation.is_some()
+    {
         return Ok(());
     }
     match action.as_str() {
@@ -444,7 +459,7 @@ pub(super) fn lightroom_open(
         batch.select(active)?;
         session.projects.write_catalog(&batch)?;
         session.projects.batch = batch;
-        ui::show(window, &session.projects.batch, &session.projects.desk)?;
+        session.projects.show(window)?;
     }
     if !temporary {
         super::remember_inputs(session, window, sources.paths())?;
@@ -649,6 +664,7 @@ fn activate(
         let selected = results.len().checked_sub(1);
         Inactive {
             missing: false,
+            cpu_retry: None,
             results,
             selected,
             retouch: retouch::Jobs::new(window, &journal_directory(&session.projects, id))?,
@@ -661,6 +677,7 @@ fn activate(
                 missing: value(window, "originals-missing")?,
                 results: std::mem::take(&mut session.results),
                 selected: session.selected,
+                cpu_retry: session.cpu_retry.take(),
                 retouch: std::mem::replace(&mut session.retouch, next.retouch),
             },
         );
@@ -672,9 +689,10 @@ fn activate(
     session.results = next.results;
     session.resident_result = None;
     session.cpu_retry = None;
-    clear_work(session);
     window.set_property("retry-cpu-available", false.into())?;
     session.sources = Sources::from_recipe(&tab.document.recipe);
+    view::settle(window)?;
+    super::show_error(window, "");
     session.clear_live_view(window)?;
     session.clear_effect();
     session.previews.clear();
@@ -695,6 +713,9 @@ fn activate(
     } else if !session.sources.paths().is_empty() {
         session.show_first_source(window)?;
     }
+    session.cpu_retry = next.cpu_retry;
+    window.set_property("retry-cpu-available", session.cpu_retry.is_some().into())?;
+    session.present_stack(window)?;
     if fresh {
         open_edit_file(session, window, tab.location.as_deref(), None)?;
     }
@@ -722,6 +743,9 @@ fn set_controls(window: &ComponentInstance, settings: JobSettings) -> UiResult {
 /// # Errors
 /// Returns an invalid project or a failed workspace transition.
 fn request_close(session: &mut Session, window: &ComponentInstance, id: u32) -> UiResult {
+    if session.projects.stacks.contains(id) {
+        return Ok(());
+    }
     let current = session.projects.active()?;
     if current == id {
         sync(session, window)?;
@@ -749,6 +773,7 @@ fn request_close(session: &mut Session, window: &ComponentInstance, id: u32) -> 
         return transition(session, window, Transition::CloseProject(Some(current)));
     }
     session.projects.batch.close(id)?;
+    session.projects.stacks.discard(id);
     session.projects.restore_history.discard(id);
     session.projects.drafts.discard(id);
     let _closed = session.projects.inactive.remove(&id);
@@ -765,6 +790,7 @@ pub(super) fn close_tab(
 ) -> UiResult {
     let id = session.projects.active()?;
     session.projects.batch.close(id)?;
+    session.projects.stacks.discard(id);
     session.projects.restore_history.discard(id);
     session.projects.drafts.discard(id);
     if let Some(previous) = previous {
@@ -796,7 +822,7 @@ pub(super) fn start(session: &mut Session, window: &ComponentInstance) -> UiResu
         .recipe
         .clone();
     let config = recipe.job(None)?;
-    launch_recipe_config(session, window, recipe, config)
+    launch_recipe_config(session, window, recipe, config, None)
 }
 
 /// Stack the highlighted originals using the Stack workspace's source selection.
@@ -828,7 +854,7 @@ pub(super) fn stack_selected(
     } else {
         config
     };
-    launch_recipe_config(session, window, recipe, config)
+    launch_recipe_config(session, window, recipe, config, None)
 }
 
 /// Restore the pixels of a saved variant without changing the current draft.
@@ -850,9 +876,7 @@ fn rebuild_result(session: &mut Session, window: &ComponentInstance, index: usiz
     let config = recipe
         .job(None)?
         .with_frozen_geometry(variant.frozen_geometry()?)?;
-    launch_recipe_config(session, window, recipe, config)?;
-    session.projects.rebuilding = Some(index);
-    Ok(())
+    launch_recipe_config(session, window, recipe, config, Some(index))
 }
 
 /// Launch the exact validated request and freeze the associated recipe for retention.
@@ -863,6 +887,7 @@ fn launch_recipe_config(
     window: &ComponentInstance,
     recipe: Recipe,
     config: JobConfig,
+    rebuilding: Option<usize>,
 ) -> UiResult {
     if session.projects.background.is_some() {
         return Err("Wait for Batch to finish or pause after the current stack.".into());
@@ -879,10 +904,16 @@ fn launch_recipe_config(
                 .unwrap_or(usize::MAX)
         })
         .collect();
-    session.resident_result = None;
-    launch_config(session, window, config, indices, false)?;
-    session.projects.work = Some(recipe);
-    Ok(())
+    session.submit(
+        window,
+        Submission {
+            config: config.with_recorded_provenance(),
+            recipe,
+            indices,
+            rebuilding,
+            retry: false,
+        },
+    )
 }
 
 /// Whether the worker update belongs to the Batch inspector.
@@ -1204,22 +1235,21 @@ pub(super) fn relink_batch(
 /// Publish a full-precision render and associate it with its exact recipe.
 /// # Errors
 /// Returns unavailable disk storage or invalid project data.
-pub(super) fn retain(session: &mut Session, result: StackResult) -> UiResult<usize> {
-    let id = session.projects.active()?;
-    let recipe = session
-        .projects
-        .work
-        .take()
-        .unwrap_or_else(|| Recipe::new(result.sources().to_vec(), *result.settings()));
+pub(super) fn retain(
+    session: &mut Session,
+    id: u32,
+    work: Submission,
+    result: StackResult,
+) -> UiResult<usize> {
     let result = Arc::new(result);
     let geometry = Geometry::from_stack(&result);
     let (stack, key) = Cached::store(&session.projects.profile.join("stack-results"), &result)?;
     let editor = session.projects.next_editor()?;
     let document = session.projects.batch.project_mut(id)?;
-    let variant = if let Some(variant) = session.projects.rebuilding.take() {
+    let variant = if let Some(variant) = work.rebuilding {
         variant
     } else {
-        document.add_variant(document.next_render_name(), recipe, Some(geometry))?;
+        document.add_variant(document.next_render_name(), work.recipe, Some(geometry))?;
         document.variants.len().saturating_sub(1)
     };
     let stored = document
@@ -1227,20 +1257,33 @@ pub(super) fn retain(session: &mut Session, result: StackResult) -> UiResult<usi
         .get_mut(variant)
         .ok_or("The saved render was not recorded.")?;
     stored.backing = Some(key);
-    let index = session.results.len();
     if let Some(source) = result.sources().first() {
         let sidecar = stack.snapshot().1.with_extension("png");
         let _updated = session.history.rendered(source, &sidecar);
     }
-    session.results.push(Retained {
+    let retained = Retained {
         name: stored.name.clone(),
         stack,
         editor,
         variant,
         receipts: delivery::Receipts::default(),
-    });
-    session.resident_result = Some(result);
-    Ok(index)
+    };
+    if session.projects.active()? == id {
+        let index = session.results.len();
+        session.results.push(retained);
+        session.resident_result = Some(result);
+        Ok(index)
+    } else {
+        let tab = session
+            .projects
+            .inactive
+            .get_mut(&id)
+            .ok_or("Stack project was closed.")?;
+        let index = tab.results.len();
+        tab.results.push(retained);
+        tab.selected = Some(index);
+        Ok(index)
+    }
 }
 
 /// Copy a saved result's recipe to the active stack controls.
@@ -1299,7 +1342,6 @@ fn apply_recipe(
     session.filmstrip.reset(window)?;
     session.previews.clear();
     session.cpu_retry = None;
-    clear_work(session);
     window.set_property("retry-cpu-available", false.into())?;
     session.refresh_lists(window)?;
     view::source_membership(window, session.sources.membership())?;
@@ -1336,7 +1378,7 @@ fn delete_result(session: &mut Session, window: &ComponentInstance, variant: usi
         remove_result_view(session, window, index, editor)
     });
     session.refresh_lists(window)?;
-    ui::show(window, &session.projects.batch, &session.projects.desk)?;
+    session.projects.show(window)?;
     view::text(window, "stack-status", "Result deleted")?;
     forgotten
 }
@@ -1581,17 +1623,10 @@ pub(super) fn publish(session: &Session, window: &ComponentInstance) -> UiResult
     session.projects.persist(window)
 }
 
-/// Release the recipe of a finished or replaced request.
-pub(super) fn clear_work(session: &mut Session) {
-    session.projects.work = None;
-    session.projects.rebuilding = None;
-}
-
-/// Record the device used for a new CPU render without editing the active bracket.
-pub(super) const fn record_cpu_retry(session: &mut Session) {
-    if let Some(recipe) = &mut session.projects.work {
-        recipe.settings.device = DevicePreference::Cpu;
-        recipe.settings.gpu_id = None;
+/// Keep a recoverable request with its own project when a hidden GPU job fails.
+pub(super) fn retry_later(session: &mut Session, id: u32, work: Submission) {
+    if let Some(tab) = session.projects.inactive.get_mut(&id) {
+        tab.cpu_retry = Some(work);
     }
 }
 

@@ -15,7 +15,7 @@ use std::{
 
 use super::{
     Session, Source,
-    jobs::{Jobs, Retained},
+    jobs::{Generation, Jobs, Retained},
     retouch, send,
 };
 use crate::{
@@ -77,16 +77,18 @@ pub(super) struct State {
     stage_write: Option<u32>,
     /// Selected submission if a relink picker is in progress.
     relink_job: Option<u32>,
-    /// Frozen batch or ordinary stack recipe and exact generation.
-    work: Option<SubmittedRender>,
+    /// Manual jobs retain the submitting tab, files and exact geometry.
+    stacks: ui::TabStacks<SubmittedRender>,
     /// Last session write requested from the host.
     write: Cell<u32>,
 }
 
 /// Identifies the exact browser job and its intended saved result.
 struct SubmittedRender {
-    /// Active worker generation.
-    worker: u32,
+    /// Frozen worker request and source rows.
+    generation: Generation,
+    /// Optional geometry for a partial stack or rebuild.
+    replay: Option<pancake::project::RenderReplay>,
     /// Frozen source order and settings.
     recipe: Recipe,
     /// Existing variant receiving rebuilt pixels.
@@ -115,7 +117,7 @@ impl State {
             background: None,
             stage_write: None,
             relink_job: None,
-            work: None,
+            stacks: ui::TabStacks::default(),
             write: Cell::new(0),
         })
     }
@@ -124,7 +126,7 @@ impl State {
     /// # Errors
     /// Returns a Slint binding error.
     pub(super) fn show(&self, window: &ComponentInstance) -> UiResult {
-        ui::show(window, &self.profile.batch, &self.desk)
+        ui::show(window, &self.profile.batch, &self.desk, &self.stacks)
     }
 
     /// Files needed after changing the active project.
@@ -173,7 +175,17 @@ pub(super) fn command(
         }
         return session.projects.show(window);
     }
-    if !ui::can_switch(window)? {
+    if !ui::can_navigate(window)?
+        || (!matches!(action.as_str(), "select" | "new" | "close")
+            && view::value::<bool>(window, "running")?)
+    {
+        return Ok(());
+    }
+    if matches!(
+        action.as_str(),
+        "batch-start" | "batch-resume" | "batch-stack-open"
+    ) && session.projects.stacks.current().is_some()
+    {
         return Ok(());
     }
     match action.as_str() {
@@ -564,6 +576,22 @@ pub(super) fn removed_sources(session: &mut Session, window: &ComponentInstance)
     session.release_files()
 }
 
+/// Warn on reload while any tab has pending work that session storage cannot restore.
+/// # Errors
+/// Returns a browser dispatch failure.
+fn protect_tabs(session: &Session) -> UiResult {
+    let pending = session.projects.stacks.current().is_some()
+        || session
+            .projects
+            .inactive
+            .values()
+            .any(|tab| tab.retouch.dirty());
+    send(
+        &session.host,
+        &json!({ "type": "unsaved-project-tabs", "value": pending }),
+    )
+}
+
 /// Publish session state and needed files as one browser transaction.
 /// # Errors
 /// Returns an invalid profile or browser dispatch failure.
@@ -590,10 +618,7 @@ fn persist(session: &Session, window: &ComponentInstance) -> UiResult {
         &session.host,
         &json!({ "type": "store-stack-session", "state": serialized, "ids": needed, "write": write }),
     )?;
-    send(
-        &session.host,
-        &json!({ "type": "unsaved-project-tabs", "value": session.projects.inactive.values().any(|tab| tab.retouch.dirty()) }),
-    )?;
+    protect_tabs(session)?;
     let retained = session
         .projects
         .images
@@ -683,6 +708,10 @@ fn activate(
     id: u32,
 ) -> UiResult {
     let document = session.projects.profile.batch.tab(id)?.document.clone();
+    view::settle(window)?;
+    text(window, "stack-status", "")?;
+    text(window, "desktop-handoff-note", "")?;
+    text(window, "error-message", "")?;
     let previous = Inactive {
         results: session.jobs.take_project(),
         retouch: std::mem::take(&mut session.retouch),
@@ -733,7 +762,7 @@ fn activate(
         session.retouch.resize(window, &session.host)?;
     }
     session.retouch.notify_unsaved(&session.host)?;
-    Ok(())
+    present_stack(session, window)
 }
 
 /// Register an on-disk result without changing a displayed preview.
@@ -775,6 +804,9 @@ fn register_variant(session: &mut Session, id: u32, index: usize) -> UiResult<Op
 fn request_close(session: &mut Session, window: &ComponentInstance, id: u32) -> UiResult {
     use super::Transition;
 
+    if session.projects.stacks.contains(id) {
+        return Ok(());
+    }
     let current = session.projects.active()?;
     if current == id {
         sync(session, window)?;
@@ -842,6 +874,7 @@ fn remove(
     editor: &retouch::Retouch,
 ) -> UiResult {
     session.projects.profile.batch.close(id)?;
+    session.projects.stacks.discard(id);
     session.projects.restore_history.discard(id);
     session.projects.drafts.discard(id);
     let _saved = session.projects.saved.remove(&id);
@@ -963,7 +996,7 @@ pub(super) fn start(session: &mut Session, window: &ComponentInstance) -> UiResu
         .document
         .recipe
         .clone();
-    start_recipe(session, window, id, recipe, None)
+    start_recipe(session, window, id, recipe, None, None)
 }
 
 /// Launch a partial stack without editing the active project's ordered bracket.
@@ -986,7 +1019,7 @@ pub(super) fn stack_selected(session: &mut Session, window: &ComponentInstance) 
     let id = session.projects.active()?;
     let project = &session.projects.profile.batch.tab(id)?.document;
     let (recipe, replay) = project.selected_stack(&paths)?;
-    start_recipe(session, window, id, recipe, replay.as_ref())
+    start_recipe(session, window, id, recipe, replay, None)
 }
 
 /// Freeze the exact selected recipe and optional saved geometry before dispatch.
@@ -997,25 +1030,97 @@ fn start_recipe(
     window: &ComponentInstance,
     id: u32,
     mut recipe: Recipe,
-    replay: Option<&pancake::project::RenderReplay>,
+    replay: Option<pancake::project::RenderReplay>,
+    rebuilding: Option<usize>,
 ) -> UiResult {
     recipe.validate_stack()?;
     let sources = source_files(session, id, &recipe)?;
     recipe.settings.device = DevicePreference::Gpu;
     recipe.settings.gpu_id = None;
-    session
+    let generation = session
         .jobs
-        .start(window, &session.host, &sources, recipe.settings, replay)?;
-    let worker = session
-        .jobs
-        .active_id()
-        .ok_or("The browser worker could not start this stack.")?;
-    session.projects.work = Some(SubmittedRender {
-        worker,
-        recipe,
-        rebuilding: None,
-    });
+        .prepare(window, &session.host, &sources, recipe.settings)?;
+    let start = session.projects.stacks.submit(
+        id,
+        SubmittedRender {
+            generation,
+            replay,
+            recipe,
+            rebuilding,
+        },
+    )?;
+    if start {
+        dispatch_next(session, window)
+    } else {
+        session.projects.show(window)?;
+        present_stack(session, window)
+    }
+}
+
+/// Restore only this tab’s controls and live viewer after switching or admission.
+/// # Errors
+/// Returns a failed workspace binding.
+fn present_stack(session: &mut Session, window: &ComponentInstance) -> UiResult {
+    let id = session.projects.active()?;
+    if let Some((owner, work)) = session.projects.stacks.current()
+        && *owner == id
+    {
+        session.jobs.follow(window, work.recipe.settings)?;
+    }
+    session.projects.stacks.present(window, id)
+}
+
+/// Admit waiting work on terminal notifications, skipping rejected launches.
+/// # Errors
+/// Returns a failed workspace binding.
+fn dispatch_next(session: &mut Session, window: &ComponentInstance) -> UiResult {
+    let active = session.projects.active()?;
+    session.projects.stacks.dispatch(window, active, |work| {
+        session.jobs.launch(
+            &session.host,
+            &work.generation,
+            work.recipe.settings,
+            work.replay.as_ref(),
+        )
+    })?;
+    if session.projects.stacks.running(active) {
+        present_stack(session, window)?;
+    }
+    protect_tabs(session)?;
+    session.projects.show(window)
+}
+
+/// Send a worker control only for the tab that owns that generation.
+/// # Errors
+/// Returns a binding or worker error.
+pub(super) fn control(session: &mut Session, window: &ComponentInstance, action: &str) -> UiResult {
+    let id = session.projects.active()?;
+    if session.projects.stacks.running(id) {
+        session.jobs.control(&session.host, action)?;
+    } else if action == "cancel" && session.projects.stacks.cancel_waiting(id) {
+        view::settle(window)?;
+        text(window, "stack-status", "Stack cancelled")?;
+        session.projects.show(window)?;
+    }
     Ok(())
+}
+
+/// A lost device cannot service waiting requests. Allow explicit resubmission after recovery.
+/// # Errors
+/// Returns a failed workspace binding.
+pub(super) fn device_lost(
+    session: &mut Session,
+    window: &ComponentInstance,
+    message: &str,
+) -> UiResult {
+    let active = session.projects.active()?;
+    while let Some((id, _)) = session.projects.stacks.finish() {
+        if id != active {
+            session.projects.stacks.failed(id, message.to_owned());
+        }
+    }
+    protect_tabs(session)?;
+    session.projects.show(window)
 }
 
 /// Rebuild a missing result from that variant's own file grants and frozen geometry.
@@ -1042,24 +1147,7 @@ fn rebuild_result(session: &mut Session, window: &ComponentInstance, index: usiz
         .ok_or("This result is no longer available.")?;
     let replay = variant.frozen_geometry()?.replay()?;
     let recipe = variant.recipe.clone();
-    let sources = source_files(session, id, &recipe)?;
-    session.jobs.start(
-        window,
-        &session.host,
-        &sources,
-        recipe.settings,
-        Some(&replay),
-    )?;
-    let worker = session
-        .jobs
-        .active_id()
-        .ok_or("The browser worker could not rebuild this result.")?;
-    session.projects.work = Some(SubmittedRender {
-        worker,
-        recipe,
-        rebuilding: Some(index),
-    });
-    Ok(())
+    start_recipe(session, window, id, recipe, Some(replay), Some(index))
 }
 
 /// Supply a retained render's frozen bracket when first entering Retouch.
@@ -1246,53 +1334,154 @@ fn source_files(session: &Session, id: u32, recipe: &Recipe) -> Result<Vec<Sourc
         .collect()
 }
 
-/// Consume only terminal events for the recipe admitted to the worker.
+/// Deliver manual worker events by generation without disturbing another project's viewport.
 /// # Errors
-/// Returns malformed geometry, stale work, or browser persistence failure.
-pub(super) fn finished(
+/// Returns a malformed worker message or failed result publication.
+pub(super) fn receive_stack(
     session: &mut Session,
     window: &ComponentInstance,
     serialized: &str,
-) -> UiResult {
-    let Some(work) = session.projects.work.as_ref() else {
-        return Ok(());
+    pixels: &[u8],
+) -> UiResult<bool> {
+    let Some((owner, work)) = session.projects.stacks.current() else {
+        return Ok(false);
     };
     let event: Json = serde_json::from_str(serialized)?;
-    let kind = event.get("type").and_then(Json::as_str).unwrap_or_default();
-    if event.get("id").and_then(Json::as_u64) != Some(u64::from(work.worker))
-        || !matches!(kind, "result" | "cancelled" | "stack-error")
-    {
+    if event.get("id").and_then(Json::as_u64) != Some(u64::from(work.generation.id)) {
+        return Ok(false);
+    }
+    let visible = session.projects.active()? == *owner;
+    match event.get("type").and_then(Json::as_str).unwrap_or_default() {
+        "job-state" => {
+            let snapshot = event
+                .get("snapshot")
+                .cloned()
+                .ok_or("Missing worker state.")?;
+            session
+                .projects
+                .stacks
+                .progress(snapshot, |job| &job.generation.indices);
+            if visible {
+                session
+                    .projects
+                    .stacks
+                    .present(window, session.projects.active()?)?;
+            }
+        }
+        "live-preview" if !visible => {
+            send(
+                &session.host,
+                &json!({"type": "live-preview-received", "id": work.generation.id}),
+            )?;
+        }
+        "control-error" if !visible => {}
+        "result" | "cancelled" | "stack-error" => {
+            let (id, work) = session
+                .projects
+                .stacks
+                .finish()
+                .ok_or("Missing browser submission.")?;
+            let outcome = finish_stack(session, window, id, work, &event, serialized, pixels);
+            let next = dispatch_next(session, window);
+            if let Err(error) = outcome {
+                if visible {
+                    return Err(error);
+                }
+                session.projects.stacks.failed(id, error.to_string());
+                session.projects.show(window)?;
+            }
+            next?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Retain full-resolution worker pixels and metadata in the submitting tab.
+/// # Errors
+/// Returns an invalid result, stale tab or storage failure.
+fn finish_stack(
+    session: &mut Session,
+    window: &ComponentInstance,
+    id: u32,
+    work: SubmittedRender,
+    event: &Json,
+    serialized: &str,
+    pixels: &[u8],
+) -> UiResult {
+    let worker = work.generation.id;
+    let hidden = if session.projects.active()? == id {
+        if let Some(previous) = session
+            .jobs
+            .receive(window, &session.host, serialized, pixels)?
+        {
+            session.restore(window, previous)?;
+        }
+        session
+            .retouch
+            .present_target(window, session.jobs.retained_id(window)?)?;
+        None
+    } else {
+        let result = session.jobs.finish_hidden(event)?;
+        if event.get("type").and_then(Json::as_str) == Some("stack-error") {
+            session.projects.stacks.failed(
+                id,
+                event
+                    .get("message")
+                    .and_then(Json::as_str)
+                    .unwrap_or("Stack failed")
+                    .into(),
+            );
+        }
+        result
+    };
+    if event.get("type").and_then(Json::as_str) != Some("result") {
         return Ok(());
     }
-    let work = session
-        .projects
-        .work
-        .take()
-        .ok_or("The bracket settings could not be recovered.")?;
-    let id = session.projects.active()?;
-    if kind == "result" {
-        if let Some(index) = work.rebuilding {
-            let variant = session
+    let index = if let Some(index) = work.rebuilding {
+        let variant = session
+            .projects
+            .profile
+            .batch
+            .project_mut(id)?
+            .variants
+            .get_mut(index)
+            .ok_or("This result is no longer available.")?;
+        variant.backing = event
+            .get("backing")
+            .and_then(Json::as_str)
+            .map(str::to_owned);
+        session.jobs.set_name(worker, &variant.name);
+        let _previous = session.projects.images.insert((id, index), worker);
+        index
+    } else {
+        record(session, id, Some(worker), work.recipe, event)?
+    };
+    if let Some(mut result) = hidden {
+        result.name.clone_from(
+            &session
                 .projects
                 .profile
                 .batch
-                .project_mut(id)?
+                .tab(id)?
+                .document
                 .variants
-                .get_mut(index)
-                .ok_or("This result is no longer available.")?;
-            variant.backing = event
-                .get("backing")
-                .and_then(Json::as_str)
-                .map(str::to_owned);
-            session.jobs.set_name(work.worker, &variant.name);
-            let _previous = session.projects.images.insert((id, index), work.worker);
-        } else {
-            let _recorded = record(session, id, Some(work.worker), work.recipe, &event)?;
-        }
+                .get(index)
+                .ok_or("Missing finished stack.")?
+                .name,
+        );
+        session
+            .projects
+            .inactive
+            .get_mut(&id)
+            .ok_or("Stack project was closed.")?
+            .results
+            .push(result);
+        send(&session.host, &json!({"type":"stack-completed"}))?;
+    } else {
         session.jobs.publish_results(window, &session.host)?;
-        persist(session, window)?;
     }
-    Ok(())
+    persist(session, window)
 }
 
 /// Record the exact submitted recipe and confirmed result geometry.

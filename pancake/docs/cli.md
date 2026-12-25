@@ -198,6 +198,11 @@ For a damaged file, keep the original and try a backup. Gallery shortcuts
 and their thumbnails belong to the graphical workspace. Removing one has
 no effect on files passed to the CLI.
 
+To process several projects in order, use `project queue add` and
+`project queue run`. The CLI reads the queue file you specify. Stacks waiting
+in [open project tabs](desktop.md#work-on-several-brackets) belong to that
+window and do not change the CLI queue file.
+
 New renders recorded in a project use UTC completion timestamps. Queue retries use the project’s current photos and settings.
 
 Use `project create` to save an ordered bracket before rendering. Open these
