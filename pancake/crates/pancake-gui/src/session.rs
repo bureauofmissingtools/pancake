@@ -706,7 +706,7 @@ pub struct Startup<'a> {
     /// Any validation failure to report once the window exists.
     error: Option<String>,
     /// Bounded, optional work for the first catalog.
-    opening: Opening,
+    pub(super) opening: Opening,
 }
 
 impl<'a> Startup<'a> {
@@ -762,6 +762,12 @@ pub fn configure(
         );
         RecentFolders::temporary(profile)
     })?;
+    let filmstrip = Filmstrip::new(window, opening, previews.device.clone())?;
+    let before_draw = filmstrip.before_draw();
+    #[cfg(not(target_os = "linux"))]
+    crate::shortcuts::install(window, before_draw, |_, _| {
+        slint::winit_030::EventResult::Propagate
+    });
     let mut session = Session {
         sources,
         worker: stack_worker(window, options)?,
@@ -777,7 +783,7 @@ pub fn configure(
         samples: samples::Samples::default(),
         sponsor: sponsor::Prompt::active(profile)?,
         previews,
-        filmstrip: Filmstrip::new(window, opening)?,
+        filmstrip,
         source_selection: Selection::new(window)?,
         pending: None,
         delivery: delivery::State::new(profile),
@@ -785,7 +791,7 @@ pub fn configure(
         #[cfg(target_os = "linux")]
         menu: None,
         #[cfg(target_os = "linux")]
-        pointer: panel::PointerHandoff::install(window),
+        pointer: panel::PointerHandoff::install(window, before_draw),
         selected: None,
         resident_result: None,
         wiggle: WiggleFrames::new(window)?,

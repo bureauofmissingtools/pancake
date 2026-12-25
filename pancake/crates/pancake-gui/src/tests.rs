@@ -1477,3 +1477,24 @@ fn exercise_update_controls() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+/// GPU compute availability alone cannot establish an efficient X11 presentation path.
+/// # Errors
+/// Returns an unexpected renderer decision for a server capability set.
+#[cfg(target_os = "linux")]
+#[test]
+fn local_x11_without_direct_rendering_uses_shared_memory() -> Result<(), &'static str> {
+    for (extensions, expected) in [
+        (vec![b"MIT-SHM".as_slice(), b"Present"], true),
+        (vec![b"MIT-SHM".as_slice(), b"DRI3"], false),
+        (vec![b"MIT-SHM".as_slice(), b"NV-GLX"], false),
+        (vec![b"MIT-SHM".as_slice(), b"DRI2"], false),
+        (vec![b"Present".as_slice()], false),
+        (vec![], false),
+    ] {
+        if super::prefer_shared_memory(extensions.into_iter()) != expected {
+            return Err("Incorrect X11 transport choice");
+        }
+    }
+    Ok(())
+}

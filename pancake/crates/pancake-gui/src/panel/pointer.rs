@@ -22,13 +22,16 @@ pub struct PointerHandoff {
 impl PointerHandoff {
     /// Retain the next pointer handoff and forward the original user input.
     #[must_use]
-    pub fn install(owner: &ComponentInstance) -> Self {
+    pub fn install(
+        owner: &ComponentInstance,
+        before_draw: impl Fn(&ComponentInstance) + 'static,
+    ) -> Self {
         let pending = Rc::new(Cell::new(false));
         let synchronize = Rc::clone(&pending);
         let mut connection = None;
         let mut last = None;
         let mut forwarded = None;
-        crate::shortcuts::install(owner, move |window, event| {
+        crate::shortcuts::install(owner, before_draw, move |window, event| {
             match event {
                 NativeEvent::CursorMoved { position, .. } => {
                     let logical = position.to_logical::<f32>(f64::from(window.scale_factor()));

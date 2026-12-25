@@ -228,14 +228,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1).peekable();
     let edited_renders = args.next_if_eq("--lightroom-renders").is_some();
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
-    let startup = session::Startup::new(&paths);
+    let mut startup = session::Startup::new(&paths);
     configure_backend(&mut options)?;
+    if options.prepared_wgpu.is_none() {
+        startup.opening.enable_followups();
+    }
     #[cfg(target_os = "linux")]
     slint::set_xdg_app_id("pancake")?;
     branding::register_fonts()?;
     let window = create_workspace()?;
-    #[cfg(not(target_os = "linux"))]
-    shortcuts::install(&window, |_, _| slint::winit_030::EventResult::Propagate);
     window.set_property("native-menu-bar", cfg!(not(target_os = "linux")).into())?;
     window.set_property("app-icon", branding::app_icon()?.into())?;
     window.set_property("wordmark", branding::wordmark()?.into())?;
@@ -256,6 +257,38 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Prefer software blits only when X11 offers shared memory but no
+/// direct rendering transport. Unknown capabilities keep the GPU default.
+#[cfg(target_os = "linux")]
+fn prefer_shared_memory<'a>(extensions: impl Iterator<Item = &'a [u8]>) -> bool {
+    let mut shared = false;
+    for name in extensions {
+        match name {
+            b"DRI3" | b"DRI2" | b"NV-GLX" => return false,
+            b"MIT-SHM" => shared = true,
+            _ => {}
+        }
+    }
+    shared
+}
+
+/// Probe the presentation server independently of the compute adapter.
+fn indirect_display() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        if std::env::var_os("WAYLAND_DISPLAY").is_none()
+            && std::env::var_os("WAYLAND_SOCKET").is_none()
+            && let Ok((connection, _)) = x11rb::connect(None)
+            && let Ok(query) = connection.list_extensions()
+            && let Ok(reply) = query.reply()
+        {
+            return prefer_shared_memory(reply.names.iter().map(|name| name.name.as_slice()));
+        }
+    }
+    false
+}
+
 /// Share one physical wgpu device with Slint and the worker when available.
 ///
 /// A user-selected Slint backend remains explicit. A desktop without suitable
@@ -269,8 +302,9 @@ fn configure_backend(options: &mut pancake::job::Options) -> Result<(), Box<dyn 
         BackendSelector::new().select()?;
         return Ok(());
     }
-    if let Ok(runtime) =
-        pancake::runtime::prepare_wgpu_runtime(None, options.renderer_working_bytes())
+    if !indirect_display()
+        && let Ok(runtime) =
+            pancake::runtime::prepare_wgpu_runtime(None, options.renderer_working_bytes())
         && let Some(setup) = runtime.wgpu_setup()
     {
         BackendSelector::new()

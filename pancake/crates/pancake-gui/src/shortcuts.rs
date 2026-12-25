@@ -14,12 +14,18 @@ use slint_interpreter::ComponentInstance;
 /// Use Slint's single Winit event hook for shortcuts and other platform input.
 pub fn install(
     owner: &ComponentInstance,
+    before_draw: impl Fn(&ComponentInstance) + 'static,
     mut forward: impl FnMut(&Window, &WindowEvent) -> EventResult + 'static,
 ) {
     let weak = owner.as_weak();
     let mut modifiers = ModifiersState::empty();
     owner.window().on_winit_window_event(move |window, event| {
         match event {
+            WindowEvent::RedrawRequested => {
+                if let Some(owner) = weak.upgrade() {
+                    before_draw(&owner);
+                }
+            }
             WindowEvent::Touch(touch) => {
                 if let Some(owner) = weak.upgrade() {
                     let _pressure =
