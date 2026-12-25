@@ -5,7 +5,7 @@ use std::error::Error;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 
 use pancake::preview::{Quality, Source};
@@ -13,7 +13,7 @@ use slint::winit_030::WinitWindowAccessor as _;
 use slint::{ComponentHandle as _, Image, Model as _, Weak};
 use slint_interpreter::{ComponentInstance, Value};
 
-use crate::preview::{ImageKey, Preview, PreviewRaster, Recent, viewport};
+use crate::preview::{ImageKey, Prepared, Preview, PreviewDevice, PreviewRaster, Recent, viewport};
 use crate::show_error;
 
 /// Reserve two general readers for any supported format and one for ready hits.
@@ -36,6 +36,17 @@ fn helpers(threads: usize) -> usize {
 /// Reject individually costly files before decoding on a speculative reader.
 const MAX_COMPACT_BYTES: u64 = 96 * 1024 * 1024;
 
+/// Decode reservation per launch reader and per compact worker.
+const COMPACT_PIXELS: usize = 32_000_000;
+
+/// Keep the entire launch batch within an estimated 384 MiB read budget.
+fn launch_limit(first_bytes: u64) -> usize {
+    (384_u64 * 1024 * 1024)
+        .checked_div(first_bytes)
+        .and_then(|limit| usize::try_from(limit).ok())
+        .unwrap_or_default()
+}
+
 /// Estimate launch bandwidth from the first validated file.
 ///
 /// Tiny files can finish during layout. Large files share an estimated
@@ -45,25 +56,72 @@ fn launch_readers(threads: usize, first_bytes: u64) -> usize {
     if threads < 4 || !(1_048_576..=MAX_COMPACT_BYTES).contains(&first_bytes) {
         return 0;
     }
-    let bandwidth = (384_u64 * 1024 * 1024)
-        .checked_div(first_bytes)
-        .unwrap_or_default();
     helpers(threads)
         .saturating_add(2)
         .min(threads / 2)
-        .min(usize::try_from(bandwidth).unwrap_or_default())
+        .min(launch_limit(first_bytes))
 }
 
 /// Shared limits for early and interactive speculation.
 fn compact(path: &Path) -> Option<Source> {
-    Source::open_compact(path, MAX_COMPACT_BYTES, 32_000_000)
+    Source::open_compact(path, MAX_COMPACT_BYTES, COMPACT_PIXELS)
         .ok()
         .flatten()
 }
 
+/// A one-shot launch handoff, closed without a value for unsupported files.
+type Decode = mpsc::Receiver<(ImageKey, Source)>;
+
+/// One optional follow-up with a hard pixel limit and a single recipient.
+type FollowUp = (PathBuf, usize, mpsc::Sender<(ImageKey, Source)>);
+
+/// Reuse otherwise idle readers while the native window is still opening.
+#[derive(Debug, Default)]
+struct Spare {
+    /// Unused portion of the original readers' RGB8 reservations.
+    pixels: usize,
+    /// Additional neighbors in stack order, up to one per three readers.
+    pending: VecDeque<PathBuf>,
+    /// Only jobs already underway may delay a viewer request.
+    started: BTreeMap<PathBuf, Decode>,
+}
+
+impl Spare {
+    /// Use the last successful frame as an estimate. The decoder enforces
+    /// the actual remaining pixel budget even for mixed-size stacks.
+    fn claim(&mut self, [width, height]: [u32; 2]) -> Option<FollowUp> {
+        let used = usize::try_from(width.checked_mul(height)?).ok()?;
+        self.pixels = self
+            .pixels
+            .saturating_add(COMPACT_PIXELS.checked_sub(used)?);
+        if self.pixels < used {
+            return None;
+        }
+        let path = self.pending.pop_front()?;
+        let limit = self.pixels.min(COMPACT_PIXELS);
+        self.pixels = self.pixels.saturating_sub(limit);
+        let (sender, result) = mpsc::channel();
+        let _previous = self.started.insert(path.clone(), result);
+        Some((path, limit, sender))
+    }
+
+    /// Ordinary demand owns any work not yet started.
+    fn take(&mut self, path: &Path) -> Option<Decode> {
+        self.pending.retain(|other| other != path);
+        self.started.remove(path)
+    }
+}
+
 /// First photos can decode before the renderer knows the canvas dimensions.
 #[derive(Debug, Default)]
-pub struct Opening(BTreeMap<PathBuf, thread::JoinHandle<Option<(ImageKey, Source)>>>);
+pub struct Opening {
+    /// Initial decodes, each bounded independently.
+    jobs: BTreeMap<PathBuf, Decode>,
+    /// Within the estimated read budget, but deferred until backend selection.
+    deferred: VecDeque<PathBuf>,
+    /// Freed capacity is useful only while the catalog still exists.
+    spare: Arc<Mutex<Spare>>,
+}
 
 impl Opening {
     /// Keep the launch set within the interactive reader budget.
@@ -74,31 +132,54 @@ impl Opening {
         };
         let threads = thread::available_parallelism().map_or(1, usize::from);
         let bytes = first.metadata().map_or(0, |file| file.len());
-        Self::start(paths, launch_readers(threads, bytes))
+        let limited = paths.get(..launch_limit(bytes)).unwrap_or(paths);
+        Self::start(limited, launch_readers(threads, bytes))
     }
 
     /// Any failed thread or unsupported file stays on the ordinary queue.
     fn start(paths: &[PathBuf], count: usize) -> Self {
-        let mut opening = Self::default();
+        let mut opening = Self {
+            deferred: paths.iter().skip(count).take(count / 3).cloned().collect(),
+            ..Self::default()
+        };
         for path in paths.iter().take(count) {
             let input = path.clone();
-            if let Ok(job) = thread::Builder::new()
+            let spare = Arc::downgrade(&opening.spare);
+            let (sender, result) = mpsc::channel();
+            if thread::Builder::new()
                 .name("pancake-opening".into())
-                .spawn(move || Some((ImageKey::source(&input).ok()?, compact(&input)?)))
+                .spawn(move || {
+                    let stamp = ImageKey::source(&input).ok()?;
+                    let source = compact(&input)?;
+                    let size = source.dimensions();
+                    sender.send((stamp, source)).ok()?;
+                    drop(sender);
+                    let (next, limit, reply) = spare.upgrade()?.lock().ok()?.claim(size)?;
+                    let key = ImageKey::source(&next).ok()?;
+                    let extra = Source::open_compact(&next, MAX_COMPACT_BYTES, limit).ok()??;
+                    reply.send((key, extra)).ok()
+                })
+                .is_ok()
             {
-                let _previous = opening.0.insert(path.clone(), job);
+                let _previous = opening.jobs.insert(path.clone(), result);
             }
         }
         opening
     }
 
-    /// Only a background decoder may join, after releasing the queue lock.
-    fn finish(
-        job: thread::JoinHandle<Option<(ImageKey, Source)>>,
-        key: &ImageKey,
-    ) -> Option<Source> {
-        let (stamp, source) = job.join().ok()??;
-        (stamp == *key).then_some(source)
+    /// A software window can open before the next decodes would finish.
+    /// With a shared GPU, leave that memory available for device setup.
+    pub(crate) fn enable_followups(&mut self) {
+        if let Ok(mut spare) = self.spare.lock() {
+            spare.pending.append(&mut self.deferred);
+        }
+    }
+
+    /// Never wait for a decode under the queue lock.
+    fn take(&mut self, path: &Path) -> Option<Decode> {
+        self.jobs
+            .remove(path)
+            .or_else(|| self.spare.lock().ok()?.take(path))
     }
 }
 
@@ -110,8 +191,14 @@ impl SourceViewer {
     /// Start the event-driven decoder before accepting input.
     /// # Errors
     /// Returns a thread startup error.
-    pub(super) fn new(window: &ComponentInstance) -> Result<Self, Box<dyn Error>> {
-        let viewer = Self(Arc::default());
+    pub(super) fn new(
+        window: &ComponentInstance,
+        device: Option<PreviewDevice>,
+    ) -> Result<Self, Box<dyn Error>> {
+        let viewer = Self(Arc::new(Mailbox {
+            device,
+            ..Mailbox::default()
+        }));
         let extra = helpers(thread::available_parallelism().map_or(1, usize::from));
         for (name, worker) in [
             ("pancake-source-preview", Worker::Standard),
@@ -138,6 +225,17 @@ impl SourceViewer {
         Ok(viewer)
     }
 
+    /// Pick up completed work before Winit renders selection feedback, even
+    /// when its posted wake is still behind this draw in the event queue.
+    pub(super) fn before_draw(&self) -> impl Fn(&ComponentInstance) + use<> {
+        let queue = Arc::downgrade(&self.0);
+        move |window| {
+            if let Some(queue) = queue.upgrade() {
+                queue.deliver(window, false);
+            }
+        }
+    }
+
     /// Share the visible filmstrip's missing rows with the source decoders.
     /// # Errors
     /// Returns a queue failure.
@@ -159,12 +257,12 @@ impl SourceViewer {
         path: &Path,
         size: [u32; 2],
     ) -> Result<(), Box<dyn Error>> {
+        self.0.submit(Target::Selected, Some((index, path)), size)?;
         let preview = pancake_workspace::presentation::preview_for_source(window, index)?;
         self.hover(window, -1, &[], size)?;
         window.set_property("source-preview-failed", false.into())?;
         window.set_property("source-preview", preview)?;
         window.set_property("selected-source", index.into())?;
-        self.0.submit(Target::Selected, Some((index, path)), size)?;
         Ok(())
     }
 
@@ -187,11 +285,11 @@ impl SourceViewer {
         let previous = i32::try_from(window.get_property("hovered-source")?)
             .map_err(|_| "Invalid hover ordinal.")?;
         if index != previous {
+            self.0.submit(Target::Hover, frame, size)?;
             if frame.is_none() {
                 window.set_property("hover-preview", Preview::default().into_source())?;
             }
             window.set_property("hovered-source", index.into())?;
-            self.0.submit(Target::Hover, frame, size)?;
             if frame.is_some()
                 && let Some(ordinal) = ordinal
             {
@@ -281,7 +379,7 @@ impl SourceViewer {
         window: &ComponentInstance,
         opening: Opening,
     ) -> Result<(), Box<dyn Error>> {
-        let starting = !opening.0.is_empty();
+        let starting = !opening.jobs.is_empty();
         self.0.reset(opening)?;
         self.clear(window)?;
         if starting {
@@ -349,6 +447,9 @@ struct Request {
     viewport: [u32; 2],
 }
 
+/// A worker completion awaiting either the next redraw or its own UI event.
+type Delivery = (Request, Result<Prepared, String>);
+
 /// Pending work is coalesced independently for clicks and hovers.
 #[derive(Debug, Default)]
 struct Pending {
@@ -379,10 +480,12 @@ struct Pending {
     active: BTreeSet<PathBuf>,
     /// Display samples shared by all decoders, never locked across file I/O.
     cache: Recent<
-        PreviewRaster,
+        Prepared,
         { pancake_ui::PREVIEW_CACHE_ENTRIES },
         { pancake_ui::PREVIEW_CACHE_PIXELS },
     >,
+    /// Only demanded frames enter this batch. Prefetch never wakes the UI.
+    deliveries: Vec<Delivery>,
     /// The owning workspace was dropped.
     closed: bool,
 }
@@ -390,6 +493,8 @@ struct Pending {
 /// Wake the interactive decoder only on changes.
 #[derive(Debug, Default)]
 struct Mailbox {
+    /// Upload validated photographs to the renderer queue on background threads.
+    device: Option<PreviewDevice>,
     /// Coalesced interactive and neighboring previews.
     state: Mutex<Pending>,
     /// Signals new input, catalog replacement, or closure.
@@ -480,7 +585,7 @@ impl Pending {
 
 impl Request {
     /// Retain full pane coverage for linked inspection, and fitted coverage on originals.
-    fn usable(&self, raster: &PreviewRaster) -> bool {
+    fn usable(&self, raster: &Prepared) -> bool {
         match self.target {
             Target::Inspect(_) => raster.covers(self.viewport),
             Target::Tile => false,
@@ -646,7 +751,7 @@ impl Mailbox {
             .map_err(|_| "The preview queue is unavailable.")?;
         let _previous = self.revision.fetch_add(1, Ordering::AcqRel);
         *state = Pending {
-            awaiting_layout: !opening.0.is_empty(),
+            awaiting_layout: !opening.jobs.is_empty(),
             opening,
             ..Pending::default()
         };
@@ -695,7 +800,7 @@ impl Mailbox {
     }
 
     /// Only reuse a raster with a freshly validated stamp and sufficient resolution.
-    fn cached(&self, request: &Request, key: &ImageKey) -> Option<PreviewRaster> {
+    fn cached(&self, request: &Request, key: &ImageKey) -> Option<Prepared> {
         let mut state = self.state.lock().ok()?;
         if self.revision.load(Ordering::Acquire) != request.revision {
             return None;
@@ -710,13 +815,54 @@ impl Mailbox {
             if self.revision.load(Ordering::Acquire) != request.revision {
                 return None;
             }
-            state.opening.0.remove(&request.path)?
+            state.opening.take(&request.path)?
         };
-        Opening::finish(job, key)
+        let (stamp, source) = job.recv().ok()?;
+        (stamp == *key).then_some(source)
+    }
+
+    /// Return true only when a new batch needs a UI wake.
+    fn stage(&self, request: Request, preview: Result<Prepared, String>) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        if state.closed || request.revision != self.revision.load(Ordering::Acquire) {
+            return false;
+        }
+        let wake = state.deliveries.is_empty();
+        state.deliveries.push((request, preview));
+        wake
+    }
+
+    /// Detach the entire batch before touching Slint. Only one event can win.
+    fn take_ready(&self) -> Vec<Delivery> {
+        self.state
+            .lock()
+            .ok()
+            .map_or_else(Vec::new, |mut state| std::mem::take(&mut state.deliveries))
+    }
+
+    /// A completion missed by the current draw should not wait for the
+    /// toolkit's next animation tick. Winit coalesces pending redraws.
+    fn deliver(&self, window: &ComponentInstance, wake: bool) {
+        let mut changed = false;
+        for (request, preview) in self.take_ready() {
+            if request.revision == self.revision.load(Ordering::Acquire) {
+                match publish(window, &request, preview) {
+                    Ok(shown) => changed |= shown,
+                    Err(error) => show_error(window, &error.to_string()),
+                }
+            }
+        }
+        if wake && changed {
+            let _requested = window
+                .window()
+                .with_winit_window(slint::winit_030::winit::window::Window::request_redraw);
+        }
     }
 
     /// Cache only current-catalog display pixels.
-    fn remember(&self, revision: u64, key: ImageKey, raster: PreviewRaster) {
+    fn remember(&self, revision: u64, key: ImageKey, raster: Prepared) {
         if let Ok(mut state) = self.state.lock()
             && self.revision.load(Ordering::Acquire) == revision
             && !state.closed
@@ -762,7 +908,7 @@ fn load(
     window: &Weak<ComponentInstance>,
     request: &mut Request,
     worker: Worker,
-) -> Result<Option<PreviewRaster>, String> {
+) -> Result<Option<Prepared>, String> {
     let key = ImageKey::source(&request.path)?;
     if let Some(raster) = mailbox.cached(request, &key) {
         return Ok(Some(raster));
@@ -793,7 +939,7 @@ fn load(
         return Err("Source changed during preview decode.".into());
     }
     publish_tile(mailbox, window, request, Some(&source));
-    let raster = raster?;
+    let raster = raster?.map(|frame| frame.prepare(mailbox.device.as_ref()));
     if let Some(preview) = &raster {
         mailbox.remember(request.revision, key, preview.clone());
     }
@@ -816,15 +962,12 @@ fn decode_requests(mailbox: &Arc<Mailbox>, window: &Weak<ComponentInstance>, wor
         let Some(preview) = result.transpose() else {
             continue;
         };
+        if !mailbox.stage(request, preview) {
+            continue;
+        }
         let delivery = Arc::clone(mailbox);
         if window
-            .upgrade_in_event_loop(move |window| {
-                if request.revision == delivery.revision.load(Ordering::Acquire)
-                    && let Err(error) = publish(&window, &request, preview)
-                {
-                    show_error(&window, &error.to_string());
-                }
-            })
+            .upgrade_in_event_loop(move |window| delivery.deliver(&window, true))
             .is_err()
         {
             return;
@@ -845,8 +988,8 @@ fn showing(window: &ComponentInstance, property: &str, index: i32) -> bool {
 fn publish(
     window: &ComponentInstance,
     request: &Request,
-    preview: Result<PreviewRaster, String>,
-) -> Result<(), Box<dyn Error>> {
+    preview: Result<Prepared, String>,
+) -> Result<bool, Box<dyn Error>> {
     let index = request.index;
     if let Target::Inspect(result) = request.target {
         if window.get_property("inspecting-source")? == true.into()
@@ -857,7 +1000,7 @@ fn publish(
                 Ok(raster) if raster.covers(viewport(window)?) => {
                     pancake_workspace::presentation::show_inspect_preview(
                         window,
-                        raster.into_preview().with_index(index),
+                        raster.into_preview()?.with_index(index),
                     )?;
                 }
                 Ok(_) => {}
@@ -867,7 +1010,7 @@ fn publish(
                 )?,
             }
         }
-        return Ok(());
+        return Ok(false);
     }
     let (property, raster) = if showing(window, "selected-source", index) {
         window.set_property("source-preview-failed", preview.is_err().into())?;
@@ -877,12 +1020,13 @@ fn publish(
     {
         ("hover-preview", raster)
     } else {
-        return Ok(());
+        return Ok(false);
     };
     if raster.fits(viewport(window)?) {
-        window.set_property(property, raster.into_preview().with_index(index))?;
+        window.set_property(property, raster.into_preview()?.with_index(index))?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(test)]

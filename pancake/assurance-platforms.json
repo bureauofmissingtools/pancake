@@ -167,8 +167,7 @@
       "cfg!(not(target_os=\"linux\"))": 1,
       "cfg(any(target_os=\"macos\",all(test,unix)))": 3,
       "cfg(any(target_os=\"macos\",test))": 1,
-      "cfg(not(target_os=\"linux\"))": 1,
-      "cfg(target_os=\"linux\")": 1,
+      "cfg(target_os=\"linux\")": 3,
       "cfg(target_os=\"macos\")": 2
     },
     "crates/pancake-gui/src/panel/mod.rs": {
@@ -191,7 +190,7 @@
     },
     "crates/pancake-gui/src/session.rs": {
       "cfg(any(target_os=\"macos\",all(test,unix)))": 1,
-      "cfg(not(target_os=\"linux\"))": 1,
+      "cfg(not(target_os=\"linux\"))": 2,
       "cfg(target_os=\"linux\")": 9
     },
     "crates/pancake-gui/src/sponsor.rs": {
@@ -204,6 +203,7 @@
       "cfg!(target_os=\"macos\")": 1
     },
     "crates/pancake-gui/src/tests.rs": {
+      "cfg(target_os=\"linux\")": 1,
       "cfg(unix)": 1
     },
     "crates/pancake-gui/src/windows_resources.rs": {

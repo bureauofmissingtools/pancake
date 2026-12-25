@@ -136,3 +136,29 @@ fn preview_cache_limits_bytes_and_entry_count() -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+/// Prepared viewer storage must count physical pixels and retain native geometry.
+/// # Errors
+/// Returns an undersized display, damaged sample, or failed import.
+#[test]
+fn prepared_frame_keeps_physical_fit_and_original_geometry() -> Result<(), String> {
+    let frame = RgbImage::new(1500, 1000, vec![0.5; 1500_usize * 1000 * 3])?;
+    let viewport = [1826, 960];
+    let prepared =
+        super::PreviewRaster::new(&frame, pancake::preview::Quality::Fit(viewport))?.prepare(None);
+    if !prepared.fits(viewport)
+        || prepared.fits([1826, 961])
+        || prepared.covers(viewport)
+        || prepared.pixels() != 1_382_400
+    {
+        return Err("Prepared preview used the wrong physical extent".into());
+    }
+    let photo = prepared.into_preview()?;
+    let raster = photo.picture.to_rgba8().ok_or("No software pixels")?;
+    if (photo.width, photo.height, raster.width(), raster.height()) != (1500, 1000, 1440, 960)
+        || raster.as_bytes().get(..4) != Some(&[128, 128, 128, 255])
+    {
+        return Err("Prepared source lost original size, coverage or color".into());
+    }
+    Ok(())
+}

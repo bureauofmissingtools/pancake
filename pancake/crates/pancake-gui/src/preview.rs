@@ -152,18 +152,6 @@ impl PreviewRaster {
         Self::from_raster(&source.sample(quality)?, width, height)
     }
 
-    /// Match the fitted physical picture, excluding the matte around it.
-    pub(super) fn fits(&self, [width, height]: [u32; 2]) -> bool {
-        pancake_ui::covers_fit(
-            self.raster.width(),
-            self.raster.height(),
-            self.width,
-            self.height,
-            width,
-            height,
-        )
-    }
-
     /// Sample a source for its filmstrip tile.
     /// # Errors
     /// Returns a sample or source geometry mismatch.
@@ -208,18 +196,15 @@ impl PreviewRaster {
         })
     }
 
-    /// Check whether the bitmap can still be shown after a resize.
-    pub(super) fn covers(&self, viewport: [u32; 2]) -> bool {
-        covers(
-            [self.raster.width(), self.raster.height()],
-            [self.width, self.height],
-            viewport,
-        )
-    }
-
-    /// Count the sampled pixels held by the decoder.
-    pub(super) fn pixels(&self) -> u64 {
-        u64::from(self.raster.width()).saturating_mul(u64::from(self.raster.height()))
+    /// Upload on the decoding worker, keeping only one representation per cache entry.
+    pub(super) fn prepare(self, device: Option<&PreviewDevice>) -> Prepared {
+        match device.and_then(|device| device.upload(&self.raster)) {
+            Some(texture) => Prepared::Texture {
+                texture,
+                native: [self.width, self.height],
+            },
+            None => Prepared::Raster(self),
+        }
     }
 
     /// Attach the native renderer image on the view thread.
@@ -228,6 +213,68 @@ impl PreviewRaster {
             picture: Image::from_rgba8(self.raster),
             width: self.width,
             height: self.height,
+        }
+    }
+}
+
+/// A fitted source ready for display, transferable without cloning pixel data.
+#[derive(Clone, Debug)]
+pub(super) enum Prepared {
+    /// Software presentation or a dimension beyond the device limit.
+    Raster(PreviewRaster),
+    /// Uploaded to Slint's shared device before the next frame is requested.
+    Texture {
+        /// The fitted physical pixels.
+        texture: wgpu::Texture,
+        /// Oriented original geometry.
+        native: [u32; 2],
+    },
+}
+
+impl Prepared {
+    /// Sampled and native photo dimensions, respectively.
+    fn sizes(&self) -> ([u32; 2], [u32; 2]) {
+        match self {
+            Self::Raster(frame) => (
+                [frame.raster.width(), frame.raster.height()],
+                [frame.width, frame.height],
+            ),
+            Self::Texture { texture, native } => ([texture.width(), texture.height()], *native),
+        }
+    }
+
+    /// Match the fitted photograph, excluding the matte around it.
+    pub(super) fn fits(&self, [width, height]: [u32; 2]) -> bool {
+        let ([w, h], [columns, rows]) = self.sizes();
+        pancake_ui::covers_fit(w, h, columns, rows, width, height)
+    }
+
+    /// Linked inspection requires full pane coverage.
+    pub(super) fn covers(&self, viewport: [u32; 2]) -> bool {
+        let (size, native) = self.sizes();
+        covers(size, native, viewport)
+    }
+
+    /// Both storage types consume four bytes per physical pixel.
+    pub(super) fn pixels(&self) -> u64 {
+        let ([width, height], _) = self.sizes();
+        u64::from(width).saturating_mul(u64::from(height))
+    }
+
+    /// Wrap the existing allocation on Slint's event thread.
+    /// # Errors
+    /// Returns a failed texture import.
+    pub(super) fn into_preview(self) -> Result<Preview, String> {
+        match self {
+            Self::Raster(frame) => Ok(frame.into_preview()),
+            Self::Texture {
+                texture,
+                native: [width, height],
+            } => Ok(Preview {
+                picture: Image::try_from(texture).map_err(|error| error.to_string())?,
+                width,
+                height,
+            }),
         }
     }
 }
@@ -357,7 +404,7 @@ pub struct Cache {
     /// Least recently accessed previews first.
     entries: Recent<Preview>,
     /// Shared renderer handles for the lifetime of this workspace.
-    device: Option<PreviewDevice>,
+    pub(super) device: Option<PreviewDevice>,
 }
 
 impl Cache {
@@ -410,8 +457,8 @@ impl Cache {
 }
 
 /// Device-local resources never outlive their owning viewer session.
-#[derive(Debug)]
-struct PreviewDevice {
+#[derive(Clone, Debug)]
+pub(super) struct PreviewDevice {
     /// The exact device Slint uses for its presentation surfaces.
     device: wgpu::Device,
     /// The matching queue, so resource creation precedes any frame that samples it.
@@ -425,16 +472,23 @@ impl PreviewDevice {
     ///
     /// Returns an invalid raster or a texture import error.
     fn retain(&self, image: &Image) -> Result<Image, String> {
-        let size = image.size();
-        let max_dimension = self.device.limits().max_texture_dimension_2d;
-        if size.width > max_dimension || size.height > max_dimension {
-            return Ok(image.clone());
-        }
         let raster = image.to_rgba8().ok_or("Preview raster is unavailable.")?;
-        let row_bytes = raster
-            .width()
-            .checked_mul(4_u32)
-            .ok_or("Preview upload row is too large.")?;
+        let Some(texture) = self.upload(&raster) else {
+            return Ok(image.clone());
+        };
+        Image::try_from(texture).map_err(|error| error.to_string())
+    }
+
+    /// Enqueue the copy ahead of the renderer's next submission. Unsupported
+    /// dimensions retain their CPU samples and take Slint's ordinary path.
+    fn upload(&self, raster: &SharedPixelBuffer<Rgba8Pixel>) -> Option<wgpu::Texture> {
+        let max_dimension = self.device.limits().max_texture_dimension_2d;
+        if raster.width().max(raster.height()) > max_dimension
+            || raster.width().min(raster.height()) == 0
+        {
+            return None;
+        }
+        let row_bytes = raster.width().checked_mul(4)?;
         let size = wgpu::Extent3d {
             width: raster.width(),
             height: raster.height(),
@@ -462,7 +516,7 @@ impl PreviewDevice {
             },
             size,
         );
-        Image::try_from(texture).map_err(|error| error.to_string())
+        Some(texture)
     }
 }
 

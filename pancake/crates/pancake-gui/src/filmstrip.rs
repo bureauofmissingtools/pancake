@@ -41,10 +41,11 @@ impl Filmstrip {
     pub(crate) fn new(
         window: &ComponentInstance,
         opening: Opening,
+        device: Option<crate::preview::PreviewDevice>,
     ) -> Result<Self, Box<dyn Error>> {
         let model = Rc::new(VecModel::default());
         window.set_property("thumbnails", ModelRc::from(Rc::clone(&model)).into())?;
-        let viewer = SourceViewer::new(window)?;
+        let viewer = SourceViewer::new(window, device)?;
         Ok(Self {
             model,
             paths: Vec::new(),
@@ -53,6 +54,11 @@ impl Filmstrip {
             opening,
             viewport: viewport(window)?,
         })
+    }
+
+    /// Drain already validated source previews at the start of a native redraw.
+    pub(super) fn before_draw(&self) -> impl Fn(&ComponentInstance) + use<> {
+        self.viewer.before_draw()
     }
 
     /// Change the thumbnail ordinals only when actual inputs have changed.

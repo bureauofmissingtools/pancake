@@ -95,3 +95,30 @@ To record process memory on Linux, add `--rss` to a desktop invocation. Its fina
 The browser probe serves the built worker and Wasm on loopback. After the worker reports its version, it requests the first fitted image, eight neighbors and nine thumbnails. Each run starts a fresh worker. IDs 0–8 are fitted images and 100–108 are thumbnails. The probe verifies each RGBA buffer and its dimensions. It measures worker replies, excluding Slint and presentation.
 
 To include GPU initialization and the normal desktop renderer, add `--default-renderer` to the cold command. This removes the forced Slint backend from the child environment. Keep those traces in a separate output directory. Use four launches per method at 33 ms and 1×, then three each at 17 ms and 1× and at 33 ms and 2×. Record the GPU, display server and driver environment when comparing machines.
+
+### Default desktop presentation at 60 Hz
+
+Use the [2× measurements](hidpi.md) to distinguish a direct GPU display from a shared-memory X server. The `60hz` interval uses 1/60 s deadlines. The probe sends input over a separate X connection so a slow pixel read cannot postpone the next scheduled input. It subscribes to damage on the mapped application window and samples that window. Run both binaries with the same version of the probe.
+
+For the GPU run use a private, hardware-accelerated 2560×1600 compositor at 60 Hz. The example below assumes an isolated Sway session with one headless output, GLES2 rendering on the intended GPU, and Xwayland disabled in its configuration. Point `private_socket` to that session's Wayland socket. Use an unused X display number. Check the session's output mode with `swaymsg -t get_outputs` and verify direct rendering, DRI3 and the expected hardware adapter with `xdpyinfo` and `glxinfo -B` on a test Xwayland instance. Keep the interactive desktop separate from all injected input.
+
+```bash
+binary=target/release/pancake-gui
+out=$(mktemp -d ../artifacts/hidpi.XXXXXXXX)
+auth=$(mktemp)
+xauth -f "$auth" add :483 . "$(mcookie)"
+for n in {1..10}; do
+    for mode in key mouse; do
+        args=("$r/scrub.py" "$d/large" "$mode" 60hz --cold --scale 2 --default-renderer
+              --rss --binary "$binary" --original-display "${DISPLAY-}")
+        WAYLAND_DISPLAY="$private_socket" XAUTHORITY="$auth" \
+            xinit "$(realpath -s "$py")" "${args[@]}" -- /usr/bin/Xwayland :483 \
+            -nolisten tcp -auth "$auth" -noreset -geometry 2560x1600 > "$out/gpu-$mode-$n.json"
+        xvfb-run -a -s '-screen 0 2560x1600x24' "$py" "${args[@]}" > "$out/shm-$mode-$n.json"
+    done
+done
+rm "$auth"
+"$py" "$r/summarize.py" "$out"/*.json > "$out/summary.csv"
+```
+
+Omit `--cold` for the alternating, forward and reverse control. Keep each build and control in its own output directory. The Xvfb half also works independently without a Wayland compositor. The `--default-renderer` flag applies to both displays. The application decides which renderer to use.

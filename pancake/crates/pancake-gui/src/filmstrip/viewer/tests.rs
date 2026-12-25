@@ -53,7 +53,9 @@ fn ready_reversal_bypasses_busy_prefetch() -> Result<(), Box<dyn std::error::Err
     let first = paths.first().ok_or("Empty source fixture")?;
     std::fs::write(first, b"original")?;
     let key = ImageKey::source(first)?;
-    let sample = PreviewRaster::cached(1, 1, &[7, 8, 9, 255]).ok_or("Invalid raster")?;
+    let sample = PreviewRaster::cached(1, 1, &[7, 8, 9, 255])
+        .ok_or("Invalid raster")?
+        .prepare(None);
     queue.remember(0, key, sample.clone());
     queue.warm(&paths, 0, viewport, false)?;
     let job = queue.receive(Worker::Standard).ok_or("No prefetch work")?;
@@ -69,7 +71,8 @@ fn ready_reversal_bypasses_busy_prefetch() -> Result<(), Box<dyn std::error::Err
         .ok_or("Ready reversal was blocked")?;
     if queue
         .cached(&ready, &ImageKey::source(first)?)
-        .is_none_or(|r| r.samples().2 != [7, 8, 9, 255])
+        .and_then(|r| r.into_preview().ok()?.picture.to_rgba8())
+        .is_none_or(|r| r.as_bytes() != [7, 8, 9, 255])
     {
         return Err("Ready reversal failed".into());
     }
@@ -244,7 +247,9 @@ fn speculative_admissions_protect_current_selection() -> Result<(), &'static str
         modified: std::time::UNIX_EPOCH,
         bytes: 8,
     };
-    let raster = PreviewRaster::cached(1, 1, &[0; 4]).ok_or("Invalid sample")?;
+    let raster = PreviewRaster::cached(1, 1, &[0; 4])
+        .ok_or("Invalid sample")?
+        .prepare(None);
     queue.remember(0, key(path.to_path_buf()), raster.clone());
     for index in 0..pancake_ui::PREVIEW_CACHE_ENTRIES {
         queue.remember(
@@ -367,6 +372,95 @@ fn opening_reuses_only_unchanged_sources_once() -> Result<(), Box<dyn std::error
     std::fs::write(&path, b"changed")?;
     if queue.opening(&request, &ImageKey::source(&path)?).is_some() {
         return Err("Reused changed startup source".into());
+    }
+    Ok(())
+}
+
+/// A native redraw can consume a checked preview before its posted UI event.
+/// # Errors
+/// Returns a stale, duplicate or missed publication.
+#[test]
+fn frame_and_event_share_one_delivery() -> Result<(), &'static str> {
+    let queue = Mailbox::default();
+    let request = || super::Request {
+        index: 2,
+        target: Target::Hover,
+        path: PathBuf::from("photo.jpg"),
+        viewport: [1826, 960],
+        revision: 0,
+    };
+    let raster = PreviewRaster::cached(1, 1, &[17, 23, 57, 255])
+        .ok_or("Invalid pixels")?
+        .prepare(None);
+    if !queue.stage(request(), Ok(raster.clone())) || queue.stage(request(), Err("changed".into()))
+    {
+        return Err("Expected one UI wake for both completions");
+    }
+    let batch = queue.take_ready();
+    if batch.len() != 2 || !queue.take_ready().is_empty() {
+        return Err("Frame and wake must never both apply the same preview");
+    }
+    if !queue.stage(request(), Ok(raster.clone())) {
+        return Err("A new batch needs a fresh wake");
+    }
+    queue.reset(super::Opening::default())?;
+    if queue.stage(request(), Ok(raster)) || !queue.take_ready().is_empty() {
+        return Err("A replaced catalog leaked into a later draw");
+    }
+    Ok(())
+}
+
+/// Only unused launch pixels can fund a follow-up decode. A viewer that
+/// claims a deferred path before admission must never wait on unrelated I/O.
+/// # Errors
+/// Returns an exceeded launch budget or duplicated read.
+#[test]
+fn follow_up_only_spends_released_capacity() -> Result<(), &'static str> {
+    let first = PathBuf::from("next.jpg");
+    let second = PathBuf::from("last.jpg");
+    let mut spare = super::Spare::default();
+    spare.pending.extend([first.clone(), second.clone()]);
+    for _ in 0_usize..2 {
+        if spare.claim([6000, 4000]).is_some() {
+            return Err("Used reserved pixels");
+        }
+    }
+    let (path, limit, sender) = spare
+        .claim([6000, 4000])
+        .ok_or("Unused capacity was lost")?;
+    if path != first || limit != 24_000_000 || spare.take(&first).is_none() {
+        return Err("Wrong deferred source or pixel budget");
+    }
+    drop(sender);
+    if spare.take(&second).is_some() || spare.claim([1, 1]).is_some() {
+        return Err("Extra reader duplicated a claimed source");
+    }
+    Ok(())
+}
+
+/// GPU setup can overlap the entire first batch. Keep optional follow-ups
+/// out of memory until a fast renderer has opted into the additional work.
+/// # Errors
+/// Returns an unexpected launch reservation.
+#[test]
+fn launch_uses_only_the_initial_batch_until_renderer_selection() -> Result<(), &'static str> {
+    let paths = (0_usize..12)
+        .map(|n| PathBuf::from(format!("{n}.jpg")))
+        .collect::<Vec<_>>();
+    let mut opening = super::Opening::start(&paths, 7);
+    let shared = std::sync::Arc::clone(&opening.spare);
+    let pending = || {
+        shared
+            .lock()
+            .map(|spare| spare.pending.len())
+            .map_err(|_| "Unavailable launch budget")
+    };
+    if pending()? != 0 {
+        return Err("Unneeded decodes overlapped GPU initialization");
+    }
+    opening.enable_followups();
+    if pending()? != 2 {
+        return Err("Expected two additional candidates within the launch budget");
     }
     Ok(())
 }
