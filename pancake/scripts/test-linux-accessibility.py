@@ -343,7 +343,11 @@ def verify_retouch_keyboard(desktop):
     if not viewer.grab_focus():
         raise RuntimeError("The Retouch canvas must accept keyboard focus")
     desktop.wait(lambda: desktop.focused("viewer"), "focus on the Retouch canvas")
-    desktop.key("Right", "Return", "Right", "Right", "Return")
+    desktop.key("Left")
+    desktop.wait(lambda: pinned("focus-far.png"), "left arrow selects the previous original")
+    desktop.key("Down")
+    desktop.wait(lambda: pinned("focus-near.png"), "down arrow selects the next original")
+    desktop.key("alt+Right", "Return", "Right", "Right", "Return")
     desktop.entry("retouch.dirty", role.LABEL, "Unsaved edits")
     desktop.key("ctrl+z")
     redo = desktop.entry("retouch.redo", role.PUSH_BUTTON, "Redo")

@@ -121,6 +121,16 @@ impl RasterData {
         }
     }
 
+    /// Keep registration taps on one scan band local to its renderer. This
+    /// avoids a lock per tap and other bands evicting rows mid-interpolation.
+    pub(super) fn reader(&self) -> impl FnMut(usize) -> Result<[f32; 3], String> {
+        let mut cache = std::collections::VecDeque::new();
+        move |index| match self {
+            Self::Resident(_) => self.pixel(index),
+            Self::Paged(paged) => paged.cached_pixel(index, &mut cache),
+        }
+    }
+
     /// Copy one sequential slice without disturbing the interactive page cache.
     /// # Errors
     /// Rejects an invalid range or unavailable backing file.
@@ -184,16 +194,27 @@ impl Paged {
     /// # Errors
     /// Returns invalid storage offsets or a host read failure.
     fn pixel(&self, index: usize) -> Result<[f32; 3], String> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| "The retouch storage cache is unavailable.")?;
+        self.cached_pixel(index, &mut cache)
+    }
+
+    /// Resolve a pixel using either the interactive cache or a local scan band.
+    /// # Errors
+    /// Returns invalid offsets or storage errors.
+    fn cached_pixel(
+        &self,
+        index: usize,
+        cache: &mut std::collections::VecDeque<Page>,
+    ) -> Result<[f32; 3], String> {
         let [w, h] = self.size;
         let end = w.saturating_mul(h);
         if index >= end {
             return Err("The raster sample is outside the donor.".into());
         }
         let first = index.saturating_sub(index % PAGE_PIXELS);
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| "The retouch storage cache is unavailable.")?;
         // Adjacent taps in a row normally hit the same page.
         if let Some(page) = cache.front().filter(|page| page.first == first) {
             return page
@@ -220,7 +241,6 @@ impl Paged {
             .ok_or("Incomplete donor page.")?;
         cache.push_front(page);
         cache.truncate(CACHE_PAGES);
-        drop(cache);
         Ok(result)
     }
 }
