@@ -336,6 +336,7 @@ fn choose(
 /// Planes 0 and 1 store the weighted contrast deficit and its weight.
 /// Plane 2 stores grain eligibility. Planes 3 and 4 store a separate
 /// confidence and weighted deficit for strongly attenuated highlights.
+/// Plane 5 limits shadow darkening after spatial reconstruction.
 #[cube(launch, expand_only)]
 fn difference(
     base: &Tensor<f32>,
@@ -393,6 +394,12 @@ fn difference(
     let highlight_weight = highlight(base, low, history, i, cols, rows, strength);
     let missing = history[3 * n + i] - f32::max(0.0, base[i] - low[i]);
     let available = history[6 * n + i] - base[i];
+    // A dark band can come from a bright, defocused neighbor. Keep a
+    // separate floor in scratch so smoothing cannot spread its undershoot.
+    // The strongest negative correction is 24 codes. Allow the full
+    // observed fall in shadows and release the bound as headroom grows.
+    let headroom = f32::max(0.0, base[i] - 24.0);
+    delta[5 * n + i] = f32::min(0.0, history[5 * n + i] - base[i]) - headroom;
     delta[3 * n + i] = highlight_weight;
     delta[4 * n + i] = highlight_weight * f32::clamp(f32::min(missing, available), 0.0, 54.0);
 }
@@ -512,6 +519,7 @@ fn reconstruct(input: &Tensor<f32>, output: &mut Tensor<f32>, cols: usize, rows:
     // Check support over a 13 × 13 patch, reconstruct the more localized
     // highlight over 5 × 5. Their triangle sums are 49² and 9².
     output[i] += ramp(repeat / 2401.0, 0.05, 0.45) * amount / f32::max(count, 20.25);
+    output[i] = f32::max(output[i], input[5 * n + i]);
     output[n + i] = input[2 * n + i];
 }
 
@@ -723,5 +731,49 @@ fn apply(
                 image[3 * i + c] = value + mix * (end - value);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{elementwise, reconstruct};
+    use crate::fusion::{focus::upload, tensor::read_image};
+
+    /// A halo from a neighboring patch must not force a flat field below its source floor.
+    /// # Errors
+    /// Returns a device error or a correction outside the observed tonal envelope.
+    #[test]
+    fn partial_support_limits_dark_restoration() -> Result<(), String> {
+        let client = cubecl::Device::cpu()
+            .map_err(|error| error.to_string())?
+            .client();
+        let area = 256;
+        let mut values = vec![0.0; 6 * area];
+        for (i, cell) in values.iter_mut().enumerate() {
+            *cell = match i / area {
+                0 => -18.0,
+                1 => 1.0,
+                5 if i % area < area / 2 => -1.0,
+                5 => -24.0,
+                _ => 0.0,
+            };
+        }
+        let data = upload(&client, &values);
+        let output = upload(&client, &vec![0.0; 2 * area]);
+        let (groups, dim) = elementwise(&client, area);
+        reconstruct::launch(
+            &client,
+            groups,
+            dim,
+            data.into_arg(),
+            output.clone().into_arg(),
+            16,
+            16,
+        );
+        let samples = cubecl::future::block_on(read_image(&client, output, 2 * area))?;
+        if samples.first() != Some(&-1.0) || samples.get(area - 1) != Some(&-18.0) {
+            return Err("Restoration exceeded the source range or lost supported contrast.".into());
+        }
+        Ok(())
     }
 }

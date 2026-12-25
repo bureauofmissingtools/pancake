@@ -16,7 +16,9 @@ use super::{
     stream::{Frames, StagedOriginals},
 };
 
+mod recovery;
 mod replay;
+pub(super) use recovery::Lookahead;
 
 /// Only a short interruption can use established placement from adjacent captures.
 const NEARBY_FRAMES: usize = 8;
@@ -274,6 +276,17 @@ impl From<(Vec<f32>, Option<ResidentRgb>)> for NormalizedFrame {
     }
 }
 
+/// Scope of extra evidence allowed when an ordinary placement fails.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Sweep {
+    /// The two reference windows overlap throughout the stack.
+    Short,
+    /// Long bracket with constrained settings or an explicit anchor.
+    Long,
+    /// Automatic Parfait placement can consult upcoming exposures.
+    Recoverable,
+}
+
 /// Input-by-input alignment and compact reference image ownership.
 #[derive(Debug)]
 pub(super) struct Alignment {
@@ -289,8 +302,8 @@ pub(super) struct Alignment {
     fixed: Option<Reference>,
     /// One additional nearby fit available to bridge a failed link.
     nearby: Option<Reference>,
-    /// More frames than any one anchor can cover with short local links.
-    long_sweep: bool,
+    /// Permitted recovery routes for this bracket.
+    sweep: Sweep,
     /// One extra proxy solely for consecutive provisional motion measurements.
     bridge: Option<Bridge>,
     /// Estimation scale selected manually or derived from image dimensions.
@@ -402,7 +415,18 @@ impl Alignment {
             fixed: trusted.clone(),
             trusted,
             nearby: None,
-            long_sweep: frames.count.saturating_sub(1) > SHARED_WINDOW,
+            sweep: if frames.count.saturating_sub(1) <= SHARED_WINDOW {
+                Sweep::Short
+            } else if reference == AlignmentReference::Auto
+                && settings.alignment_region.is_none()
+                && settings.alignment_correction.is_none()
+                && settings.method == crate::config::Method::Parfait
+                && settings.alignment_resampling == Resampling::Cubic
+            {
+                Sweep::Recoverable
+            } else {
+                Sweep::Long
+            },
             bridge: None,
             scale_factor,
             region: settings.alignment_region,
@@ -465,9 +489,10 @@ impl Alignment {
         device: &cubecl::Device,
         index: usize,
         image: RgbImage,
-        control: &JobControl,
         admission: FrameAdmission<'_>,
+        future: Lookahead<'_, impl AsyncFnMut(usize) -> Result<Original, String>>,
     ) -> Result<NormalizedFrame, JobError> {
+        let control = future.control;
         let stage = if self.enabled || self.correction_for(index).is_some() || self.frozen.is_some()
         {
             Stage::Register
@@ -500,8 +525,8 @@ impl Alignment {
                 index,
                 &image,
                 admission.budget,
-                control,
                 admission.retain_input && matching_canvas,
+                future,
             )
             .await?;
         self.apply_correction(index, &mut candidate)?;
@@ -620,8 +645,8 @@ impl Alignment {
         device: &cubecl::Device,
         index: usize,
         image: Result<&RgbImage, String>,
+        future: Lookahead<'_, impl AsyncFnMut(usize) -> Result<Original, String>>,
         budget: usize,
-        control: &JobControl,
     ) -> Result<(), JobError> {
         if index != self.transforms.len() {
             return Err("registration inputs were not presented in order".into());
@@ -634,7 +659,7 @@ impl Alignment {
                     return Ok(());
                 }
                 let mut candidate = self
-                    .estimate(device, index, image, budget, control, false)
+                    .estimate(device, index, image, budget, false, future)
                     .await?;
                 self.apply_correction(index, &mut candidate)?;
                 let original = self.original_map(candidate.common, image)?;
@@ -700,13 +725,13 @@ impl Alignment {
         reason = "The resident registration input stays on the calling stream"
     )]
     async fn estimate(
-        &self,
+        &mut self,
         device: &cubecl::Device,
         index: usize,
         image: &RgbImage,
         budget: usize,
-        control: &JobControl,
         retain_input: bool,
+        mut future: Lookahead<'_, impl AsyncFnMut(usize) -> Result<Original, String>>,
     ) -> Result<Candidate, JobError> {
         if !self.enabled {
             return Ok(Candidate::original(RegistrationStatus::Off));
@@ -746,14 +771,27 @@ impl Alignment {
             confidence,
             reference: used,
         } = match self
-            .resolve_links(device, index, (&source, image), control)
+            .resolve_links(device, index, (&source, image), future.control)
             .await?
         {
             Ok(fit) => fit,
             Err((issue, local)) => {
                 candidate.fallback(issue);
                 if same_aspect {
-                    self.place_provisional(&mut candidate, index, source, local, budget);
+                    let held = self.place_provisional(&mut candidate, index, source, local, budget);
+                    if self.sweep == Sweep::Recoverable
+                        && let Some(proxy) = held
+                    {
+                        self.recover(
+                            device,
+                            index,
+                            (image, proxy),
+                            &mut candidate,
+                            budget,
+                            &mut future,
+                        )
+                        .await?;
+                    }
                 }
                 return Ok(candidate);
             }
@@ -774,7 +812,7 @@ impl Alignment {
         Ok(candidate)
     }
 
-    /// Preserve the ordinary single-reference fallback if consecutive evidence is missing.
+    /// Return the proxy only if no new motion measurement supported placement.
     fn place_provisional(
         &self,
         candidate: &mut Candidate,
@@ -782,10 +820,8 @@ impl Alignment {
         source: Thumbnail,
         local: Option<Link>,
         budget: usize,
-    ) {
-        let Some(reference) = self.trusted.as_ref().filter(|r| r.same_aspect) else {
-            return;
-        };
+    ) -> Option<Thumbnail> {
+        let reference = self.trusted.as_ref().filter(|r| r.same_aspect)?;
         let local = local.filter(|link| {
             self.region.is_none()
                 && self.sampling == Resampling::Cubic
@@ -797,7 +833,7 @@ impl Alignment {
         let distant = reference.index.abs_diff(self.anchor) > SHARED_WINDOW;
         if candidate.evidence.issue == Some(AlignmentIssue::ReferenceConflict)
             && self.local_affine
-            && self.long_sweep
+            && self.sweep != Sweep::Short
             && (!measured || distant || self.bridge.is_some())
             // One previous plane plus both pyramids (under 1/3 plane each).
             && source.retained_bytes().saturating_mul(2) <= budget
@@ -812,7 +848,9 @@ impl Alignment {
                 thumbnail: source,
                 common: map,
             });
+            return None;
         }
+        (!measured).then_some(source)
     }
 
     /// Bridge a conflict when the anchor and the active focus plane have
@@ -1438,7 +1476,7 @@ mod tests {
 
     use super::{
         Affine, Alignment, AlignmentIssue, Arc, Bounds, Candidate, Link, Reference,
-        RegistrationStatus, Resampling, Thumbnail, Transform, select_link,
+        RegistrationStatus, Resampling, Sweep, Thumbnail, Transform, select_link,
     };
 
     /// Set up a verified pair with a distant fixed reference.
@@ -1468,7 +1506,7 @@ mod tests {
                 same_aspect: true,
             }),
             nearby: None,
-            long_sweep: true,
+            sweep: Sweep::Recoverable,
             bridge: None,
             scale_factor: 6,
             region: None,
@@ -1659,6 +1697,145 @@ mod tests {
         })
     }
 
+    /// Repeated detail in the next frame can disprove a stale translation.
+    /// # Errors
+    /// Returns a setup error, stale placement, or accidental promotion to verified.
+    #[test]
+    fn future_detail_corrects_a_held_translation_without_advancing_the_reference()
+    -> Result<(), String> {
+        use super::{Frames, Lookahead, make_proxy, maps_agree_within};
+        use crate::color::WorkingColor;
+        use crate::image_io::{Original, RgbImage};
+        use crate::job::{Generation, JobControl};
+
+        let canvas = Bounds::new(0, 0, 256, 192)?;
+        let device = cubecl::Device::cpu().map_err(|error| error.to_string())?;
+        let pattern = || {
+            let samples = (0_u16..192)
+                .flat_map(|y| {
+                    (0_u16..256).flat_map(move |x| {
+                        let (x, y) = (f32::from(x), f32::from(y));
+                        let coarse = 0.2_f32.mul_add((0.003 * x * y).sin(), 0.5);
+                        [0.24_f32.mul_add(0.17_f32.mul_add(y, 0.15 * x).cos(), coarse); 3]
+                    })
+                })
+                .collect();
+            RgbImage::new(256, 192, samples)
+        };
+        let image = pattern()?;
+        let proxy = || {
+            cubecl::future::block_on(make_proxy(&device, &image, canvas, 1, usize::MAX, false))
+                .map(|(thumb, _)| thumb)
+        };
+        let fixed = Arc::new(proxy()?);
+        let mut alignment = fixture(canvas, link(0, 0.0)?, Arc::clone(&fixed), 0, fixed);
+        alignment.scale_factor = 1;
+        let control = JobControl::new(Generation::from_counter(1), 20)?;
+        let color = WorkingColor::new(&image)?;
+        let mut frames = Frames {
+            count: 20,
+            load: async |_| pattern().map(Original::Rgb),
+        };
+        for (shift, expected, reference) in [(14.0, 0.0, 3), (1.5, 1.5, 1)] {
+            let mut candidate = Candidate::original(RegistrationStatus::Stationary);
+            candidate.fallback(AlignmentIssue::ReferenceConflict);
+            candidate.hold_placement(2, 1, link(1, shift)?.map);
+            cubecl::future::block_on(alignment.recover(
+                &device,
+                2,
+                (&image, proxy()?),
+                &mut candidate,
+                usize::MAX,
+                &mut Lookahead {
+                    frames: &mut frames,
+                    color: &color,
+                    control: &control,
+                },
+            ))
+            .map_err(|error| error.to_string())?;
+            if candidate.evidence.reference != Some(reference)
+                || candidate.evidence.status != RegistrationStatus::Provisional
+                || !maps_agree_within(canvas, candidate.common, link(1, expected)?.map, 0.0, 0.5)
+                || candidate.next.is_some()
+                || alignment.trusted.as_ref().map(|r| r.index) != Some(0)
+            {
+                return Err(format!(
+                    "Incorrect recovery via neighbor: {:?}",
+                    candidate.common
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// A speculative read must stay inside its memory and cancellation boundary.
+    /// Unreadable neighbors are reported when processing reaches them in order.
+    /// # Errors
+    /// Returns a fixture, unexpected probe, or cancellation error.
+    #[test]
+    fn recovery_respects_admission_and_preserves_unverified_fits() -> Result<(), String> {
+        use super::{Frames, Lookahead};
+        use crate::color::WorkingColor;
+        use crate::image_io::RgbImage;
+        use crate::job::{Generation, JobControl, JobError};
+
+        let canvas = Bounds::new(0, 0, 256, 192)?;
+        let reference = link(1, 4.0)?;
+        let proxy = Arc::new(shifted_detail(0.0)?);
+        let mut alignment = fixture(canvas, reference, Arc::clone(&proxy), 0, proxy);
+        let device = cubecl::Device::cpu().map_err(|error| error.to_string())?;
+        let image = RgbImage::new(256, 192, vec![0.2; 256 * 192 * 3])?;
+        let color = WorkingColor::new(&image)?;
+        for (index, count, budget, cancelled, expected) in [
+            (5, 20, usize::MAX, false, None),
+            (2, 20, 1, false, None),
+            (2, 3, usize::MAX, false, None),
+            (2, 20, usize::MAX, true, None),
+            (2, 20, usize::MAX, false, Some(3)),
+        ] {
+            let control = JobControl::new(Generation::from_counter(1), count)?;
+            if cancelled {
+                let _requested = control.cancel()?;
+            }
+            let mut candidate = Candidate::original(RegistrationStatus::Stationary);
+            candidate.fallback(AlignmentIssue::ReferenceConflict);
+            candidate.hold_placement(index, 1, reference.map);
+            let mut reads = Vec::new();
+            let mut frames = Frames {
+                count,
+                load: async |index| {
+                    reads.push(index);
+                    Err("Unreadable neighbor".to_owned())
+                },
+            };
+            let result = cubecl::future::block_on(alignment.recover(
+                &device,
+                index,
+                (&image, shifted_detail(1.0)?),
+                &mut candidate,
+                budget,
+                &mut Lookahead {
+                    frames: &mut frames,
+                    color: &color,
+                    control: &control,
+                },
+            ));
+            if !matches!(
+                (cancelled, result),
+                (true, Err(JobError::Cancelled)) | (false, Ok(()))
+            ) || reads != expected.as_slice()
+                || candidate.common != reference.map
+                || candidate.evidence.status != RegistrationStatus::Provisional
+                || candidate.next.is_some()
+            {
+                return Err(format!(
+                    "Invalid recovery for {count} frames, reads {reads:?}."
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// An interrupted sequence can only continue from genuinely consecutive measurements.
     /// # Errors
     /// Returns a bad pose, accidental promotion or propagation across missing data.
@@ -1677,7 +1854,7 @@ mod tests {
             candidate.fallback(AlignmentIssue::ReferenceConflict);
             let index = usize::from(frame);
             let offset = f32::from(frame) * 3.0;
-            alignment.place_provisional(
+            let _unused = alignment.place_provisional(
                 &mut candidate,
                 index,
                 shifted_detail(offset)?,
@@ -1707,7 +1884,13 @@ mod tests {
         );
         let mut candidate = Candidate::original(RegistrationStatus::Stationary);
         candidate.fallback(AlignmentIssue::ReferenceConflict);
-        alignment.place_provisional(&mut candidate, 12, shifted_detail(36.0)?, None, usize::MAX);
+        let _unused = alignment.place_provisional(
+            &mut candidate,
+            12,
+            shifted_detail(36.0)?,
+            None,
+            usize::MAX,
+        );
         if candidate.common != Transform::IDENTITY
             || alignment.bridge.is_some()
             || alignment.trusted.as_ref().map(|r| r.index) != Some(0)
@@ -1740,12 +1923,13 @@ mod tests {
             (true, true, None, 1, None),
             (true, true, None, usize::MAX, Some(link(7, 19.0)?)),
         ] {
-            alignment.long_sweep = long;
+            alignment.sweep = if long { Sweep::Long } else { Sweep::Short };
             alignment.local_affine = cubic;
             alignment.region = region;
             let mut candidate = Candidate::original(RegistrationStatus::Stationary);
             candidate.fallback(AlignmentIssue::ReferenceConflict);
-            alignment.place_provisional(&mut candidate, 8, shifted_detail(5.0)?, local, budget);
+            let _unused =
+                alignment.place_provisional(&mut candidate, 8, shifted_detail(5.0)?, local, budget);
             if candidate.bridge.is_some() || candidate.common != local.unwrap_or(link(7, 14.0)?).map
             {
                 return Err(format!(
