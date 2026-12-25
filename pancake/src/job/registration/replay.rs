@@ -143,7 +143,7 @@ impl Alignment {
             trusted: None,
             fixed: None,
             nearby: None,
-            long_sweep: false,
+            sweep: super::Sweep::Short,
             bridge: None,
             scale_factor: settings.scale_factor,
             region: settings.alignment_region,

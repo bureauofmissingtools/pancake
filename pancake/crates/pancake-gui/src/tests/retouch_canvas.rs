@@ -25,7 +25,7 @@ struct Pair {
     row: usize,
 }
 
-/// Find matching probes from actual image bounds, independent of toolbar and sidebar sizes.
+/// Find matching probes from actual image bounds, independent of workspace layout.
 ///
 /// # Errors
 /// Returns a missing binding or a missing photo.
@@ -285,6 +285,66 @@ fn retouch_sources_follow_held_keys() -> Result<(), Box<dyn Error>> {
                 return Err(
                     format!("Expected one frame advance, got {:?}", events.borrow()).into(),
                 );
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Plain arrows browse captures in either direction without moving the brush.
+/// # Errors
+/// Returns a lost key, unexpected edit, or wrong filmstrip index.
+#[test]
+fn retouch_arrows_browse_the_filmstrip() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        exercise_viewer(|workspace, adapter| {
+            let pair = paired(workspace, adapter)?;
+            workspace.set_property("retouch-active-capture", 0_i32.into())?;
+            workspace.set_property(
+                "retouch-captures",
+                Value::Model(ModelRc::new(VecModel::from(vec![
+                    Value::String("A".into()),
+                    Value::String("B".into()),
+                ]))),
+            )?;
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let recorded = Rc::clone(&events);
+            workspace.set_callback("retouch-input", move |args| {
+                if let [Value::String(name), _, Value::Number(x), ..] = args {
+                    recorded.borrow_mut().push((name.clone(), *x));
+                }
+                Value::Void
+            })?;
+            adapter.dispatch_event(WindowEvent::PointerMoved {
+                position: pair.at(pair.left)?,
+            });
+            let press = |key: Key| {
+                let text: SharedString = key.into();
+                adapter.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                adapter.dispatch_event(WindowEvent::KeyReleased { text });
+            };
+            press(Key::LeftArrow);
+            for (key, index) in [
+                (Key::RightArrow, 1_i32),
+                (Key::UpArrow, 0_i32),
+                (Key::DownArrow, 1_i32),
+                (Key::LeftArrow, 0_i32),
+            ] {
+                press(key);
+                if !matches!(events.borrow().as_slice(), [(action, value)] if action == "capture" && value.to_bits() == f64::from(index).to_bits())
+                {
+                    return Err(format!("Unexpected frame change {:?}", events.borrow()).into());
+                }
+                workspace.set_property("retouch-active-capture", index.into())?;
+                pancake_workspace::retouch::capture_finished(workspace, index)?;
+                events.borrow_mut().clear();
+            }
+            press(Key::Return);
+            press(Key::RightArrow);
+            press(Key::Return);
+            if !matches!(events.borrow().as_slice(), [(down, start), (drag, end), (up, _)] if down == "down" && drag == "move" && up == "up" && end > start)
+            {
+                return Err("Lost the keyboard stroke".into());
             }
             Ok(())
         })

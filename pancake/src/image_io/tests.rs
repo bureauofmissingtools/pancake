@@ -132,3 +132,105 @@ fn compact_tiff_preserves_native_precision() -> Result<(), Box<dyn std::error::E
     }
     Ok(())
 }
+
+/// A strip shortcut may skip rows, but never color conversion or native precision.
+/// # Errors
+/// Returns a TIFF fixture, sample mismatch, or unsafe admission.
+#[test]
+fn sparse_strips_match_full_display() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::preview::{Quality, Raster, Source};
+    use std::io::Cursor;
+    use tiff::encoder::{TiffEncoder, colortype::RGB16};
+    use tiff::tags::Tag;
+
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("odd.tif");
+    let profile = crate::color::linear_srgb().encode()?;
+    let codes = (0..=u16::MAX)
+        .cycle()
+        .take(339 * 125 * 3)
+        .collect::<Vec<_>>();
+    for orientation in [1_u16, 6] {
+        let mut file = Cursor::new(Vec::new());
+        let mut writer = TiffEncoder::new(&mut file)?;
+        let mut image = writer.new_image::<RGB16>(339, 125)?;
+        image.rows_per_strip(17)?;
+        image.encoder().write_tag(Tag::Orientation, orientation)?;
+        image.encoder().write_tag(Tag::IccProfile, &profile[..])?;
+        image.write_data(&codes)?;
+        std::fs::write(&path, file.into_inner())?;
+        let quick = Raster::strip_thumbnail(&path);
+        if orientation == 6 {
+            if quick.is_some() || Raster::strip_fit(&path, [80, 60]).is_some() {
+                return Err("Sparse sampling ignored rotation.".into());
+            }
+            continue;
+        }
+        let source = Source::open(&path)?;
+        for view in [[89, 55], [201, 74], [256, 123]] {
+            let (fit, size) =
+                Raster::strip_fit(&path, view).ok_or("Missing streamed TIFF preview")?;
+            let expected = source.sample(Quality::Fit(view))?;
+            if size != source.dimensions()
+                || fit.size != expected.size
+                || fit.pixels != expected.pixels
+            {
+                return Err("Streaming changed the filtered TIFF preview.".into());
+            }
+        }
+        let full = crate::image_io::decode(&path)?;
+        let (tile, native) = quick.ok_or("Eligible strips took the full decode path.")?;
+        if native != [339, 125] || tile.pixels != Raster::sample(&full, Quality::Thumbnail)?.pixels
+        {
+            return Err("Sparse sampling changed TIFF pixels.".into());
+        }
+        for quality in [Quality::Thumbnail, Quality::Fit([89, 55]), Quality::Viewer] {
+            if source.sample(quality)?.pixels != Raster::sample(&full, quality)?.pixels {
+                return Err("Display sampling lost RGB16 precision.".into());
+            }
+        }
+        let file = std::fs::OpenOptions::new().write(true).open(&path)?;
+        file.set_len(file.metadata()?.len().saturating_sub(1))?;
+        if Raster::strip_thumbnail(&path).is_some() || Raster::strip_fit(&path, [80, 60]).is_some()
+        {
+            return Err("Truncated TIFF accepted as a valid thumbnail.".into());
+        }
+    }
+    Ok(())
+}
+
+/// RGB8 strips keep exact display bytes. Compressed files still decode normally.
+/// # Errors
+/// Returns a failed fixture, sample mismatch or unsupported sparse admission.
+#[test]
+fn strip_thumbnail_distinguishes_packed_and_compressed_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::preview::{Quality, Raster, Source};
+    use tiff::encoder::{Compression, TiffEncoder, colortype::RGB8};
+
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("photo.TIFF");
+    let samples = (0..=u8::MAX).cycle().take(259 * 33 * 3).collect::<Vec<_>>();
+    for compressed in [false, true] {
+        let writer = TiffEncoder::new(std::fs::File::create(&path)?)?;
+        let mut writer = if compressed {
+            writer.with_compression(Compression::Lzw)
+        } else {
+            writer
+        };
+        writer.write_image::<RGB8>(259, 33, &samples)?;
+        drop(writer);
+        let reference = Source::open(&path)?.sample(Quality::Thumbnail)?;
+        let quick = Raster::strip_thumbnail(&path);
+        if compressed {
+            if quick.is_some() {
+                return Err("LZW strip bytes were treated as raw RGB.".into());
+            }
+        } else if quick
+            .is_none_or(|(tile, native)| native != [259, 33] || tile.pixels != reference.pixels)
+        {
+            return Err("RGB8 strip sampling changed the image.".into());
+        }
+    }
+    Ok(())
+}

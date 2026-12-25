@@ -1,42 +1,9 @@
 //! Exercise the workspace decisions independent of either rendering toolkit.
 
-use std::collections::BTreeSet;
-
 use super::{
     LiveAction, LiveMode, SourceSelection, actions, confirmation, covers_viewport, fit_scale,
-    live_action, move_sources, neighboring_sources, source_step, sponsor_next, thumbnail_band,
+    live_action, neighboring_sources, source_step, sponsor_next, thumbnail_band,
 };
-
-/// Move a group without swapping its internal order or losing the active original.
-/// # Errors
-/// Returns an unexpected order, selection, or stale-index mutation.
-#[test]
-fn moving_selected_sources_preserves_order_and_membership() -> Result<(), String> {
-    let mut sources = vec!['a', 'b', 'c', 'd', 'e'];
-    let selected = BTreeSet::from([1, 3]);
-    let (focus, selected) = move_sources(&mut sources, "earlier", 3, &selected)?;
-    if sources != ['b', 'a', 'd', 'c', 'e'] || focus != 2 || selected != BTreeSet::from([0, 2]) {
-        return Err("An earlier move must advance both selected sources as available.".into());
-    }
-    let (focus, selected) = move_sources(&mut sources, "last", focus, &selected)?;
-    if sources != ['a', 'c', 'e', 'b', 'd'] || focus != 4 || selected != BTreeSet::from([3, 4]) {
-        return Err("Moving a group to the end must keep its original order.".into());
-    }
-    let (focus, selected) = move_sources(&mut sources, "first", focus, &selected)?;
-    if sources != ['b', 'd', 'a', 'c', 'e'] || focus != 1 || selected != BTreeSet::from([0, 1]) {
-        return Err("Moving a group to the start must preserve the viewed original.".into());
-    }
-    let (focus, selected) = move_sources(&mut sources, "later", focus, &selected)?;
-    if sources != ['a', 'b', 'd', 'c', 'e'] || focus != 2 || selected != BTreeSet::from([1, 2]) {
-        return Err("Moving adjacent selected frames must move them together.".into());
-    }
-    let before = sources.clone();
-    if move_sources(&mut sources, "later", focus, &BTreeSet::from([9])).is_ok() || sources != before
-    {
-        return Err("A stale selection must not touch the source list.".into());
-    }
-    Ok(())
-}
 
 /// A shrinking deselection restores membership outside its original anchor.
 /// # Errors
@@ -45,7 +12,8 @@ fn moving_selected_sources_preserves_order_and_membership() -> Result<(), String
 fn range_deselection_restores_outside_membership() -> Result<(), String> {
     let mut selection = SourceSelection::new();
     selection.reset(5);
-    selection.toggle_all();
+    selection.activate(0, false, false)?;
+    selection.activate(4, true, false)?;
     selection.activate(1, false, true)?;
     selection.activate(4, true, false)?;
     selection.activate(2, true, true)?;
@@ -98,9 +66,9 @@ fn viewport_caps_fit_and_requires_samples_on_both_axes() -> Result<(), &'static 
 /// Returns an action availability mismatch.
 #[test]
 fn live_and_retained_actions_follow_displayed_state() -> Result<(), &'static str> {
-    let running = actions(2, 1, true, true, true);
-    let held = actions(2, 1, true, false, true);
-    let result = actions(2, 1, true, false, false);
+    let running = actions(2, true, true, true);
+    let held = actions(2, true, false, true);
+    let result = actions(2, true, false, false);
     if running.edit
         || running.start
         || running.export

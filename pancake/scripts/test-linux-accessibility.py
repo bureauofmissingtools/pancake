@@ -343,7 +343,11 @@ def verify_retouch_keyboard(desktop):
     if not viewer.grab_focus():
         raise RuntimeError("The Retouch canvas must accept keyboard focus")
     desktop.wait(lambda: desktop.focused("viewer"), "focus on the Retouch canvas")
-    desktop.key("Right", "Return", "Right", "Right", "Return")
+    desktop.key("Left")
+    desktop.wait(lambda: pinned("focus-far.png"), "left arrow selects the previous original")
+    desktop.key("Down")
+    desktop.wait(lambda: pinned("focus-near.png"), "down arrow selects the next original")
+    desktop.key("alt+Right", "Return", "Right", "Right", "Return")
     desktop.entry("retouch.dirty", role.LABEL, "Unsaved edits")
     desktop.key("ctrl+z")
     redo = desktop.entry("retouch.redo", role.PUSH_BUTTON, "Redo")
@@ -364,75 +368,22 @@ def verify_retouch_keyboard(desktop):
     desktop.entry("retouch.dirty", role.LABEL, "Unsaved edits")
 
 
-def verify_source_controls(desktop):
-    """Select a named source and verify its separate Include control in AT-SPI."""
-    role = Atspi.Role
-    desktop.entry("viewer.actual", role.PUSH_BUTTON, "Actual pixels (1:1)")
-    sidebar = desktop.entry("layout.sidebar", role.TOGGLE_BUTTON, "Source files")
-
-    def sidebar_open():
-        return sidebar.get_state_set().contains(Atspi.StateType.PRESSED)
-
-    if not sidebar_open():
-        if not sidebar.grab_focus():
-            raise RuntimeError("Source files should accept accessibility focus")
-        desktop.wait(lambda: desktop.focused("layout.sidebar"), "focus on Source files")
-        desktop.key("space")
-    desktop.wait(sidebar_open, "the pressed Source files toggle")
-
-    def named_source():
-        return next((node for node in descendants(desktop.app())
-                     if (node.get_accessible_id() or "").startswith("source-list.")
-                     and node.get_name() == "focus-near.png"), None)
-
-    source = desktop.wait(named_source, "focus-near.png in Source files")
-    source_id = source.get_accessible_id()
-    if source.get_role() != role.TOGGLE_BUTTON or not source.grab_focus():
-        raise RuntimeError("A source row should accept accessibility focus")
-    desktop.wait(lambda: desktop.focused(source_id), "focus on the named source row")
-    desktop.key("space", "Tab")
-    include = desktop.wait(lambda: next((node for node in descendants(desktop.app())
-                           if node.get_name() == "Include focus-near.png"
-                           and node.get_state_set().contains(Atspi.StateType.FOCUSED)), None),
-                           "Tab from the source row to its Include checkbox")
-    if include.get_role() != role.CHECK_BOX:
-        raise RuntimeError("Including a source should use a separately named checkbox")
-    desktop.key("space")
-    desktop.entry(source_id, role.TOGGLE_BUTTON, "focus-near.png, excluded")
-    desktop.wait(lambda: (count := desktop.control("frames.count")) and "included" in count.get_name(),
-                 "included count after excluding a source")
-    desktop.wait(lambda: any((node.get_accessible_id() or "").startswith("frame.")
-                             and node.get_name() == "focus-near.png, excluded"
-                             for node in descendants(desktop.app())),
-                 "filmstrip exposes the excluded source by name")
-    add_selected = desktop.entry("frames.include_selected", role.PUSH_BUTTON,
-                                 "Include selected frames in next stack")
-    if not add_selected.grab_focus():
-        raise RuntimeError("Include selected frames should accept focus")
-    desktop.wait(lambda: desktop.focused("frames.include_selected"), "focus on Include selected frames")
-    desktop.key("Return")
-    desktop.entry(source_id, role.TOGGLE_BUTTON, "focus-near.png")
-    if not sidebar.grab_focus():
-        raise RuntimeError("Source files should accept focus again")
-    desktop.wait(lambda: desktop.focused("layout.sidebar"), "return focus to Source files")
-    desktop.key("space")
-    desktop.wait(lambda: not sidebar_open(), "the released Source files toggle")
-    desktop.wait(lambda: not desktop.control(source_id), "close Source files")
-
-
 def verify_stack_frame_choice(desktop):
     """Check the shared frame choice through native keyboard and accessibility actions."""
     role = Atspi.Role
-    sidebar = desktop.entry("layout.sidebar", role.TOGGLE_BUTTON, "Source files")
-    if not sidebar.grab_focus():
-        raise RuntimeError("Source files should accept focus")
-    desktop.wait(lambda: desktop.focused("layout.sidebar"), "focus on Source files")
-    desktop.key("Return")
-    select_all = desktop.entry("frames.select_all", role.TOGGLE_BUTTON, "Select all")
-    if not select_all.grab_focus():
-        raise RuntimeError("Select all should accept focus")
-    desktop.wait(lambda: desktop.focused("frames.select_all"), "focus on Select all")
-    desktop.key("space")
+    def frames():
+        return [node for node in descendants(desktop.app())
+                if (node.get_accessible_id() or "").startswith("frame.")]
+
+    first = desktop.wait(lambda: next((node for node in frames()
+                                      if node.get_name() == "focus-far.png"), None),
+                         "first original in the filmstrip")
+    if first.get_role() != role.TOGGLE_BUTTON or not first.do_action(0):
+        raise RuntimeError("Filmstrip selection should be available to assistive technology")
+    desktop.wait(lambda: first.get_state_set().contains(Atspi.StateType.PRESSED), "first selected frame")
+    desktop.key("Shift+Right", "Shift+Right")
+    desktop.wait(lambda: sum(node.get_state_set().contains(Atspi.StateType.PRESSED)
+                             for node in frames()) == 3, "keyboard range selection")
 
     start = desktop.entry("stack.start", role.PUSH_BUTTON, "Start stack")
     if not start.grab_focus():
@@ -452,10 +403,20 @@ def verify_stack_frame_choice(desktop):
 def verify(pid):
     role = Atspi.Role
     desktop = Desktop(pid)
-    opened = desktop.entry("import.files", role.PUSH_BUTTON, "Add photos…")
+    desktop.entry("import.files", role.PUSH_BUTTON, "Add photos…")
     window = subprocess.check_output(["xdotool", "search", "--pid", str(pid), "--name",
                                      "^Pancake Stacker$"], text=True).splitlines()[0]
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    new_tab = desktop.entry("project.new", role.PUSH_BUTTON, "New project tab")
+    if not new_tab.do_action(0):
+        raise RuntimeError("Could not open a second project tab")
+    desktop.entry("import.files", role.PUSH_BUTTON, "Open files…")
+    desktop.key("ctrl+Tab")
+    desktop.entry("import.files", role.PUSH_BUTTON, "Add photos…")
+    desktop.key("ctrl+shift+Tab")
+    desktop.entry("import.files", role.PUSH_BUTTON, "Open files…")
+    desktop.key("ctrl+w")
+    opened = desktop.entry("import.files", role.PUSH_BUTTON, "Add photos…")
     method = desktop.entry("stack.method", role.COMBO_BOX, "Stack method")
     if not method.get_state_set().contains(Atspi.StateType.ENABLED):
         raise RuntimeError("Stack method should be available")
@@ -505,21 +466,9 @@ def verify(pid):
     verify_quality(desktop)
     verify_close_confirmation(desktop, window)
     verify_alignment_warning(desktop)
-    inspect = desktop.entry("mode.inspect-source", role.TOGGLE_BUTTON, "Inspect source")
-    if not inspect.grab_focus():
-        raise RuntimeError("Inspect source should accept accessibility focus")
-    desktop.wait(lambda: desktop.focused("mode.inspect-source"), "focus on Inspect source")
-    desktop.key("Return")
-    viewer = desktop.entry("viewer", role.PANEL)
-    if not viewer.grab_focus():
-        raise RuntimeError("The source inspector canvas must accept focus")
-    desktop.key("Right", "Down")
-    if desktop.control("inspect.column") or desktop.control("inspect.row"):
-        raise RuntimeError("The source inspector exposes coordinate fields")
-    desktop.key("Escape")
+    desktop.entry("viewer.actual", role.PUSH_BUTTON, "Actual pixels (1:1)")
     verify_result_actions(desktop)
     verify_retouch_keyboard(desktop)
-    verify_source_controls(desktop)
     verify_stack_frame_choice(desktop)
     print("AT-SPI roles, names, keyboard navigation, stack completion, and focus restoration passed.")
 

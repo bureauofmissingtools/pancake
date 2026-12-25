@@ -673,10 +673,6 @@ impl Project {
             self.editor.pin_original(donor, index)?;
             return Ok(true);
         }
-        if input.action == "suggest" {
-            let [x, y, _] = input.numbers;
-            return self.auto_source([x, y]);
-        }
         Ok(self.editor.input(input)? == Update::Image)
     }
 
@@ -684,7 +680,11 @@ impl Project {
     ///
     /// # Errors
     /// Returns invalid pixels or registration.
-    fn auto_source(&mut self, point: [f32; 2]) -> Result<bool, String> {
+    fn auto_source(
+        &mut self,
+        point: [f32; 2],
+        mut superseded: impl FnMut() -> bool,
+    ) -> Result<bool, String> {
         let exposure = self
             .base
             .as_ref()
@@ -694,10 +694,19 @@ impl Project {
             || stack_brush_candidates(count, None),
             |base| stack_brush_frames(base, point, count),
         );
-        let sources: Vec<_> = candidates
-            .into_iter()
-            .filter_map(|index| self.frame(index).ok().map(|donor| (index, donor)))
-            .collect();
+        let mut sources = Vec::with_capacity(candidates.len());
+        for index in candidates {
+            // The recorded winner comes first. If motion continued during a
+            // decode, compare it with ready neighbors and let the new position
+            // decide which other files are worth loading.
+            if let Some(&donor) = self.linked.get(&index) {
+                sources.push((index, donor));
+            } else if (sources.is_empty() || !superseded())
+                && let Ok(donor) = self.frame(index)
+            {
+                sources.push((index, donor));
+            }
+        }
         Ok(self.editor.auto_source(point, &sources, exposure)? == Update::Image)
     }
 
@@ -948,7 +957,6 @@ impl Jobs {
         window.set_property("retouch-active", true.into())?;
         window.set_property("retouch-active-result", (-1_i32).into())?;
         window.set_property("retouch-ready", false.into())?;
-        window.set_property("inspecting-source", false.into())?;
         text(window, "retouch-status", "Opening Retouch…")?;
         self.request(window, Work::Start(stack, recipe, area))
     }
@@ -1236,7 +1244,14 @@ fn run(
             }
             _ => None,
         };
-        let outcome = apply(&mut projects, request, directory, report);
+        let outcome = apply(&mut projects, request, directory, report, || {
+            if pending.is_none() {
+                pending = input.try_recv().ok();
+            }
+            pending.as_ref().is_some_and(|next| {
+                next.document == document && replaceable(&next.work) == Some("suggest")
+            })
+        });
         if send(Reply {
             capture,
             document,
@@ -1259,6 +1274,7 @@ fn apply(
     request: Request,
     directory: &Path,
     report: &Reporter,
+    superseded: impl FnMut() -> bool,
 ) -> Result<Patch, String> {
     let mut compare = match &request.work {
         Work::Start(..) | Work::Open { .. } | Work::Recover => ComparisonUpdate::Source,
@@ -1318,7 +1334,13 @@ fn apply(
                 .ok_or("Open a retouch project first.")?;
             let before = project.editor.document().save_point();
             let previous_source = project.editor.comparison_state();
-            render = project.command(command)?;
+            render = match command {
+                Work::Input(input) if input.action == "suggest" => {
+                    let [x, y, _] = input.numbers;
+                    project.auto_source([x, y], superseded)?
+                }
+                other => project.command(other)?,
+            };
             if !matches!(compare, ComparisonUpdate::Capture)
                 && project.editor.comparison_state() != previous_source
             {
@@ -2012,6 +2034,43 @@ mod tests {
                 .is_ok_and(|patch| !patch.dirty && patch.picture.is_none())
         {
             return Err(format!("Incorrect source selection or redraw: {replies:?}").into());
+        }
+        Ok(())
+    }
+
+    /// A newer pointer event should interrupt cold decoding between originals.
+    /// A settled position must still compare all candidates.
+    /// # Errors
+    /// Returns a failed stack or stale source search.
+    #[test]
+    fn retouch_motion_interrupts_cold_search() -> Result<(), String> {
+        let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let paths = [
+            folder.path().join("near.png"),
+            folder.path().join("far.png"),
+        ];
+        for path in &paths {
+            let image = RgbImage::new(16, 16, vec![0.25; 768])?;
+            export(path, &image, BitDepth::Eight, 95, &[])?;
+        }
+        let config = JobConfig::ordered(
+            &paths,
+            None,
+            JobSettings {
+                alignment: AlignmentMode::Off,
+                device: DevicePreference::Cpu,
+                ..JobSettings::default()
+            },
+        )?;
+        let stack = run(config, &Options::default(), |_| {}).map_err(|error| error.to_string())?;
+        let mut project = Project::new(Document::from_stack(&stack)?, Some(Arc::new(stack)));
+        let _changed = project.auto_source([8.0, 8.0], || true)?;
+        if project.linked.len() != 1 || project.editor.pinned_source().is_none() {
+            return Err("Stale search blocked on another original".into());
+        }
+        let _changed = project.auto_source([9.0, 9.0], || false)?;
+        if project.linked.len() != paths.len() {
+            return Err("Latest position did not consider every candidate".into());
         }
         Ok(())
     }

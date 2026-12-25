@@ -18,9 +18,9 @@ let retouchTail = Promise.resolve();
 let retainedBytes = 0;
 let active = null;
 let previewing = null;
-let sourceInspector = null;
+let previewWorker = null;
 // Retain only the current thumbnail band and latest preview per target until answered.
-const inspecting = new Map();
+const offloaded = new Map();
 let viewport = [1, 1];
 const previews = new Map();
 let wiggle = null;
@@ -28,11 +28,11 @@ let fileDecoders = null;
 const thumbnails = new Map();
 const nearby = new Map();
 
-// Source inspection can decode on a separate worker while this one owns a stack.
+// Originals can decode on a separate worker while this one owns a stack.
 const workerMode = new URL(self.location.href).searchParams;
 const sourceOnly = workerMode.has("sources");
 const decodeOnly = workerMode.has("decode");
-let inspectLocally = sourceOnly;
+let decodeLocally = sourceOnly;
 const engineUrl = new URL("./engine_bg.wasm", self.location.href);
 const bindings = wasm_bindgen({
     // Let the workspace preload lead while both modules are downloading.
@@ -42,7 +42,7 @@ const bindings = wasm_bindgen({
 const wasm = bindings.then(() => {
     if (!sourceOnly && !decodeOnly) postMessage({ type: "version", version: app_version() });
 });
-if (sourceOnly) void wasm.catch(() => postMessage({ type: "inspector-unavailable" }));
+if (sourceOnly) void wasm.catch(() => postMessage({ type: "decoder-unavailable" }));
 let engine = (sourceOnly || decodeOnly) ? null : openDevice();
 
 function openDevice() {
@@ -78,13 +78,13 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "preview":
             nearby.delete(data.id);
-            if (inspecting.get("neighbor")?.id === data.id) {
+            if (offloaded.get("neighbor")?.id === data.id) {
                 // Promotion keeps the same token. The helper already owns its reply.
                 previews.delete(data.target);
                 break;
             }
-            if (active && !inspectLocally) {
-                inspectSource(data);
+            if (active && !decodeLocally) {
+                decodeOriginal(data);
                 break;
             }
             if (previewing?.request.type === "preview" && previewing.request.id === data.id) {
@@ -97,7 +97,7 @@ self.addEventListener("message", ({ data }) => {
         case "warm-previews":
             nearby.clear();
             for (const request of data.requests) {
-                if (inspecting.get("neighbor")?.id === request.id) continue;
+                if (offloaded.get("neighbor")?.id === request.id) continue;
                 if (previewing?.request.type !== "preview" || previewing.request.id !== request.id) {
                     nearby.set(request.id, request);
                 }
@@ -106,13 +106,13 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "drop-preview":
             previews.delete(data.target);
-            inspecting.delete(data.target);
-            sourceInspector?.postMessage(data);
+            offloaded.delete(data.target);
+            previewWorker?.postMessage(data);
             decodeNextPreview();
             break;
         case "thumbnail":
-            if (!inspectLocally && (active || !paired(data.sourceId))) {
-                inspectSource(data);
+            if (!decodeLocally && (active || !paired(data.sourceId))) {
+                decodeOriginal(data);
                 break;
             }
             thumbnails.set(data.id, data);
@@ -121,9 +121,9 @@ self.addEventListener("message", ({ data }) => {
         case "drop-thumbnails":
             for (const id of data.ids) {
                 thumbnails.delete(id);
-                inspecting.delete(id);
+                offloaded.delete(id);
             }
-            sourceInspector?.postMessage(data);
+            previewWorker?.postMessage(data);
             break;
         case "retry-device":
             if (!sourceOnly && !active) engine = openDevice();
@@ -147,13 +147,6 @@ self.addEventListener("message", ({ data }) => {
         case "result-preview":
         case "retouch-result-thumbnail":
             enqueueResult(() => deliver(data));
-            break;
-        case "inspect-pixel":
-            enqueueResult(async () => {
-                const { result, point } = data;
-                const sample = JSON.parse((await cachedResult(result))?.source_at(...point) ?? "null");
-                postMessage({ type: "inspected-pixel", result, point, sample });
-            });
             break;
         case "restore-result":
             resultBackings.set(data.result, { key: data.backing, size: data.size, names: data.names });
@@ -228,9 +221,9 @@ self.addEventListener("message", ({ data }) => {
             });
             thumbnails.clear();
             previews.clear();
-            inspecting.clear();
-            sourceInspector?.terminate();
-            sourceInspector = null;
+            offloaded.clear();
+            previewWorker?.terminate();
+            previewWorker = null;
             nearby.clear();
             releaseEffect();
             break;
@@ -256,36 +249,36 @@ function sendRaster(message, raster) {
 
 // A sandbox can reject nested workers synchronously or fail their script load
 // later. Reuse this worker's Wasm and defer decoding until any stack has finished.
-function useLocalInspector() {
-    sourceInspector?.terminate();
-    sourceInspector = null;
-    inspectLocally = true;
-    for (const request of inspecting.values()) {
+function useLocalDecoder() {
+    previewWorker?.terminate();
+    previewWorker = null;
+    decodeLocally = true;
+    for (const request of offloaded.values()) {
         if (request.type === "thumbnail") thumbnails.set(request.id, request);
         else if (!previews.has(request.target)) previews.set(request.target, request);
     }
-    inspecting.clear();
+    offloaded.clear();
     decodeNextPreview();
 }
 
-function inspectSource(request) {
-    inspecting.set(request.type === "thumbnail" ? request.id : request.target, request);
+function decodeOriginal(request) {
+    offloaded.set(request.type === "thumbnail" ? request.id : request.target, request);
     try {
-        if (!sourceInspector) {
-            const inspector = new Worker(new URL("./worker.js?sources", self.location.href));
-            sourceInspector = inspector;
-            inspector.addEventListener("error", event => {
+        if (!previewWorker) {
+            const decoder = new Worker(new URL("./worker.js?sources", self.location.href));
+            previewWorker = decoder;
+            decoder.addEventListener("error", event => {
                 event.preventDefault();
-                if (sourceInspector === inspector) useLocalInspector();
+                if (previewWorker === decoder) useLocalDecoder();
             });
-            inspector.addEventListener("message", ({ data }) => {
-                if (sourceInspector !== inspector) return;
-                if (data.type === "inspector-unavailable") return useLocalInspector();
+            decoder.addEventListener("message", ({ data }) => {
+                if (previewWorker !== decoder) return;
+                if (data.type === "decoder-unavailable") return useLocalDecoder();
                 if (data.type === "thumbnail" || data.type === "thumbnail-error") {
-                    inspecting.delete(data.id);
+                    offloaded.delete(data.id);
                 } else {
-                    for (const [key, pending] of inspecting) {
-                        if (pending.type === "preview" && pending.id === data.id) inspecting.delete(key);
+                    for (const [key, pending] of offloaded) {
+                        if (pending.type === "preview" && pending.id === data.id) offloaded.delete(key);
                     }
                 }
                 if (data.bytes) publishPhoto(data);
@@ -293,9 +286,9 @@ function inspectSource(request) {
                 decodeNextPreview();
             });
         }
-        sourceInspector.postMessage(request);
+        previewWorker.postMessage(request);
     } catch {
-        useLocalInspector();
+        useLocalDecoder();
     }
 }
 
@@ -311,13 +304,13 @@ function sendLatestPreview(request) {
 // viewport and thumbnail requests. Names and timestamps need not be unique.
 function fitsSource(request) {
     return request?.type === "preview" && request.sourceId !== undefined
-        && request.target !== "inspect" && !request.region;
+        && !request.region;
 }
 
 function paired(sourceId) {
     if (sourceId === undefined) return false;
     const matches = request => fitsSource(request) && request.sourceId === sourceId;
-    return matches(previewing?.request) || matches(inspecting.get("neighbor"))
+    return matches(previewing?.request) || matches(offloaded.get("neighbor"))
         || [...previews.values()].some(matches) || [...nearby.values()].some(matches);
 }
 
@@ -342,27 +335,27 @@ function decodeNextPreview() {
     if (active) return;
     // Share the existing thumbnail worker. Keep at most one fitted neighbor
     // there so a direction change can discard the rest of the pending band.
-    if (!inspectLocally && !inspecting.has("neighbor")) {
+    if (!decodeLocally && !offloaded.has("neighbor")) {
         // Keep the closest neighbor on the direct delivery path.
         const [, next] = nearby.values();
         if (next) {
             nearby.delete(next.id);
-            inspectSource({ ...next, target: "neighbor" });
+            decodeOriginal({ ...next, target: "neighbor" });
         }
     }
     // A reversal or failed preview can orphan a paired tile. Restore it to
     // normal service as soon as its matching preview leaves the queue.
     for (const [id, tile] of thumbnails) {
-        if (inspectLocally) break;
+        if (decodeLocally) break;
         if (!paired(tile.sourceId)) {
             thumbnails.delete(id);
-            inspectSource(tile);
+            decodeOriginal(tile);
         }
     }
     if (previewing) return;
-    const request = previews.get("source") || previews.get("inspect") || previews.get("hover")
+    const request = previews.get("source") || previews.get("hover")
         || previews.get("detail") || previews.get("neighbor")
-        || (inspectLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
+        || (decodeLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
         || nearby.values().next().value;
     if (!request) return;
     if (request.type === "preview") {
@@ -378,7 +371,7 @@ function decodeNextPreview() {
     const done = wasm.then(async () => {
         const withTile = fitsSource(request);
         const preview = await preview_file(file, withTile ? undefined : type === "thumbnail", ...(request.viewport ?? [1, 1]),
-            true, request.target === "inspect", request.region ? new Uint32Array(request.region) : undefined);
+            true, request.region ? new Uint32Array(request.region) : undefined);
         const [width, height] = preview.dimensions();
         const geometry = { width, height, baseWidth: width, baseHeight: height, x: 0, y: 0 };
         const companion = withTile && preview.take_thumbnail();

@@ -8,7 +8,6 @@ use std::{
 };
 
 use pancake::{
-    config::JobSettings,
     job::{StackResult, StackReview},
     project::Variant,
     registration::Bounds,
@@ -17,8 +16,6 @@ use pancake::{
 /// Compact metadata plus the ability to load one exact full-resolution render.
 #[derive(Debug)]
 pub(in crate::session) struct Cached {
-    /// Immutable recipe used in variant labels and Retouch.
-    settings: JobSettings,
     /// Linked originals, in processing order.
     sources: Vec<PathBuf>,
     /// Reference raster before registered cropping.
@@ -79,7 +76,6 @@ impl Cached {
         let thumbnail = Self::make_thumbnail(stack, &path);
         Ok((
             Self {
-                settings: *stack.settings(),
                 sources: stack.sources().to_vec(),
                 canvas: stack.canvas(),
                 crop: stack.crop(),
@@ -109,7 +105,6 @@ impl Cached {
         let [width, height] = geometry.review.canvas;
         let [x, y, w, h] = geometry.crop;
         Ok(Some(Self {
-            settings: variant.recipe.settings,
             sources: variant
                 .recipe
                 .included_paths()
@@ -166,11 +161,6 @@ impl Cached {
         }
         *self.loaded.borrow_mut() = Arc::downgrade(&stack);
         Ok(stack)
-    }
-
-    /// Settings for the exact render.
-    pub(in crate::session) const fn settings(&self) -> &JobSettings {
-        &self.settings
     }
 
     /// Original sources used by the render.

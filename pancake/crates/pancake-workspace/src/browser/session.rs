@@ -8,8 +8,6 @@ use std::rc::Rc;
 
 use js_sys::Function;
 use pancake::config::order_sources;
-use pancake::job::SourcePixel;
-use pancake::registration::Transform;
 use pancake_ui::{Accent, confirmation, prefetch_sources};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -51,31 +49,6 @@ impl Source {
     fn link(&self) -> &std::path::Path {
         self.recipe_path.as_deref().unwrap_or(self.path.as_path())
     }
-}
-
-/// Identity shared by a single worker lookup and its reply.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-struct InspectionRequest {
-    /// Worker result generation.
-    result: u32,
-    /// Pixel in the untrimmed first-frame canvas.
-    point: [usize; 2],
-}
-
-/// Frame attribution returned from the numerical worker.
-#[derive(Clone, Copy, Deserialize)]
-struct InspectedPixel {
-    /// Zero-based position in the result's original source list.
-    frame: usize,
-    /// Pixel-center position in that original.
-    position: [f32; 2],
-    /// Normalized Parfait blend weight.
-    weight: f32,
-    /// Registration from the stack canvas into the original raster.
-    transform: [[f32; 3]; 2],
-    /// Denominator when alignment applied perspective.
-    #[serde(default)]
-    projective_transform: Option<[[f32; 3]; 3]>,
 }
 
 /// An action that would clear the current workspace.
@@ -240,14 +213,6 @@ enum Event {
         /// Diagnostic supplied by the adapter.
         message: String,
     },
-    /// Source lookup from the worker retaining the full-size map.
-    InspectedPixel {
-        /// Result and coordinate that were looked up.
-        #[serde(flatten)]
-        request: InspectionRequest,
-        /// No sample if the result is no longer available.
-        sample: Option<InspectedPixel>,
-    },
     /// The persisted number of stacks made this prompt due.
     ShowSponsor,
     /// Failure in a local platform operation outside file selection.
@@ -325,16 +290,12 @@ pub(super) struct Session {
     thumbnails: Rc<VecModel<Value>>,
     /// Current viewport and the prewarmed band following the stack.
     bands: [Range<usize>; 2],
+    /// Recently requested rows in order of retention priority.
+    resident: Vec<usize>,
     /// Source membership and modifier gestures shared with desktop.
     selection: Selection,
     /// Independent selected and hovered viewer requests.
     previews: Previews,
-    /// Latest pointer position, superseding unsent worker requests.
-    inspect_latest: Option<InspectionRequest>,
-    /// At most one lookup message awaiting a reply.
-    inspect_pending: Option<InspectionRequest>,
-    /// File behind the current inspection preview request.
-    inspect_file: Option<u32>,
     /// Transfer of job checkpoints, retained result metadata, and exports.
     jobs: Jobs,
     /// Shared tab and queue state, independent of browser-owned files.
@@ -427,15 +388,11 @@ impl Session {
             Ok(())
         }),
         ("remove-sources", |s, w, args| {
-            s.remove(w, &BTreeSet::from([ordinal(args.first())?]))
+            s.remove(w, ordinal(args.first())?)
         }),
-        ("remove-selected-sources", |s, w, _| {
-            s.remove(w, &s.selection.indices().clone())
-        }),
-        ("toggle-all-sources", |s, w, _| s.selection.toggle_all(w)),
         ("stack", |s, w, _| projects::start(s, w)),
         ("stack-selected", |s, w, _| projects::stack_selected(s, w)),
-        ("edit-source-order", Self::edit_source_order),
+        ("exclude-failed-source", Self::exclude_failed_source),
         ("pause", |s, w, _| projects::control(s, w, "pause")),
         ("resume", |s, w, _| projects::control(s, w, "resume")),
         ("cancel", |s, w, _| projects::control(s, w, "cancel")),
@@ -443,7 +400,6 @@ impl Session {
         ("select-result", |s, w, args| {
             s.select_result(w, ordinal(args.first())?)
         }),
-        ("inspect-pixel", Self::inspect_pixel),
         ("select-result-view", |s, w, args| {
             s.jobs.select_effect(w, &s.host, ordinal(args.first())?)
         }),
@@ -497,11 +453,9 @@ impl Session {
             manual_order: false,
             thumbnails,
             bands: [0..0, 0..0],
+            resident: Vec::new(),
             selection: Selection::new(window)?,
             previews: Previews::default(),
-            inspect_latest: None,
-            inspect_pending: None,
-            inspect_file: None,
             jobs: Jobs::default(),
             projects: projects::State::new()?,
             retouch: retouch::Retouch::default(),
@@ -613,14 +567,11 @@ impl Session {
                 }
                 let picture = Picture::decode(pixels, sample)?;
                 if let Some(target) = self.previews.received(id, picture.clone()) {
-                    self.paint(window, target, picture)?;
+                    Self::paint(window, target, picture)?;
                 }
             }
             Event::PreviewError { id, message } => {
                 self.receive_preview_error(window, id, &message)?;
-            }
-            Event::InspectedPixel { request, sample } => {
-                self.receive_inspection(window, request, sample)?;
             }
             Event::ShowSponsor => {
                 window.set_property("sponsor-available", true.into())?;
@@ -642,21 +593,15 @@ impl Session {
         message: &str,
     ) -> UiResult {
         match self.previews.failed(id) {
+            Some(Target::Hover) => {
+                let index = value(window, "hovered-source")?;
+                window.set_property("hover-preview", photo(Image::default(), 0, 0, index, true))?;
+            }
             Some(Target::Selected) => {
                 window.set_property("source-preview-failed", true.into())?;
                 text(window, "error-message", message)?;
             }
-            Some(Target::Inspect(file))
-                if self.inspect_file == Some(file)
-                    && value::<bool>(window, "inspecting-source")? =>
-            {
-                let frame = value(window, "inspect-frame")?;
-                window.set_property(
-                    "inspect-preview",
-                    photo(Image::default(), 0, 0, frame, true),
-                )?;
-            }
-            _ => {}
+            Some(Target::Detail) | None => {}
         }
         Ok(())
     }
@@ -1006,7 +951,10 @@ impl Session {
         if !self.manual_order {
             order_sources(&mut sources, |source| &source.path);
         }
-        let dropped: Vec<_> = view::thumbnail_rows(&self.bands)
+        let dropped: Vec<_> = self
+            .resident
+            .iter()
+            .copied()
             .filter_map(|row| self.sources.get(row).map(|file| file.id))
             .collect();
         send(
@@ -1017,6 +965,7 @@ impl Session {
         text(window, "desktop-handoff-note", "")?;
         self.sources = sources;
         self.bands = [0..0, 0..0];
+        self.resident.clear();
         window.set_property("selected-source", (-1_i32).into())?;
         self.clear_hover(window)?;
         self.thumbnails
@@ -1052,55 +1001,19 @@ impl Session {
         self.thumbnails(window)
     }
 
-    /// Keep the source handle attached to its order and exclusion state.
+    /// Leave a failed original in the filmstrip but omit it on retry.
     /// # Errors
-    /// Returns an invalid command, stale source, or workspace update error.
-    fn edit_source_order(&mut self, window: &ComponentInstance, args: &[Value]) -> UiResult {
+    /// Returns a stale source or workspace update error.
+    fn exclude_failed_source(&mut self, window: &ComponentInstance, args: &[Value]) -> UiResult {
         let before = projects::source_edit_before(self)?;
-        let [action, index] = args else {
-            return Err("Invalid frame command.".into());
-        };
-        let action = SharedString::try_from(action.clone()).map_err(|_| "Invalid frame action.")?;
-        let index = ordinal(Some(index))?;
-        if action == "toggle" {
-            let file = self
-                .sources
-                .get_mut(index)
-                .ok_or("The source selection changed.")?;
-            file.excluded = !file.excluded;
-            view::source_membership(
-                window,
-                self.sources.iter().map(|file| !file.excluded).collect(),
-            )?;
-            projects::remember_source_edit(self, before)?;
-            return projects::sync(self, window);
-        }
-        let selected = self.selection.indices();
-        if matches!(action.as_str(), "include-selected" | "exclude-selected") {
-            if selected
-                .last()
-                .is_some_and(|&index| index >= self.sources.len())
-            {
-                return Err("The source selection changed.".into());
-            }
-            for (index, source) in self.sources.iter_mut().enumerate() {
-                if selected.contains(&index) {
-                    source.excluded = action == "exclude-selected";
-                }
-            }
-            view::source_membership(
-                window,
-                self.sources.iter().map(|file| !file.excluded).collect(),
-            )?;
-            projects::remember_source_edit(self, before)?;
-            return projects::sync(self, window);
-        }
-        let mut sources = self.sources.clone();
-        let (focus, selected) = pancake_ui::move_sources(&mut sources, &action, index, selected)?;
-        self.manual_order = true;
-        self.install_sources(window, sources)?;
-        self.selection.replace(window, selected)?;
-        self.focus_source(window, focus)?;
+        self.sources
+            .get_mut(ordinal(args.first())?)
+            .ok_or("The source selection changed.")?
+            .excluded = true;
+        view::source_membership(
+            window,
+            self.sources.iter().map(|file| !file.excluded).collect(),
+        )?;
         projects::remember_source_edit(self, before)?;
         projects::sync(self, window)
     }
@@ -1119,24 +1032,19 @@ impl Session {
         send(&self.host, &json!({ "type": "retain-files", "ids": ids }))
     }
 
-    /// Remove confirmed ordinals in one transaction.
+    /// Remove the frame chosen in the filmstrip.
     /// # Errors
     /// Returns a Slint binding or browser operation error.
-    fn remove(&mut self, window: &ComponentInstance, removed: &BTreeSet<usize>) -> UiResult {
-        if value::<bool>(window, "running")?
-            || value::<bool>(window, "host-busy")?
-            || removed.is_empty()
-        {
+    fn remove(&mut self, window: &ComponentInstance, index: usize) -> UiResult {
+        if value::<bool>(window, "running")? || value::<bool>(window, "host-busy")? {
             return Ok(());
         }
         let before = projects::source_edit_before(self)?;
-        let retained = self
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|(row, _)| !removed.contains(row))
-            .map(|(_, file)| file.clone())
-            .collect();
+        if index >= self.sources.len() {
+            return Err("The source selection changed.".into());
+        }
+        let mut retained = self.sources.clone();
+        let _removed = retained.remove(index);
         self.install_sources(window, retained)?;
         projects::remember_source_edit(self, before)?;
         projects::removed_sources(self, window)
@@ -1151,8 +1059,21 @@ impl Session {
             return Ok(());
         }
         let mut dropped = Vec::new();
-        for row in view::thumbnail_rows(&self.bands)
-            .filter(|row| !next.iter().any(|band| band.contains(row)))
+        let mut resident = view::resident_thumbnails(&next, &self.resident);
+        // Cancel obsolete worker requests, retaining only completed rows outside the bands.
+        let empty = empty_photo();
+        resident.retain(|&row| {
+            next.iter().any(|band| band.contains(&row))
+                || self
+                    .thumbnails
+                    .row_data(row)
+                    .is_some_and(|photo| photo != empty)
+        });
+        for row in self
+            .resident
+            .iter()
+            .copied()
+            .filter(|row| !resident.contains(row))
         {
             if let Some(file) = self.sources.get(row) {
                 dropped.push(file.id);
@@ -1165,9 +1086,7 @@ impl Session {
                 &json!({ "type": "drop-thumbnails", "ids": dropped }),
             )?;
         }
-        for row in view::thumbnail_rows(&next)
-            .filter(|row| !self.bands.iter().any(|band| band.contains(row)))
-        {
+        for row in view::thumbnail_rows(&next).filter(|row| !self.resident.contains(row)) {
             if let Some(source) = self.sources.get(row) {
                 send(
                     &self.host,
@@ -1175,6 +1094,7 @@ impl Session {
                 )?;
             }
         }
+        self.resident = resident;
         self.bands = next;
         Ok(())
     }
@@ -1332,11 +1252,6 @@ impl Session {
         if let Some(index) = anchor {
             self.warm(window, index, false)?;
         }
-        if value::<bool>(window, "inspecting-source")?
-            && let Some(file) = self.inspect_file
-        {
-            self.preview(window, Target::Inspect(file), file)?;
-        }
         self.jobs.resize(window, &self.host)
     }
 
@@ -1364,7 +1279,7 @@ impl Session {
         if !size.contains(&0)
             && let Some(picture) = self.previews.request(&self.host, target, file, size)?
         {
-            self.paint(window, target, picture)?;
+            Self::paint(window, target, picture)?;
         }
         Ok(())
     }
@@ -1372,7 +1287,7 @@ impl Session {
     /// Transfer samples into the same picture bindings as their desktop counterparts.
     /// # Errors
     /// Returns a Slint binding or browser operation error.
-    fn paint(&self, window: &ComponentInstance, target: Target, picture: Picture) -> UiResult {
+    fn paint(window: &ComponentInstance, target: Target, picture: Picture) -> UiResult {
         if target == Target::Detail {
             if let Some(detail) = view::SourceDetail::requested(window)? {
                 detail.publish(window, picture.image)?;
@@ -1380,10 +1295,7 @@ impl Session {
             return Ok(());
         }
         let size = viewport(window)?;
-        if !match target {
-            Target::Inspect(_) => picture.covers(size),
-            _ => picture.fits(size),
-        } {
+        if !picture.fits(size) {
             return Ok(());
         }
         match target {
@@ -1398,112 +1310,9 @@ impl Session {
                 "hover-preview",
                 picture.into_value(value(window, "hovered-source")?),
             )?,
-            Target::Inspect(file)
-                if self.inspect_file == Some(file)
-                    && value::<bool>(window, "inspecting-source")? =>
-            {
-                view::show_inspect_preview(
-                    window,
-                    picture.into_value(value(window, "inspect-frame")?),
-                )?;
-            }
-            Target::Inspect(_) | Target::Detail => {}
+            Target::Detail => {}
         }
         Ok(())
-    }
-
-    /// Coalesce pointer events to one current lookup and one in-flight message.
-    /// # Errors
-    /// Returns a malformed coordinate, binding error, or browser dispatch failure.
-    fn inspect_pixel(&mut self, window: &ComponentInstance, args: &[Value]) -> UiResult {
-        self.inspect_latest = self
-            .jobs
-            .inspection_result(window)?
-            .zip(view::inspection_point(args)?)
-            .map(|(result, point)| InspectionRequest { result, point });
-        if self.inspect_latest.is_none() {
-            return self.clear_inspection(window);
-        }
-        self.dispatch_inspection()
-    }
-
-    /// Let the worker read one map entry when the previous reply has settled.
-    /// # Errors
-    /// Returns a browser dispatch failure.
-    fn dispatch_inspection(&mut self) -> UiResult {
-        if self.inspect_pending.is_none()
-            && let Some(request) = self.inspect_latest
-        {
-            send(
-                &self.host,
-                &json!({
-                    "type": "inspect-pixel", "result": request.result, "point": request.point,
-                }),
-            )?;
-            self.inspect_pending = Some(request);
-        }
-        Ok(())
-    }
-
-    /// Request the accepted source frame through the bounded preview cache.
-    /// # Errors
-    /// Returns an invalid original, workspace binding, or browser dispatch failure.
-    fn receive_inspection(
-        &mut self,
-        window: &ComponentInstance,
-        request: InspectionRequest,
-        sample: Option<InspectedPixel>,
-    ) -> UiResult {
-        if self.inspect_pending != Some(request) {
-            return Ok(());
-        }
-        self.inspect_pending = None;
-        if self.inspect_latest != Some(request) {
-            return self.dispatch_inspection();
-        }
-        if self.jobs.inspection_result(window)? != Some(request.result) {
-            return Ok(());
-        }
-        let Some(InspectedPixel {
-            frame,
-            position,
-            weight,
-            transform,
-            projective_transform,
-        }) = sample
-        else {
-            return self.clear_inspection(window);
-        };
-        let original = self
-            .jobs
-            .inspection_source(request.result, frame)
-            .ok_or("The source frame is unavailable.")?;
-        let file = original.id;
-        if view::inspect_sample(
-            window,
-            &original.name,
-            SourcePixel {
-                frame,
-                position,
-                weight,
-            },
-            Transform::restore(transform, projective_transform)?,
-        )? {
-            self.inspect_file = Some(file);
-            self.preview(window, Target::Inspect(file), file)?;
-        }
-        Ok(())
-    }
-
-    /// Clear the visible source and revoke any queued raster after leaving the image.
-    /// # Errors
-    /// Returns a binding or worker dispatch failure.
-    fn clear_inspection(&mut self, window: &ComponentInstance) -> UiResult {
-        if let Some(file) = self.inspect_file.take() {
-            self.previews
-                .drop_target(&self.host, Target::Inspect(file))?;
-        }
-        view::clear_inspect_sample(window)
     }
 
     /// Restore a retained result and any live inspection caption.

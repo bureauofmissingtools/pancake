@@ -9,7 +9,7 @@ use pancake_ui::SourceSelection;
 use slint::{Model as _, ModelRc, VecModel};
 use slint_interpreter::ComponentInstance;
 
-/// Selection shared by the strip and source list, independent of the viewer.
+/// Filmstrip selection, independent of the viewer.
 pub struct Selection {
     /// Stable rows update only when their membership changes.
     model: Rc<VecModel<bool>>,
@@ -48,7 +48,7 @@ impl Selection {
         self.publish(window, &BTreeSet::new())
     }
 
-    /// Source ordinals targeted by the sidebar's Remove action.
+    /// Source ordinals selected for stacking.
     #[must_use]
     pub const fn indices(&self) -> &BTreeSet<usize> {
         self.state.indices()
@@ -69,28 +69,6 @@ impl Selection {
         self.publish(window, &previous)
     }
 
-    /// Toggle all rows without changing the displayed image.
-    /// # Errors
-    /// Returns a selection count or workspace binding error.
-    pub fn toggle_all(&mut self, window: &ComponentInstance) -> Result<(), Box<dyn Error>> {
-        let previous = self.state.indices().clone();
-        self.state.toggle_all();
-        self.publish(window, &previous)
-    }
-
-    /// Reapply the selected originals after the catalog surfaces their new order.
-    /// # Errors
-    /// Returns a stale ordinal or workspace binding error.
-    pub fn replace(
-        &mut self,
-        window: &ComponentInstance,
-        indices: BTreeSet<usize>,
-    ) -> Result<(), Box<dyn Error>> {
-        let previous = self.state.indices().clone();
-        self.state.replace(indices)?;
-        self.publish(window, &previous)
-    }
-
     /// Notify only tiles whose membership changed.
     /// # Errors
     /// Returns a selection count or workspace binding error.
@@ -103,14 +81,6 @@ impl Selection {
             self.model.set_row_data(index, self.state.contains(index));
         }
         window.set_property("selection-count", i32::try_from(self.state.count())?.into())?;
-        window.set_property(
-            "selection-can-move-earlier",
-            self.state.can_move_earlier().into(),
-        )?;
-        window.set_property(
-            "selection-can-move-later",
-            self.state.can_move_later().into(),
-        )?;
         Ok(())
     }
 }

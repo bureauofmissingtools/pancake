@@ -84,7 +84,8 @@ finished result.
 
 `--json` writes one versioned result to standard output. `--events=jsonl`
 streams one JSON object per line. Stack `progress` records include source
-frame counts and `progress_bps`, from 0 to 10,000. The `status` field describes
+frame counts, `alignment_fallbacks` (the cumulative number of provisional or
+uncertain placements) and `progress_bps`, from 0 to 10,000. The `status` field describes
 the current operation, such as `Aligning frame 3 of 8`. Use `stage` for programmatic
 decisions. It can also report `verify` during source checks, `select_device` during
 runtime selection and `setup_fusion` before blending. The work fraction advances
@@ -315,6 +316,9 @@ Brush gestures can include `hardness`, `flow`, `opacity` and `spacing` as
 percentages, and `radius` in image pixels for detail or healing. A brush
 stroke without an `effect` uses **Detail** (`selective_detail`). It transfers
 detail where the registered source appears sharper than the current result.
+At a radius of 2 pixels or more, a clearly resolved edge can bring in the
+source color and brightness across a narrow feature. A radius of 1 limits
+the transfer to fine texture.
 For **Texture**, use `"effect":"detail"`. This keeps older recordings
 compatible and lets you copy softer detail deliberately. The other brush
 effects are `pixels` (direct replacement), `seamless`, `lighten`, `darken`,

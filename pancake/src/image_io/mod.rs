@@ -663,7 +663,7 @@ fn read_tiff_profile(stream: &mut (impl Read + Seek)) -> Result<Option<Vec<u8>>,
 }
 
 /// Return a TIFF's optional byte profile within the native directory metadata budget.
-fn profile_from_tiff<R: Read + Seek>(decoder: Decoder<R>) -> Option<Vec<u8>> {
+pub(crate) fn profile_from_tiff<R: Read + Seek>(decoder: Decoder<R>) -> Option<Vec<u8>> {
     let mut limits = tiff::decoder::Limits::default();
     // The pinned byte-buffer reader charges tag storage against the decoder's data cap.
     limits.decoding_buffer_size = limits.ifd_value_size;

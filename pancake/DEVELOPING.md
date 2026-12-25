@@ -96,8 +96,8 @@ requires. Set `PANCAKE_CHROME_VISIBLE=1` to see the test window. Set
 `PANCAKE_NATIVE_CLI` to a built CLI to compare 16-bit pixels with
 the native CPU result. The check also exercises source loading, registration,
 Parfait and Exposure Fusion, pause and cancellation, result retention, source
-inspection, and actual TIFF downloads. The browser CI job runs the workspace, preview codec,
-and Wiggle worker checks in Chromium with
+attribution exports, and actual TIFF downloads. The browser CI job runs the
+workspace, preview codec, and Wiggle worker checks in Chromium with
 `node --test --test-skip-pattern='on a hardware WebGPU adapter' scripts/test-web.mjs`.
 For a software-only CI display, set `PANCAKE_CHROME_FLAGS` to
 `["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]`. For full hardware
@@ -163,10 +163,15 @@ on macOS, Narrator or NVDA on Windows, and Orca on Linux. Repeat it in
 Chromium with the platform's screen reader. Load the two quickstart frames
 with the keyboard, select a stacking method, check frames, and start a
 stack. Check that focus stays visible and that progress, completion, and an
-invalid setting are announced. Inspect a pixel with the arrow keys, open
-Retouch, check that Detail is selected and paint a stroke with Enter and the
-arrow keys. Undo and redo the stroke, then export the edited revision. Confirm the saved path is announced and Escape restores focus
-to the invoking control. Verify that excluded frames and the pinned repair source have distinguishable states.
+invalid setting are announced. Switch between projects with Ctrl+Tab and
+Ctrl+Shift+Tab on desktop and the arrow keys on focused tabs in Chromium.
+Verify the zoom commands work with the keyboard. Open Retouch and check
+that Detail is selected. Verify all four arrow keys browse the filmstrip.
+Position the brush with Alt+arrows (Option+arrows on Mac). Press Enter,
+paint with the arrow keys and press Enter again to finish. Undo and redo
+the stroke, then export the edited revision. Confirm the saved path is
+announced and Escape restores focus to the invoking control. Verify that
+excluded frames and the pinned repair source have distinguishable states.
 
 GitHub Actions caches compiled dependencies by the dispatched source's Cargo
 graph and native toolchain. An exact candidate build-input match also reuses

@@ -7,16 +7,20 @@ keep your source photos and results on that device.
 The browser uses the desktop workspace, including
 [live stack controls](desktop.md#watch-a-stack-build). Tab moves through the
 workspace controls. Hover over a button to see the name that screen readers
-announce. A complete draft appears as the stack builds. Drafts with
-fewer samples than the original are shown in Fit until the full result is ready.
+announce. As the stack builds, zoom or pan the live preview to check a
+detail. New previews keep your zoom and position. Reduced-resolution drafts
+show less detail than the finished result.
 
 While a stack runs, select another project tab and choose **Queue stack**.
 [Work on several brackets](desktop.md#work-on-several-brackets) in the same
 browser window. Keep the page open until all waiting stacks finish.
 
 Use **File → Close project tab** or the close button on a project tab.
-Chromium reserves Ctrl+W and Ctrl+Shift+W (Cmd on macOS) for its own tabs
-and windows.
+With a project tab focused, use the left and right arrows to switch tabs.
+**Ctrl+Tab** and **Ctrl+Shift+Tab** also move between projects when the
+browser passes them to Pancake. Chromium normally reserves these keys,
+as well as Ctrl+W and Ctrl+Shift+W (Cmd+W and Cmd+Shift+W on macOS), for
+its own tabs and windows.
 
 1. Click **Open files…** or **Open folder…**, or drop images or one folder
    into the viewer. Folder imports skip subfolders and exports recognized by
@@ -45,9 +49,9 @@ a write fails, check available space and access, then retry the save. Use **Impo
    **Start stack** uses all included files by default. When multiple frames
    are highlighted, choose whether to stack all included files or the
    highlighted frames.
-3. Point at a detail and scroll to zoom around it, or use **Fit**, **1:1**,
-   or the zoom buttons to inspect the result. A wheel step changes zoom by
-   about 4%. Scroll lightly on a trackpad for finer adjustments.
+3. Point at a detail and scroll to zoom around it. The viewer has **Fit**,
+   **1:1**, **−** and **+** controls in the lower-right corner. A wheel step
+   changes zoom by about 4%. Scroll lightly on a trackpad for finer adjustments.
    Click a thumbnail to inspect a source, or a retained result under **Results**
    to return to that stack. Hover or use the arrow keys to browse nearby
    frames. Pancake prepares fitted previews in the background and loads
@@ -75,14 +79,12 @@ choose it once for the whole batch. Pancake numbers new copies when a name is
 taken. With Downloads, one export requests all the files. Check the file list,
 then use **Confirm downloads** to record their delivery.
 
-With a **Parfait** result selected, **Inspect source** opens
-the source viewer. Hover over the stack or tap a detail on a phone to see
-which frame contributed to it. [Inspect a stack](desktop.md#inspect-result-depth-and-motion).
-
 Use **Quality…** below the viewer to inspect the bracket or result and open
 a flagged area in Retouch. [Review bracket and stack quality](desktop.md#review-bracket-and-stack-quality)
 
 When viewing originals, hover over a thumbnail for a temporary preview.
+You can hover while the thumbnail loads. The viewer names the requested
+frame while preparing its preview.
 Click any thumbnail to keep that frame in the viewer. Each thumbnail's hit area extends to the midpoint of the
 padding beside it. The viewer returns to the previous image 100 ms after you
 move off the thumbnails. Previews cover the viewer in device pixels and keep
@@ -91,9 +93,9 @@ when the worker is idle.
 
 Shift-click to select a range. Ctrl-click (Command-click on macOS) adds or
 removes one frame. To deselect a block, toggle off one end and Shift-click
-the other. Open **Source files** to include, exclude, remove, or reorder
-selected frames. The filmstrip marks exclusions and counts the included
-frames. On a narrow screen, select **Done** to return from the file list.
+the other. To remove a photo from the project, right-click its thumbnail
+and choose **Remove source**. The filmstrip marks exclusions and counts
+the included frames.
 
 Use **Settings** to change the theme or accent. The gallery can remember
 folders and project files when the browser provides a persistent file or
@@ -134,13 +136,13 @@ if you need to install it.
 
 ## Work on a phone
 
-Tap **Files** to reorder photos or change which frames to include. Tap **Done**
-to return to the viewer. Swipe up inside the Stack inspector to see more
-settings. Rotate to landscape to put the inspector beside the photo.
+Swipe up inside the Stack inspector to see more settings. Rotate to
+landscape to put the inspector beside the photo.
 
 Pinch a source or a finished stack to zoom in and tap **Fit** to see the
-whole image again. In portrait, tap **Hide panel** for a larger view.
-**Show panel** brings back your settings and results.
+whole image again. On small screens, the zoom buttons move into the bar
+below the photo when space allows. In portrait, tap **Hide panel** for a
+larger view. **Show panel** brings back your settings and results.
 
 In landscape Retouch, tap **Show controls** to adjust the brush.
 Tap **Hide controls** to make room for painting. **Back** returns to Stack.
@@ -150,8 +152,9 @@ Tap **Hide controls** to make room for painting. **Back** returns to Stack.
 Choose a numbered photo under **Originals**. The outline follows your latest
 choice while the full image loads. The source is always on the left and the
 result is on the right. Paint on either image with one finger to edit the
-result. With a keyboard, hold **G** to choose the best source as the pointer
-moves. Hold **period** to see the unedited stack and release it to paint again.
+result. With the viewer focused, press Left or Up for the previous original
+and Right or Down for the next. Use Alt+arrows (Option+arrows on Mac) to
+position the brush. Hold **G** to choose the best source as the pointer moves. Hold **period** to see the unedited stack and release it to paint again.
 
 ## Save and export Retouch edits
 

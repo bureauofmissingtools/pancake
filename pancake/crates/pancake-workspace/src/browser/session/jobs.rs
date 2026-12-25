@@ -16,7 +16,6 @@ use web_time::Instant;
 use super::super::previews::{Picture, Sample, rgba};
 use super::super::send;
 use super::Source;
-use crate::contract;
 use crate::live::{Frame, LiveView, Navigation, PreviousView};
 use crate::presentation::{self as view, Geometry, UiResult, text, value, viewport};
 
@@ -29,8 +28,6 @@ use delivery::{Delivery, Kind, Receipt};
 pub(super) struct Generation {
     /// Identity announced by the browser worker.
     pub(super) id: u32,
-    /// Display name of the selected method.
-    label: SharedString,
     /// Immutable original metadata in processing order.
     originals: Vec<Source>,
     /// Current catalog ordinals for the sources included in this request.
@@ -256,8 +253,6 @@ impl Jobs {
             return Err("The browser worker could not start this stack.".into());
         }
         settings.validate()?;
-        let contract = contract::load()?;
-        let method = contract.method(settings.method)?;
         if let Some(finished) = self.live.as_ref().and_then(|live| live.finished) {
             let _previous = self.leave_live(window)?;
             self.show_result(window, host, finished)?;
@@ -283,7 +278,6 @@ impl Jobs {
         text(window, "error-message", "")?;
         Ok(Generation {
             id,
-            label: method.label.as_str().into(),
             originals,
             indices,
         })
@@ -538,9 +532,6 @@ impl Jobs {
         let Some(generation) = self.active.take() else {
             return Ok(());
         };
-        if let Some(review) = &review {
-            view::frame_review(window, review, &generation.indices)?;
-        }
         view::settle(window)?;
         let index = self.results.len();
         self.results
@@ -648,7 +639,7 @@ impl Jobs {
         index: usize,
     ) -> UiResult {
         let result = self.results.get(index).ok_or("Result no longer exists.")?;
-        view::result(window, index, &result.generation.label, result.geometry)?;
+        view::result(window, index, result.geometry)?;
         view::alignment(window, result.review.as_ref(), |frame| {
             result
                 .generation
@@ -973,7 +964,6 @@ impl Jobs {
             depth_bytes: u64::try_from(record.depth_bytes)?,
             inspection_bytes: u64::try_from(record.attribution_bytes)?,
         };
-        let method = contract::load()?.method(variant.recipe.settings.method)?;
         let id = self.request_id()?;
         let size = u64::from(geometry.width)
             .saturating_mul(u64::from(geometry.height))
@@ -997,7 +987,6 @@ impl Jobs {
                 .map_or_else(|| PathBuf::from("pancake"), Path::to_path_buf),
             generation: Generation {
                 id,
-                label: method.label.as_str().into(),
                 originals,
                 indices: Vec::new(),
             },
@@ -1031,29 +1020,6 @@ impl Jobs {
         results
             .iter()
             .flat_map(|entry| entry.generation.originals.iter().map(|source| source.id))
-    }
-
-    /// Get the active inspector's worker-owned result.
-    /// # Errors
-    /// Returns invalid mode or selected result bindings.
-    pub(super) fn inspection_result(&self, window: &ComponentInstance) -> UiResult<Option<u32>> {
-        if !value::<bool>(window, "inspecting-source")? {
-            return Ok(None);
-        }
-        Ok(Self::selection(window, "selected-result")?
-            .and_then(|index| self.results.get(index))
-            .filter(|result| result.geometry.inspection_bytes > 0)
-            .map(|result| result.generation.id))
-    }
-
-    /// Resolve an attribution using the original order of the completed run.
-    pub(super) fn inspection_source(&self, result: u32, frame: usize) -> Option<&Source> {
-        self.results
-            .iter()
-            .find(|entry| entry.generation.id == result)?
-            .generation
-            .originals
-            .get(frame)
     }
 
     /// Enable a depth diagnostic only for results with a retained depth map.

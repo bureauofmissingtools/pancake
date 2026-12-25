@@ -3,6 +3,7 @@
 mod detail;
 
 use crate::preview::Raster;
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use moxcms::TransformF32Executor;
@@ -736,13 +737,24 @@ fn exact(asset: &Asset, bounds: Bounds, x: usize, y: usize) -> Result<Pixel, Str
 /// # Errors
 /// Returns a failed storage read for a geometrically valid sample.
 fn donor_color(asset: &Asset, point: [f32; 2]) -> Result<Option<Pixel>, String> {
+    sample_donor(asset, point, |index| asset.data.pixel(index))
+}
+
+/// Apply the recorded registration using the caller's storage cache.
+/// # Errors
+/// Returns invalid addresses or a failed donor read.
+fn sample_donor(
+    asset: &Asset,
+    point: [f32; 2],
+    mut read: impl FnMut(usize) -> Result<Pixel, String>,
+) -> Result<Option<Pixel>, String> {
     let [width, height] = asset.data.size();
-    let fetch = |column: usize, row: usize| {
+    let mut fetch = |column: usize, row: usize| {
         let index = row
             .checked_mul(width)
             .and_then(|index| index.checked_add(column))
             .ok_or("Donor sample coordinates exceed address space.")?;
-        asset.data.pixel(index)
+        read(index)
     };
     if asset.sampling == crate::registration::Resampling::Cubic {
         return crate::registration::sample_cubic(asset.map, point, [width, height], fetch);
@@ -1046,8 +1058,14 @@ impl Document {
             return self.depth_raster(bounds, [width, height]);
         }
         let key = (bounds, step, view, gain.to_bits());
-        let previous = cache.0.lock().map_err(|_| "Display cache unavailable.")?;
-        let matching = previous.as_ref().filter(|entry| entry.key == key);
+        let mut previous = cache.0.lock().map_err(|_| "Display cache unavailable.")?;
+        if let Some(index) = previous.iter().position(|entry| entry.key == key)
+            && index != 0
+            && let Some(hit) = previous.remove(index)
+        {
+            previous.push_front(hit);
+        }
+        let matching = previous.front().filter(|entry| entry.key == key);
         let path = if view == View::Result {
             self.repair_path().into_iter().cloned().collect()
         } else {
@@ -1086,14 +1104,7 @@ impl Document {
             });
         }
         self.fill_grid(key, [width, height], &damage, &mut pixels)?;
-        // Limit retained display storage even for extreme high-DPI viewports.
-        if pixels.len() <= 4 * 1024 * 1024 {
-            *cache.0.lock().map_err(|_| "Display cache unavailable.")? = Some(Displayed {
-                key,
-                path,
-                pixels: pixels.clone(),
-            });
-        }
+        cache.remember(key, path, &pixels)?;
         Ok(Raster {
             size: [width, height],
             pixels,
@@ -1130,6 +1141,21 @@ impl Document {
         } else {
             None
         };
+        if let View::Aligned {
+            settings,
+            difference: false,
+            ..
+        } = view
+            && let Some((asset, color)) = &prepared.diagnostic
+        {
+            return prepared.aligned_grid(
+                (asset, color),
+                (bounds, step, settings, gain),
+                [width, height],
+                display.as_deref(),
+                pixels,
+            );
+        }
         // Stream consecutive rows from broad paged donors. Sparse edits use small tiles.
         let stripe = if prepared.diagnostic.is_some()
             || prepared.repairs.iter().any(|r| {
@@ -1184,17 +1210,7 @@ impl Document {
                             .saturating_mul(width)
                             .saturating_add(x.saturating_add(column));
                         let target = pixels.get_mut(index).ok_or("Invalid preview pixel.")?;
-                        let color = crate::color::display_sample(
-                            display.as_deref(),
-                            color.map(|value| value * gain),
-                        )?;
-                        let [red, green, blue] = color.map(|value| {
-                            (value.clamp(0.0, 1.0) * 255.0)
-                                .round()
-                                .to_u8()
-                                .unwrap_or_default()
-                        });
-                        *target = [red, green, blue, 255];
+                        *target = display_pixel(display.as_deref(), color, gain)?;
                     }
                 }
             }
@@ -1203,7 +1219,70 @@ impl Document {
     }
 }
 
+/// Convert one preview sample after applying the viewer's exposure.
+/// # Errors
+/// Returns an invalid display profile conversion.
+fn display_pixel(
+    display: Option<&TransformF32Executor>,
+    color: Pixel,
+    gain: f32,
+) -> Result<[u8; 4], String> {
+    let color = crate::color::display_sample(display, color.map(|value| value * gain))?;
+    let [red, green, blue] = color.map(|value| {
+        (value.clamp(0.0, 1.0) * 255.0)
+            .round()
+            .to_u8()
+            .unwrap_or_default()
+    });
+    Ok([red, green, blue, 255])
+}
+
 impl Preparation<'_> {
+    /// Render immutable source bands independently, without reading the base.
+    /// # Errors
+    /// Returns invalid coordinates, failed reads or color conversion errors.
+    fn aligned_grid(
+        &self,
+        (asset, color): (&Asset, &Color),
+        (bounds, step, settings, gain): (Bounds, usize, Settings, f32),
+        [width, height]: [usize; 2],
+        display: Option<&TransformF32Executor>,
+        pixels: &mut [[u8; 4]],
+    ) -> Result<(), String> {
+        // No edits or base pixels contribute to the source pane. Use the
+        // same sampler and color transforms as the full-size compositor.
+        let render = |band: usize, rows: &mut [[u8; 4]]| -> Result<(), String> {
+            let mut read = asset.data.reader();
+            for (row, line) in rows.chunks_mut(width).enumerate() {
+                let y = real(
+                    bounds
+                        .y()
+                        .saturating_add(band.saturating_add(row).saturating_mul(step)),
+                )?;
+                for (column, target) in line.iter_mut().enumerate() {
+                    let x = real(bounds.x().saturating_add(column.saturating_mul(step)))?;
+                    let point = source_point(settings, [x, y]);
+                    let rgb = match sample_donor(asset, point, &mut read)? {
+                        Some(raw) => self.output.encode(color.linear(raw)?)?,
+                        None => [0.0; 3],
+                    };
+                    *target = display_pixel(display, rgb, gain)?;
+                }
+            }
+            Ok(())
+        };
+        if cfg!(not(target_family = "wasm")) && pixels.len() >= 128 * 1024 {
+            use rayon::prelude::*;
+            // At most 16 independent page caches, even on large hosts.
+            let lines = height.div_ceil(16);
+            return pixels
+                .par_chunks_mut(lines.saturating_mul(width))
+                .enumerate()
+                .try_for_each(|(band, rows)| render(band.saturating_mul(lines), rows));
+        }
+        render(0, pixels)
+    }
+
     /// Evaluate a sample that does not depend on pixels in neighboring tiles.
     /// # Errors
     /// Returns an unavailable page or a color conversion failure.
@@ -1230,9 +1309,66 @@ impl Preparation<'_> {
     }
 }
 
-/// One bounded raster per pane, owned by the editor, never serialized with the workfile.
+/// A pane's most recent grids, never serialized with the workfile.
 #[derive(Debug, Default)]
-pub(super) struct DisplayCache(Mutex<Option<Displayed>>);
+pub(super) struct DisplayCache(Mutex<VecDeque<Displayed>>);
+
+impl DisplayCache {
+    /// Keep only the current composite and Before image. Immutable registered
+    /// sources can reuse both zoom and fitted grids across changes of focus plane.
+    /// # Errors
+    /// Returns an unavailable display cache.
+    fn remember(
+        &self,
+        key: (Bounds, usize, View, u32),
+        path: Vec<Arc<Repair>>,
+        pixels: &[[u8; 4]],
+    ) -> Result<(), String> {
+        let mut grids = self.0.lock().map_err(|_| "Display cache unavailable.")?;
+        if matches!(
+            key.2,
+            View::Aligned {
+                difference: false,
+                ..
+            }
+        ) {
+            // Bound both tiny thumbnails and large displays (64 MiB of RGBA).
+            const LIMIT: usize = 16 * 1024 * 1024;
+            if pixels.len() > LIMIT {
+                return Ok(());
+            }
+            let mut used = pixels.len();
+            grids.truncate(15);
+            grids.retain(|entry| {
+                if entry.key == key
+                    || !matches!(
+                        entry.key.2,
+                        View::Aligned {
+                            difference: false,
+                            ..
+                        }
+                    )
+                {
+                    return false;
+                }
+                used = used.saturating_add(entry.pixels.len());
+                used <= LIMIT
+            });
+        } else {
+            if pixels.len() > 4 * 1024 * 1024 {
+                return Ok(());
+            }
+            grids.clear();
+        }
+        grids.push_front(Displayed {
+            key,
+            path,
+            pixels: pixels.to_vec(),
+        });
+        drop(grids);
+        Ok(())
+    }
+}
 
 /// Cache identity includes the immutable repair prefix, crop, stride, view and display gain.
 #[derive(Debug)]

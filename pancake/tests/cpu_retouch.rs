@@ -2088,3 +2088,144 @@ fn selective_detail_respects_the_smallest_scales() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// A broad dab must recover the entire focused antenna and its dark margins,
+/// even where the stack is already fairly sharp, without copying a soft foreground.
+/// # Errors
+/// Returns residual halos, lost highlights or damage to the sharp foreground.
+#[test]
+fn selective_detail_recovers_antenna_and_protects_foreground() -> Result<(), String> {
+    let mut stack = [0.02; 25];
+    let mut source = stack;
+    stack[2..7].copy_from_slice(&[0.065, 0.38, 0.42, 0.38, 0.065]);
+    source[2..7].copy_from_slice(&[0.02, 0.42, 0.46, 0.42, 0.02]);
+    stack[15..18].fill(0.7);
+    source[12..21].copy_from_slice(&[0.04, 0.09, 0.17, 0.26, 0.3, 0.26, 0.17, 0.09, 0.04]);
+    let result = selective_stroke(&stack, &source, None, None)?;
+    for ((&before, &target), &after) in stack.iter().zip(&source).zip(&result).take(8) {
+        if (after - target).abs() > 0.2_f32.mul_add((before - target).abs(), 1e-6) {
+            return Err(format!("Incomplete antenna repair: {result:?}"));
+        }
+    }
+    if result.get(12..) != stack.get(12..) {
+        return Err(format!("Copied defocused foreground: {result:?}"));
+    }
+    Ok(())
+}
+
+/// Switching between two originals should not resample either display grid.
+/// # Errors
+/// Returns a stale frame, a lost zoom crop or extra reads from a paged original.
+#[test]
+fn retouch_comparison_reuses_recent_sources_at_both_scales() -> Result<(), String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let image = Arc::new(RgbImage::new(512, 256, vec![0.25; 512 * 256 * 3])?);
+    let mut document = Document::with_encoding(
+        Arc::clone(&image),
+        Bounds::new(0, 0, 512, 256)?,
+        Encoding::Linear,
+    )?;
+    let near = document.add_backed(
+        "Photo",
+        Affine::IDENTITY,
+        Encoding::Linear,
+        [512, 256],
+        None,
+        Box::new(CountedOriginal(Arc::clone(&reads))),
+    )?;
+    let far = document.add_with_encoding("Photo", image, Affine::IDENTITY, Encoding::Linear)?;
+    let mut editor = pancake::retouch::Editor::new(document);
+    let detail = Bounds::new(100, 100, 90, 90)?;
+    for (donor, byte) in [(near, 191), (far, 64), (near, 191)] {
+        editor.pin(donor)?;
+        for region in [None, Some(detail)] {
+            let (_, raster) = editor.comparison_preview([256, 128], region)?;
+            if raster.size
+                != if region.is_some() {
+                    [90, 90]
+                } else {
+                    [256, 128]
+                }
+                || raster.pixels.iter().any(|p| *p != [byte, byte, byte, 255])
+            {
+                return Err("Stale source or scale".into());
+            }
+        }
+        if donor == far {
+            reads.store(0, Ordering::Relaxed);
+        }
+    }
+    if reads.load(Ordering::Relaxed) != 0 {
+        return Err("Revisiting a recent source reread the full image".into());
+    }
+    Ok(())
+}
+
+/// A cold parallel preview must use the exact registered samples, including
+/// uncovered margins and incomplete final bands.
+/// # Errors
+/// Returns an inconsistent preview or sampling error.
+#[test]
+fn large_comparison_matches_registered_donor() -> Result<(), String> {
+    use num_traits::ToPrimitive as _;
+    let size = [607, 451];
+    let bounds = Bounds::new(0, 0, size[0], size[1])?;
+    let base = Arc::new(RgbImage::new(size[0], size[1], vec![0.5; 607 * 451 * 3])?);
+    let mut document = Document::with_encoding(base, bounds, Encoding::Linear)?;
+    let data = (0..607 * 451)
+        .flat_map(|index: usize| {
+            let byte = u8::try_from(index % 251).unwrap_or_default();
+            [f32::from(byte) / 255.0; 3]
+        })
+        .collect();
+    let donor = document.add_with_encoding(
+        "Registered",
+        Arc::new(RgbImage::new(size[0], size[1], data)?),
+        (
+            Transform::from(Affine::from_matrix([[1.0, 0.0, -2.3], [0.0, 1.0, 1.25]])?),
+            Resampling::Cubic,
+        ),
+        Encoding::Linear,
+    )?;
+    let mut editor = pancake::retouch::Editor::new(document);
+    editor.pin(donor)?;
+    let (_, raster) = editor.comparison_preview([607, 451], None)?;
+    for y in [0_u16, 31, 32, 224, 448, 450] {
+        for x in [0_u16, 3, 250, 606] {
+            let sample = editor
+                .document()
+                .donor_sample(donor, [f32::from(x), f32::from(y)])?
+                .unwrap_or_default();
+            let byte = (255.0 * sample[0])
+                .round()
+                .to_u8()
+                .ok_or("Invalid sample")?;
+            let index = usize::from(y)
+                .saturating_mul(607)
+                .saturating_add(usize::from(x));
+            if raster.pixels.get(index) != Some(&[byte, byte, byte, 255]) {
+                return Err(format!("Wrong registered pixel at {x},{y}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The middle of a narrow, evenly colored antenna has no one-pixel contrast.
+/// Two stronger boundaries on opposite sides still identify it as part of the repair.
+/// # Errors
+/// Returns an incomplete or hollow repair.
+#[test]
+fn selective_detail_fills_a_resolved_ridge() -> Result<(), String> {
+    let stack = [0.02, 0.02, 0.075, 0.38, 0.38, 0.38, 0.075, 0.02, 0.02];
+    let source = [0.02, 0.02, 0.02, 0.42, 0.42, 0.42, 0.02, 0.02, 0.02];
+    let result = selective_stroke(&stack, &source, None, None)?;
+    if result
+        .get(3..6)
+        .is_none_or(|ridge| ridge.iter().any(|&v| v < 0.41))
+    {
+        return Err(format!("Hollow ridge: {result:?}"));
+    }
+    Ok(())
+}

@@ -59,7 +59,7 @@ pub struct LiveView {
 }
 
 impl LiveView {
-    /// Begin following the stack and leave source inspection.
+    /// Begin following the stack.
     /// # Errors
     /// Returns an invalid workspace binding.
     pub fn begin(
@@ -68,7 +68,6 @@ impl LiveView {
         settings: JobSettings,
     ) -> UiResult<Self> {
         presentation::live_mode(window, Some(LiveMode::Follow))?;
-        presentation::close_inspection(window)?;
         text(
             window,
             "live-caption",

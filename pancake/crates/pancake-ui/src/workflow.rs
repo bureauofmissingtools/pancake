@@ -13,32 +13,19 @@ pub struct Actions {
     pub start: bool,
     /// The selected retained result can be exported.
     pub export: bool,
-    /// Source selection can be edited in the source list.
-    pub select_all: bool,
-    /// At least one selected source can be removed.
-    pub remove: bool,
     /// Result view controls can be shown outside live inspection.
     pub result_views: bool,
 }
 
 /// Resolve shared actions from visible workspace state.
 #[must_use]
-pub const fn actions(
-    sources: usize,
-    selection: usize,
-    has_result: bool,
-    running: bool,
-    live: bool,
-) -> Actions {
-    let has_sources = sources > 0;
+pub const fn actions(sources: usize, has_result: bool, running: bool, live: bool) -> Actions {
     let result_views = has_result && !live;
     let export = result_views && !running;
     Actions {
         edit: !running,
         start: sources > 1 && !running,
         export,
-        select_all: has_sources && !running,
-        remove: selection > 0 && !running,
         result_views,
     }
 }

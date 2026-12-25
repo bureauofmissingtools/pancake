@@ -35,8 +35,8 @@ enum Scope {
     Retouch,
     /// Save the active project, including when a workspace field has focus.
     SaveProject,
-    /// Close the active project tab, including when a workspace field has focus.
-    CloseProject,
+    /// Navigate or close project tabs, including when a workspace field has focus.
+    ProjectTab,
     /// Request closure of the desktop window through its unsaved-work checks.
     #[cfg(not(target_family = "wasm"))]
     CloseWindow,
@@ -49,6 +49,10 @@ enum Scope {
 enum Chord {
     /// A key with no required modifiers.
     Plain,
+    /// Physical Control on every platform, including macOS.
+    Control,
+    /// Physical Control together with Shift.
+    ControlShift,
     /// Command on Apple platforms, Control elsewhere.
     Primary,
     /// The primary modifier together with Shift.
@@ -105,6 +109,8 @@ impl Shortcut {
     ) -> ShortcutMatcher<Option<&'static Self>> {
         let modifiers = match self.chord {
             Chord::Plain => Modifiers::empty(),
+            Chord::Control => Modifiers::CONTROL,
+            Chord::ControlShift => Modifiers::CONTROL | Modifiers::SHIFT,
             Chord::Primary => primary,
             Chord::PrimaryShift => primary | Modifiers::SHIFT,
         };
@@ -126,9 +132,10 @@ impl Shortcut {
         };
         let prefix = match self.chord {
             Chord::Plain => "",
+            Chord::Control | Chord::ControlShift => "Ctrl+",
             Chord::Primary | Chord::PrimaryShift => primary,
         };
-        let shift = if matches!(self.chord, Chord::PrimaryShift) {
+        let shift = if matches!(self.chord, Chord::PrimaryShift | Chord::ControlShift) {
             "Shift+"
         } else {
             ""
@@ -174,7 +181,7 @@ impl Trigger {
 const SHORTCUTS: &[Shortcut] = {
     use Chord::{Plain, Primary, PrimaryShift};
     use Scope::{
-        ClosePreferences, CloseProject, OpenPreferences, ShortcutHelp, StackHistory, Viewer,
+        ClosePreferences, OpenPreferences, ProjectTab, ShortcutHelp, StackHistory, Viewer,
         Workspace,
     };
     use Trigger::{Character, Named};
@@ -223,9 +230,23 @@ const SHORTCUTS: &[Shortcut] = {
             &[Character('e')],
         ),
         Shortcut::new(
+            "next-project-tab",
+            "Next project tab",
+            ProjectTab,
+            Chord::Control,
+            &[Named(NamedKey::Tab)],
+        ),
+        Shortcut::new(
+            "previous-project-tab",
+            "Previous project tab",
+            ProjectTab,
+            Chord::ControlShift,
+            &[Named(NamedKey::Tab)],
+        ),
+        Shortcut::new(
             "close-project-tab",
             "Close project tab",
-            CloseProject,
+            ProjectTab,
             Primary,
             &[Character('w')],
         ),
@@ -301,8 +322,8 @@ pub(super) fn connect(window: &ComponentInstance) -> Result<(), Box<dyn Error>> 
     ] {
         let rows: Vec<_> = SHORTCUTS
             .iter()
-            // Browsers can reserve the tab close chord before it reaches the workspace.
-            .filter(|shortcut| !cfg!(target_family = "wasm") || shortcut.scope != Scope::CloseProject)
+            // Browsers can reserve project tab chords before they reach the workspace.
+            .filter(|shortcut| !cfg!(target_family = "wasm") || shortcut.scope != Scope::ProjectTab)
             .filter(|shortcut| (shortcut.scope == Scope::Viewer) == viewer)
             .map(Shortcut::help_row)
             .collect();
@@ -375,7 +396,7 @@ pub fn pressed(
                     && matches!(window.get_property("can-undo-stack"), Ok(Value::Bool(true))))
         }
         Scope::Retouch => retouch() && !is_editing(),
-        Scope::SaveProject | Scope::CloseProject => workspace_active(),
+        Scope::SaveProject | Scope::ProjectTab => workspace_active(),
         #[cfg(not(target_family = "wasm"))]
         Scope::CloseWindow => true,
         Scope::Viewer => false,

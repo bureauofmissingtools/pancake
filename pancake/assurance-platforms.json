@@ -72,14 +72,14 @@
       "cfg(target_family=\"wasm\")": 1
     },
     "src/preview/resize.rs": {
-      "cfg(not(target_family=\"wasm\"))": 4
+      "cfg(not(target_family=\"wasm\"))": 5
     },
     "src/preview/source.rs": {
       "cfg(not(target_family=\"wasm\"))": 3
     },
     "src/preview.rs": {
       "cfg(all(test,not(target_family=\"wasm\")))": 1,
-      "cfg(not(target_family=\"wasm\"))": 2
+      "cfg(not(target_family=\"wasm\"))": 4
     },
     "src/project.rs": {
       "cfg(not(target_family=\"wasm\"))": 3,
@@ -130,6 +130,9 @@
       "cfg!(target_family=\"wasm\")": 3,
       "cfg(not(target_family=\"wasm\"))": 4,
       "cfg(target_family=\"wasm\")": 2
+    },
+    "src/retouch/render.rs": {
+      "cfg!(not(target_family=\"wasm\"))": 1
     },
     "src/retouch/restack.rs": {
       "cfg(not(target_family=\"wasm\"))": 1

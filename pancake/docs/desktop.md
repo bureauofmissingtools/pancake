@@ -100,7 +100,8 @@ the files already saved in place. A completed stack is available
 to export even if it used fallback alignment or could not find a common crop.
 Batch shows those warnings beside the bracket. If a file prevents a stack,
 Batch names it and proceeds to the next bracket. Use **Relink originals…**
-for missing photos. Fix the bracket or exclude the unreadable source, then use **Retry** to queue it with its current photos and settings.
+for missing photos. Fix the bracket or remove the unreadable frame from the
+filmstrip, then use **Retry** to queue it with its current photos and settings.
 Click **Resume batch** when it is paused.
 [CLI batch commands](cli.md#work-with-projects-and-queues)
 
@@ -134,16 +135,16 @@ press Escape to close a menu or dialog. Press ? to open the shortcut list.
 Hover over a button to see its name. Screen readers announce the same names
 in the desktop and browser workspaces, including for icon-only buttons.
 
+Press **Ctrl+Tab** for the project tab to the right or **Ctrl+Shift+Tab** for
+the tab to the left. At either end, navigation wraps around. Use Control
+on macOS too.
+
 In the desktop app, press **Ctrl+W** (**Cmd+W** on macOS) to close the selected
 project tab. Press **Ctrl+Shift+W** (**Cmd+Shift+W** on macOS) to close the
 window and all its project tabs. Pancake asks for confirmation even if every
 project is saved. Choose **Keep working** or press Escape to leave the tabs
 open. Once you confirm, the tabs won’t reopen on the next launch. Saved project
 files and queued stacks are kept.
-
-In **Inspect source**, focus the image and use the arrow keys to inspect a
-pixel. Hold Shift to move farther. The viewer announces the selected original
-and the source position.
 
 **Open project…** also opens older settings saved as JSON. Use
 **Save project…** to save the opened bracket as a Pancake project.
@@ -165,10 +166,15 @@ in can look softer than the finished image.
 and records alignment outcomes. If a file
 cannot be read, use **Exclude and retry** to rerun with the other originals. Relink or replace the unreadable photo if you need it in the stack.
 When a fit is uncertain, Pancake shows the placement it used. Auto can use a
-nearby verified frame's placement across a short gap. On the finished result,
+nearby verified frame's placement across a short gap. On long Parfait stacks
+with automatic reference selection, Pancake can check up to two later frames to
+recover a missing placement. The blend keeps your chosen order. On the finished result,
 the status below the viewer summarizes alignment or coverage findings.
-**Preview through frame** tells you which frames the displayed image
-includes. Click **Hold preview** to freeze the image or click a thumbnail to pin
+**Partial blend** shows how many frames or groups the image includes.
+An area can look softer until its sharpest source arrives and the final
+contrast pass runs. **Check alignment** means at least one included frame
+has an unverified placement. Check thin edges for doubling in the result.
+Click **Hold preview** to freeze the image or click a thumbnail to pin
 that source. Use **Back to live** to catch up or open the finished result.
 **Pause** pauses processing at the next safe boundary. When the finished stack
 is selected, use **Export result…** or **Stack again** in the Stack inspector.
@@ -203,7 +209,7 @@ magnitude, speed, and pivot. Wiggle exports support results up to about
 8.4 megapixels per frame. Use an image viewer with animated PNG support to play
 the export.
 
-A result with retained source inspection also offers **Source attribution**.
+When a result retains per-pixel source data, you can export **Source attribution**.
 Its 16-bit RGB data PNG records the dominant frame for each output pixel,
 Parfait's contribution weights when available, and the registration back to
 the ordered originals. Read the raw samples and embedded PNG metadata to use
@@ -233,16 +239,6 @@ preview estimates newly exposed background from visible parts of the photo.
 Use the export sheet to choose the fused image or one of its available
 diagnostics.
 
-For a selected **Parfait** stack, click **Inspect source**
-in the toolbar. Hover over the stack on the left to see the original
-frame and corresponding point on the right. Parfait shows the frame with
-the largest blend weight and its percentage. When you stack in slabs, Parfait
-adds the contributions of an original that appears in more than one slab.
-These percentages describe the underlying pixel blend. They exclude the
-final adjustments to soft detail and grain.
-Zoom in on the stack and drag to pan both views together. The inspector
-is available when its source-tracking data fits in the working memory budget.
-
 ## Browse sources and adjust the workspace
 
 The filmstrip shows source frames in processing order. Hover over a thumbnail
@@ -251,33 +247,30 @@ returns to the previous image 100 ms after you move off the thumbnails. Use the
 arrow keys to step through frames.
 
 Pancake prepares nearby photographs in the background at the size they
-occupy on your display. When you move faster than new images can load, the
-viewer keeps the last photograph and its filename together. Zooming past
+occupy on your display. You can hover before a thumbnail appears. If the
+photo is still loading, the viewer names the frame under the pointer and
+shows it as soon as the preview is ready. Recently viewed thumbnails stay
+available when you scroll back. Zooming past
 **Fit** loads more detail for the area in view. Stacking and export still
 use the full originals.
 
 Point at a detail in a source, live preview or result and scroll to zoom in or out around
 that point. A wheel step changes zoom by about 4%. Scroll lightly on a trackpad
-for finer adjustments. Drag to pan. **Fit** recenters the image.
+for finer adjustments. Drag to pan. Use the controls in the lower-right corner
+of the viewer. **Fit** recenters the whole image, **1:1** shows actual pixels,
+and **−** and **+** change the magnification.
 
 Click to select one frame, Shift-click to select a range, or Ctrl-click
 (Command-click on macOS) to add or remove individual frames. Shift-click back
 toward the anchor to shorten a range. To deselect a block, toggle off one end
-and Shift-click the other. Use **Files** to see the full list and remove the
-selected frames.
-
-The filmstrip names excluded frames and shows how many of the loaded frames
-are included. In **Source files**, clear a frame’s checkbox to exclude it.
-Use **Include** or **Exclude** to change several frames at once.
+and Shift-click the other. To remove a frame from the project, right-click
+its thumbnail and choose **Remove source**. The filmstrip marks excluded
+frames and shows how many frames are included.
 
 **Start stack** uses all included frames by default. When two or more frames
 are highlighted, choose **Stack all frames** or the option showing the number
 of selected frames. The selection applies to this render and leaves the
 project’s inclusions and order intact.
-
-Move selected frames earlier or later as a group, or move them to either end
-of the focus sweep. Their relative order and selection carry over. Use
-**Reverse** to flip the whole sweep. These commands change processing order.
 
 **Align images** is checked by default. Pancake uses shared detail to choose a
 geometric model for each frame and refines the fit at high precision. **Crop to
@@ -331,11 +324,12 @@ brackets can have intentional differences in brightness.
    finished image.
 
 **Choose what to copy.** Hover over a brush icon in the top bar to see its
-name. **Detail** starts selected. It compares fine features and their
-surroundings in both panes, then paints where the source looks sharper.
-For example, brush across an insect’s eye to recover sharper facets while
-keeping those already in focus. Weak or conflicting detail may produce
-little or no change.
+name. **Detail** starts selected. It compares the edges in both panes.
+Where a narrow feature is clearly sharper in the source, Detail can copy
+the source color and brightness across the feature and its edges. Try
+brushing over an antenna against a dark background. The brush can restore
+its outline while protecting nearby parts of the stack that are sharper
+than the source. Weak or conflicting detail may produce little or no change.
 
 Choose **Texture** to transfer fine detail even where the source is softer,
 while keeping the result’s local shading. Detail, Texture and Blend edges
@@ -369,10 +363,12 @@ outline. **Refine** previews feathering at the displayed radius. Apply the
 feather, grow or shrink the area, or cancel. **Export mask…** uses the
 committed selection. **Clear** removes it.
 
-**Work from the keyboard.** Focus the viewer, move the brush with the arrow
-keys and press Enter to start and finish a stroke. Escape cancels it.
-Use **[** and **]** for brush size and Shift+Up or Shift+Down to browse
-frames. The Undo and Redo arrows are on the right of the brush bar.
+**Work from the keyboard.** Focus the viewer. Left or Up selects the previous
+original in the filmstrip. Right or Down selects the next one. Use Alt+arrows
+(Option+arrows on Mac) to position the brush. Press Enter to start a stroke,
+use the arrow keys to paint, then press Enter to finish or Escape to cancel.
+Use **[** and **]** for brush size. The Undo and Redo arrows are on the
+right of the brush bar.
 Use Ctrl+Z or Cmd+Z to undo and add Shift to redo. Press **?** for
 shortcuts. **Versions** lets you name and revisit revisions.
 

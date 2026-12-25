@@ -53,7 +53,7 @@ const SOURCE_WIDTH: u32 = 384;
 /// Each source fits within the real test canvas at native resolution.
 const SOURCE_HEIGHT: u32 = 256;
 
-/// Dispatch actual modifier clicks, then remove exactly the resulting selection.
+/// Dispatch actual modifier clicks and verify selection membership.
 /// # Errors
 /// Returns a rendering, input, or source selection error.
 #[test]
@@ -123,10 +123,18 @@ fn exercise_scrolled_strip(
         })?;
     let _painted = paint_strip(&workspace, adapter)?;
     wait_for_thumbnails(&workspace, receive, 10..19)?;
-    if picture_width(&thumbnail(&workspace, 0)?)? != 0 {
-        return Err("Scrolling did not evict the first thumbnail.".into());
+    // Repaint both directions without draining any queued decoder callbacks.
+    for (delta_x, first) in [(1090.0, 0), (-1090.0, 10)] {
+        let _scroll =
+            workspace
+                .window()
+                .dispatch_event_with_result(WindowEvent::PointerScrolled {
+                    position: TILES[0_usize],
+                    delta_x,
+                    delta_y: 0.0,
+                })?;
+        check_strip_tiles(&workspace, adapter, first)?;
     }
-    check_strip_tiles(&workspace, adapter, 10)?;
     hover(&workspace, TILES[1_usize])?;
     if workspace.get_property("hovered-source")? != 11_i32.into() {
         return Err("A scrolled tile hovered the wrong source.".into());
@@ -258,7 +266,7 @@ fn check_hidden_strip(
     Ok(())
 }
 
-/// Exercise a stable range anchor, toggle off a range, and remove the remaining group.
+/// Exercise a stable range anchor, toggle off a range, and clear the remaining selection.
 /// # Errors
 /// Returns a filesystem, workspace, or input dispatch error.
 fn exercise_modifier_clicks() -> Result<(), Box<dyn Error>> {
@@ -296,14 +304,7 @@ fn exercise_modifier_clicks() -> Result<(), Box<dyn Error>> {
     click(&workspace, 2, &[Key::Control])?;
     click(&workspace, 1, &[Key::Shift])?;
     check_selection(&workspace, &[0, 3])?;
-    let _removed = workspace.invoke("remove-selected-sources", &[])?;
-    let Value::Model(frames) = workspace.get_property("frames")? else {
-        return Err("No source list was published.".into());
-    };
-    let names: Vec<_> = frames.iter().collect();
-    if names != [Value::String("1.png".into()), Value::String("2.png".into())] {
-        return Err(format!("Remove kept the wrong frames: {names:?}.").into());
-    }
+    click(&workspace, 3, &[Key::Control])?;
     click(&workspace, 0, &[Key::Control])?;
     check_selection(&workspace, &[])?;
     workspace.hide()?;
@@ -663,10 +664,7 @@ fn exercise_cpu_retry(
     {
         return Err("GPU initialization failure had no recovery action or diagnostics.".into());
     }
-    drop(workspace.invoke(
-        "edit-source-order",
-        &[Value::String("toggle".into()), 1_i32.into()],
-    )?);
+    drop(workspace.invoke("exclude-failed-source", &[1_i32.into()])?);
     drop(workspace.invoke("retry-cpu", &[])?);
     wait_for_stack_result(&workspace, receive, "Stack complete")?;
     if workspace.get_property("device-index")? != 2_i32.into()
@@ -715,6 +713,29 @@ fn exercise_cpu_retry(
     Ok(())
 }
 
+/// A matching ordinal alone must never promote a thumbnail to the viewer.
+/// # Errors
+/// Returns a binding failure or an undersized image on the canvas.
+fn reject_undersized_hover(workspace: &ComponentInstance) -> Result<(), Box<dyn Error>> {
+    let Value::Model(thumbnails) = workspace.get_property("thumbnails")? else {
+        return Err("No filmstrip photos were published.".into());
+    };
+    let Value::Struct(mut thumbnail) = thumbnails
+        .row_data(1)
+        .ok_or("The second thumbnail is missing.")?
+    else {
+        return Err("Expected a real thumbnail raster.".into());
+    };
+    thumbnail.set_field("index".into(), 1_i32.into());
+    workspace.set_property("hover-preview", Value::Struct(thumbnail))?;
+    workspace.set_property("hovered-source", 1_i32.into())?;
+    if workspace.get_property("showing-hover")? != false.into() {
+        return Err("A thumbnail replaced a screen-resolution preview.".into());
+    }
+    workspace.set_property("hovered-source", (-1_i32).into())?;
+    Ok(())
+}
+
 /// Only qualified previews reach the canvas, with Stackroom's hover timing.
 /// # Errors
 /// Returns a preview, timer, or input dispatch error.
@@ -746,21 +767,7 @@ fn exercise_previews() -> Result<(), Box<dyn Error>> {
     })?;
     exercise_fast_source_navigation(&workspace, &adapter, &receive)?;
 
-    let Value::Model(thumbnails) = workspace.get_property("thumbnails")? else {
-        return Err("No filmstrip photos were published.".into());
-    };
-    let Value::Struct(mut thumbnail) = thumbnails
-        .row_data(1)
-        .ok_or("The second thumbnail is missing.")?
-    else {
-        return Err("Expected a real thumbnail raster.".into());
-    };
-    thumbnail.set_field("index".into(), 1_i32.into());
-    workspace.set_property("hover-preview", Value::Struct(thumbnail))?;
-    workspace.set_property("hovered-source", 1_i32.into())?;
-    check_view(&workspace, &adapter, COLORS[0_usize])?;
-    workspace.set_property("hovered-source", (-1_i32).into())?;
-
+    reject_undersized_hover(&workspace)?;
     hover(&workspace, TILES[1_usize])?;
     until(&receive, || {
         Ok(picture_width(&workspace.get_property("hover-preview")?)? == SOURCE_WIDTH)
@@ -770,16 +777,21 @@ fn exercise_previews() -> Result<(), Box<dyn Error>> {
 
     // Keep worker publications queued while the pointer moves to another tile.
     hover(&workspace, TILES[2_usize])?;
-    check_view(&workspace, &adapter, COLORS[1_usize])?;
-    check_filename(&workspace, "1.png")?;
+    check_filename(&workspace, "2.png")?;
+    if workspace.get_property("showing-hover")? != false.into() {
+        return Err("A pending hover still showed the previous frame.".into());
+    }
     hover(&workspace, TILES[3_usize])?;
-    check_view(&workspace, &adapter, COLORS[1_usize])?;
+    if workspace.get_property("showing-hover")? != false.into() {
+        return Err("An obsolete hover returned during a second pointer move.".into());
+    }
     until(&receive, || {
         let name = workspace.get_property("viewed-source-name")?;
         if name == Value::String("2.png".into()) {
             return Err("A superseded hover replaced the visible preview.".into());
         }
-        Ok(name == Value::String("3.png".into()))
+        Ok(name == Value::String("3.png".into())
+            && workspace.get_property("showing-hover")? == true.into())
     })?;
     check_view(&workspace, &adapter, COLORS[3_usize])?;
     check_selection(&workspace, &[0])?;
@@ -795,7 +807,10 @@ fn exercise_previews() -> Result<(), Box<dyn Error>> {
 
     hover(&workspace, TILES[1_usize])?;
     until(&receive, || {
-        Ok(workspace.get_property("viewed-source-name")? == Value::String("1.png".into()))
+        Ok(
+            workspace.get_property("viewed-source-name")? == Value::String("1.png".into())
+                && workspace.get_property("showing-hover")? == true.into(),
+        )
     })?;
     click(&workspace, 2, &[])?;
     check_selection(&workspace, &[2])?;

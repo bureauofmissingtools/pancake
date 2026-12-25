@@ -18,7 +18,7 @@ use crate::result_view::{DepthEstimator, DepthMap};
 use crate::runtime::SelectedRuntime;
 
 use super::quality::Quality;
-use super::registration::{Alignment, FrameAdmission, NormalizedFrame, SourceMap};
+use super::registration::{Alignment, FrameAdmission, Lookahead, NormalizedFrame, SourceMap};
 use super::{Activity, JobControl, JobError, JobSnapshot, JobState, LivePreview, Stage};
 
 use inspection::{Inspection, SlabWeights};
@@ -825,13 +825,17 @@ impl<Load: AsyncFnMut(usize) -> Result<Original, String>> Originals<'_, Load> {
                 self.device,
                 index,
                 image,
-                self.control,
                 FrameAdmission {
                     budget: self.plan.registration_bytes,
                     retain_input: self.retain_input,
                     warp_resident: matches!(accumulator, Accumulator::Parfait(_)),
                     allow_partial: accumulator.accepts_partial_coverage(),
                     readback,
+                },
+                Lookahead {
+                    frames: self.frames,
+                    control: self.control,
+                    color: &self.color,
                 },
             )
             .await?;
@@ -1163,7 +1167,17 @@ async fn preflight(
         };
         control.checkpoint_async(stage).await?;
         alignment
-            .check(device, index, image.clone(), budget, control)
+            .check(
+                device,
+                index,
+                image.clone(),
+                Lookahead {
+                    frames,
+                    control,
+                    color: &color,
+                },
+                budget,
+            )
             .await?;
         let map = alignment.last_transform();
         let sampling = map.map(|map| (map, settings.alignment_resampling).into());
