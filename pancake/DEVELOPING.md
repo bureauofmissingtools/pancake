@@ -165,10 +165,12 @@ with the keyboard, select a stacking method, check frames, and start a
 stack. Check that focus stays visible and that progress, completion, and an
 invalid setting are announced. Switch between projects with Ctrl+Tab and
 Ctrl+Shift+Tab on desktop and the arrow keys on focused tabs in Chromium.
-Verify the zoom commands work with the keyboard. Open Retouch, check that
-Detail is selected and paint a stroke with Enter and the arrow keys. Undo
-and redo the stroke, then export the edited revision. Confirm the saved path
-is announced and Escape restores focus to the invoking control. Verify that
+Verify the zoom commands work with the keyboard. Open Retouch and check
+that Detail is selected. Verify all four arrow keys browse the filmstrip.
+Position the brush with Alt+arrows (Option+arrows on Mac). Press Enter,
+paint with the arrow keys and press Enter again to finish. Undo and redo
+the stroke, then export the edited revision. Confirm the saved path is
+announced and Escape restores focus to the invoking control. Verify that
 excluded frames and the pinned repair source have distinguishable states.
 
 GitHub Actions caches compiled dependencies by the dispatched source's Cargo

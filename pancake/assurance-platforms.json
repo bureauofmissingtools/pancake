@@ -131,6 +131,9 @@
       "cfg(not(target_family=\"wasm\"))": 4,
       "cfg(target_family=\"wasm\")": 2
     },
+    "src/retouch/render.rs": {
+      "cfg!(not(target_family=\"wasm\"))": 1
+    },
     "src/retouch/restack.rs": {
       "cfg(not(target_family=\"wasm\"))": 1
     },

@@ -310,6 +310,9 @@ Brush gestures can include `hardness`, `flow`, `opacity` and `spacing` as
 percentages, and `radius` in image pixels for detail or healing. A brush
 stroke without an `effect` uses **Detail** (`selective_detail`). It transfers
 detail where the registered source appears sharper than the current result.
+At a radius of 2 pixels or more, a clearly resolved edge can bring in the
+source color and brightness across a narrow feature. A radius of 1 limits
+the transfer to fine texture.
 For **Texture**, use `"effect":"detail"`. This keeps older recordings
 compatible and lets you copy softer detail deliberately. The other brush
 effects are `pixels` (direct replacement), `seamless`, `lighten`, `darken`,

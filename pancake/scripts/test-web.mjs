@@ -3350,7 +3350,10 @@ test("keyboard Retouch draws a stroke and uses application Undo and Redo", { tim
     }
     assert.match(nodes.find(node => node.role?.value === "slider" && node.name?.value === "Brush size")?.description?.value ?? "", /30 image pixels/);
     await evaluate('control("viewer").click(); id("canvas").focus()');
-    await pressKey(page, "ArrowRight", "ArrowRight", 39);
+    await page("Input.dispatchKeyEvent", {type:"keyDown", code:"AltLeft", key:"Alt", modifiers:1, windowsVirtualKeyCode:18});
+    await pressKey(page, "ArrowRight", "ArrowRight", 39, 1);
+    await page("Input.dispatchKeyEvent", {type:"keyUp", code:"AltLeft", key:"Alt", windowsVirtualKeyCode:18});
+    assert.equal(await evaluate('requests.some(r => r.input?.action === "capture" && r.input.text !== "initial")'), false);
     await pressKey(page, "Enter", "Enter", 13);
     await pressKey(page, "ArrowRight", "ArrowRight", 39);
     await pressKey(page, "Enter", "Enter", 13);
@@ -5704,6 +5707,15 @@ test("Retouch chooses a frame with a single pointer click and browses by keyboar
     await evaluate('reply({type:"retouch-capture-finished", document:frameTest.document, index:1})');
     await evaluate('until(() => control("retouch.source-status")?.textContent.includes("focus-near.png"))');
     await evaluate('control("viewer").click(); id("canvas").focus()');
+    await pressKey(page, "ArrowLeft", "ArrowLeft", 37);
+    await evaluate('until(() => last("retouch-input")?.input.numbers[0] === 0)');
+    assert.equal(await evaluate('last("retouch-input").input.action'), "capture");
+    await evaluate('reply({...frameTest, state:{...frameTest.state, active_capture:0, pinned_donor:"focus-far.png"}})');
+    await evaluate('reply({type:"retouch-capture-finished", document:frameTest.document, index:0})');
+    await pressKey(page, "ArrowDown", "ArrowDown", 40);
+    await evaluate('until(() => last("retouch-input")?.input.numbers[0] === 1)');
+    await evaluate('reply({...frameTest, state:{...frameTest.state, active_capture:1, pinned_donor:"focus-near.png"}})');
+    await evaluate('reply({type:"retouch-capture-finished", document:frameTest.document, index:1})');
     await page("Input.dispatchKeyEvent", {type:"keyDown", code:"ShiftLeft", key:"Shift", modifiers:8, windowsVirtualKeyCode:16});
     await pressKey(page, "ArrowUp", "ArrowUp", 38, 8);
     await page("Input.dispatchKeyEvent", {type:"keyUp", code:"ShiftLeft", key:"Shift", windowsVirtualKeyCode:16});

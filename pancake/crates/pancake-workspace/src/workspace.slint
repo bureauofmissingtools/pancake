@@ -2756,6 +2756,28 @@ component ViewCanvas inherits Rectangle {
                         root.refresh-cursor();
                         return accept;
                     }
+                    if !event.modifiers.control && !event.modifiers.meta
+                        && (event.text == Key.LeftArrow || event.text == Key.RightArrow
+                            || event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                        if root.peeking || root.painting { return accept; }
+                        let forward = event.text == Key.RightArrow || event.text == Key.DownArrow;
+                        if !root.navigation-held && !root.keyboard-drawing && !event.modifiers.alt {
+                            root.next-source(forward ? 1 : -1);
+                            return accept;
+                        }
+                        let step = (event.modifiers.shift ? 12 : 1) / root.zoom;
+                        let dx = event.text == Key.LeftArrow ? -step : event.text == Key.RightArrow ? step : 0;
+                        let dy = event.text == Key.UpArrow ? -step : event.text == Key.DownArrow ? step : 0;
+                        if root.navigation-held {
+                            if !root.fit-mode {
+                                root.manual-x = clamp(root.manual-x + dx, 0, root.frame-width);
+                                root.manual-y = clamp(root.manual-y + dy, 0, root.frame-height);
+                            }
+                        } else {
+                            root.move-keyboard-cursor(dx, dy);
+                        }
+                        return accept;
+                    }
                     if !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt {
                         if event.text == "." || event.text == "\\" {
                             if !root.peeking {
@@ -2773,23 +2795,6 @@ component ViewCanvas inherits Rectangle {
                         }
                         if event.text == "r" && root.can-edit { root.repair("reuse-source", "", root.target-x, root.target-y, 0); return accept; }
                         if event.text == "i" && root.can-edit { root.repair("inspect-repair", "", root.target-x, root.target-y, 0); return accept; }
-                        if event.modifiers.shift && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
-                            root.next-source(event.text == Key.UpArrow ? -1 : 1);
-                            return accept;
-                        }
-                        if event.text == Key.LeftArrow || event.text == Key.RightArrow
-                            || event.text == Key.UpArrow || event.text == Key.DownArrow {
-                            let step = event.modifiers.shift ? 12 / root.zoom : 1 / root.zoom;
-                            let dx = event.text == Key.LeftArrow ? -step : event.text == Key.RightArrow ? step : 0;
-                            let dy = event.text == Key.UpArrow ? -step : event.text == Key.DownArrow ? step : 0;
-                            if root.navigation-held && !root.fit-mode {
-                                root.manual-x = clamp(root.manual-x + dx, 0, root.frame-width);
-                                root.manual-y = clamp(root.manual-y + dy, 0, root.frame-height);
-                            } else if !root.peeking {
-                                root.move-keyboard-cursor(dx, dy);
-                            }
-                            return accept;
-                        }
                         if event.text == Key.Return && root.has-reference && root.can-edit
                             && !root.navigation-held && !root.peeking && !root.painting {
                             if !root.keyboard-cursor { root.move-keyboard-cursor(0, 0); }
@@ -5994,12 +5999,12 @@ export component Workspace inherits Window {
                                     width: min(340px, root.width - 50px);
                                     title: "When the image viewer has focus";
                                     entries: root.retouch-active ? [
-                                        { action: "cursor", label: "Move brush", keys: "Arrows" },
+                                        { action: "cursor", label: "Move brush", keys: "Alt + arrows" },
                                         { action: "paint", label: "Start or finish stroke", keys: "Enter" },
                                         { action: "stop", label: "Cancel or clear selection", keys: "Esc" },
                                         { action: "before", label: "Hold for Before", keys: ". or backslash" },
                                         { action: "size", label: "Size brush", keys: "Wheel or [ ]" },
-                                        { action: "browse", label: "Browse frames", keys: "Shift + wheel / ↑ ↓" },
+                                        { action: "browse", label: "Browse frames", keys: "Arrows / Shift + wheel" },
                                         { action: "pan", label: "Hold to pan or zoom", keys: "Space / Ctrl / Cmd" },
                                         { action: "suggest", label: "Hold to pick best source", keys: "G" },
                                         { action: "inspect", label: "Identify repair at cursor", keys: "I" },
