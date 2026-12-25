@@ -5754,7 +5754,7 @@ dependencies = [
 
 [[package]]
 name = "pancake"
-version = "0.1.0"
+version = "1.1.1"
 dependencies = [
  "bytemuck",
  "bytes",
@@ -5783,7 +5783,7 @@ dependencies = [
 
 [[package]]
 name = "pancake-cli"
-version = "0.1.0"
+version = "1.1.1"
 dependencies = [
  "clap",
  "ctrlc",
@@ -5796,7 +5796,7 @@ dependencies = [
 
 [[package]]
 name = "pancake-gui"
-version = "0.1.0"
+version = "1.1.1"
 dependencies = [
  "atk",
  "dirs",
@@ -5843,7 +5843,7 @@ dependencies = [
 
 [[package]]
 name = "pancake-web"
-version = "0.1.0"
+version = "1.1.1"
 dependencies = [
  "js-sys",
  "pancake",
