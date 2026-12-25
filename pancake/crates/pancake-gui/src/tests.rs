@@ -1529,8 +1529,12 @@ fn lightroom_exports_open_independent_tabs_without_interrupting_work() -> Result
                     image::RgbImage::new(8, 8).save(path)?;
                 }
                 let paths = slint::SharedString::from(serde_json::to_string(&files)?);
-                let _opened =
-                    workspace.invoke("lightroom-open", &[paths.into(), temporary.into()])?;
+                if !matches!(
+                    workspace.invoke("lightroom-open", &[paths.into(), temporary.into()])?,
+                    Value::Bool(true)
+                ) {
+                    return Err("A persisted Lightroom tab needs a receipt.".into());
+                }
                 Ok(files)
             };
             let first = send("originals", false)?;
@@ -1561,7 +1565,12 @@ fn lightroom_exports_open_independent_tabs_without_interrupting_work() -> Result
             }
             workspace.set_property("running", false.into())?;
             let invalid = slint::SharedString::from(r#"["/missing.tif","/absent.tif"]"#);
-            let _failed = workspace.invoke("lightroom-open", &[invalid.into(), false.into()])?;
+            if !matches!(
+                workspace.invoke("lightroom-open", &[invalid.into(), false.into()])?,
+                Value::Bool(false)
+            ) {
+                return Err("A rejected selection must report failure.".into());
+            }
             let history = super::history::RecentFolders::open(profile.path())?;
             if history.count()? != 2_i32
                 || Batch::decode(&read_document(&state)?)?.tabs().len() != 3
