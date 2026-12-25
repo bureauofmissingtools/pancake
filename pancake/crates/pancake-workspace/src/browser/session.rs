@@ -436,9 +436,9 @@ impl Session {
         ("stack", |s, w, _| projects::start(s, w)),
         ("stack-selected", |s, w, _| projects::stack_selected(s, w)),
         ("edit-source-order", Self::edit_source_order),
-        ("pause", |s, _, _| s.jobs.control(&s.host, "pause")),
-        ("resume", |s, _, _| s.jobs.control(&s.host, "resume")),
-        ("cancel", |s, _, _| s.jobs.control(&s.host, "cancel")),
+        ("pause", |s, w, _| projects::control(s, w, "pause")),
+        ("resume", |s, w, _| projects::control(s, w, "resume")),
+        ("cancel", |s, w, _| projects::control(s, w, "cancel")),
         ("live-view-action", Self::live_action),
         ("select-result", |s, w, args| {
             s.select_result(w, ordinal(args.first())?)
@@ -671,6 +671,7 @@ impl Session {
         pixels: &[u8],
     ) -> UiResult {
         if projects::receive_batch(self, window, serialized)?
+            || projects::receive_stack(self, window, serialized, pixels)?
             || retouch::receive(self, window, serialized, pixels)?
         {
             return Ok(());
@@ -678,7 +679,6 @@ impl Session {
         if let Some(previous) = self.jobs.receive(window, &self.host, serialized, pixels)? {
             self.restore(window, previous)?;
         }
-        projects::finished(self, window, serialized)?;
         self.retouch
             .present_target(window, self.jobs.retained_id(window)?)
     }
@@ -788,6 +788,7 @@ impl Session {
     fn device_unavailable(&mut self, window: &ComponentInstance, message: &str) -> UiResult {
         window.set_property("compute-ready", false.into())?;
         window.set_property("retry-device-available", true.into())?;
+        projects::device_lost(self, window, message)?;
         if let Some(previous) = self.jobs.abort(window)? {
             self.restore(window, previous)?;
         }

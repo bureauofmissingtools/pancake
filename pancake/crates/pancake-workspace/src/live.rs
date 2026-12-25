@@ -1,11 +1,5 @@
 //! Shared live preview and inspection behavior, independent of worker transport.
 
-use std::time::Duration;
-#[cfg(not(target_family = "wasm"))]
-use std::time::Instant;
-#[cfg(target_family = "wasm")]
-use web_time::Instant;
-
 use pancake::config::JobSettings;
 use pancake_ui::{LiveAction, LiveMode, live_action, live_preview_ready};
 use slint::Image;
@@ -50,8 +44,6 @@ pub struct Frame {
 /// One live session, including the image held during inspection.
 #[derive(Debug)]
 pub struct LiveView {
-    /// Monotone start time read only when a worker publishes progress.
-    started: Instant,
     /// Settings admitted by the host for this job generation.
     pub settings: JobSettings,
     /// Controls presentation independently of the active job.
@@ -83,7 +75,6 @@ impl LiveView {
             contract::load()?.label("waiting_preview")?,
         )?;
         Ok(Self {
-            started: Instant::now(),
             settings,
             previous,
             mode: LiveMode::Follow,
@@ -91,12 +82,6 @@ impl LiveView {
             shown: None,
             finished: None,
         })
-    }
-
-    /// Time elapsed when the current worker update arrived.
-    #[must_use]
-    pub fn elapsed(&self) -> Duration {
-        self.started.elapsed()
     }
 
     /// Publish a frame while following, keeping one pending image when held.

@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use js_sys::Function;
 use pancake::config::JobSettings;
@@ -26,23 +25,23 @@ pub(super) use delivery::{BatchDeliveryItem, BatchDeliverySettled, DeliveryOutco
 use delivery::{Delivery, Kind, Receipt};
 
 /// A generation admitted by the shared job engine.
-#[derive(Debug)]
-struct Generation {
+#[derive(Clone, Debug)]
+pub(super) struct Generation {
     /// Identity announced by the browser worker.
-    id: u32,
+    pub(super) id: u32,
     /// Display name of the selected method.
     label: SharedString,
     /// Immutable original metadata in processing order.
     originals: Vec<Source>,
     /// Current catalog ordinals for the sources included in this request.
-    indices: Vec<usize>,
+    pub(super) indices: Vec<usize>,
 }
 
 /// A stack whose linear pixels and source geometry remain in the worker.
 #[derive(Debug)]
 pub(super) struct Retained {
     /// Completion name of the saved recipe, once recorded in the project.
-    name: String,
+    pub(super) name: String,
     /// First included original used to name this result’s exports.
     first_source: PathBuf,
     /// The request that produced the result.
@@ -90,13 +89,6 @@ pub(super) struct Jobs {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 enum Reply {
-    /// Acknowledged numerical job status and control availability.
-    JobState {
-        /// Identity of the worker request or generation.
-        id: u32,
-        /// The job engine's current workspace presentation.
-        snapshot: Json,
-    },
     /// Viewport-size image computed during a blend.
     #[serde(rename_all = "camelCase")]
     LivePreview {
@@ -212,19 +204,44 @@ enum Reply {
     Ignore,
 }
 
+impl Generation {
+    /// Preserve the worker result identity independently of any viewport preview.
+    fn retained(
+        self,
+        geometry: Geometry,
+        embedded_profile: bool,
+        review: Option<StackReview>,
+    ) -> Retained {
+        let first_source = self
+            .originals
+            .first()
+            .map_or_else(|| PathBuf::from("pancake"), |source| source.path.clone());
+        Retained {
+            name: String::new(),
+            first_source,
+            generation: self,
+            geometry,
+            embedded_profile,
+            review,
+            thumbnail: None,
+            thumbnail_requested: false,
+            receipts: BTreeMap::new(),
+        }
+    }
+}
+
 impl Jobs {
-    /// Submit an immutable recipe through the normal browser worker.
+    /// Bind the current tab’s source rows before a queued request leaves the viewport.
     /// # Errors
     /// Returns a rejected setting, unavailable worker or Slint binding error.
-    pub(super) fn start(
+    pub(super) fn prepare(
         &mut self,
         window: &ComponentInstance,
         host: &Function,
         sources: &[Source],
         settings: JobSettings,
-        replay: Option<&RenderReplay>,
-    ) -> UiResult {
-        if self.active.is_some()
+    ) -> UiResult<Generation> {
+        if value::<bool>(window, "running")?
             || value::<bool>(window, "batch-busy")?
             || self.delivery.busy()
             || sources
@@ -236,7 +253,7 @@ impl Jobs {
             || !value::<bool>(window, "compute-ready")?
             || value::<bool>(window, "host-busy")?
         {
-            return Ok(());
+            return Err("The browser worker could not start this stack.".into());
         }
         settings.validate()?;
         let contract = contract::load()?;
@@ -261,31 +278,71 @@ impl Jobs {
             .iter()
             .map(|source| source_rows.get(&source.id).copied().unwrap_or(usize::MAX))
             .collect();
-        let files: Vec<_> = originals.iter().map(|source| source.id).collect();
+        self.clear_effect(host)?;
+        text(window, "desktop-handoff-note", "")?;
+        text(window, "error-message", "")?;
+        Ok(Generation {
+            id,
+            label: method.label.as_str().into(),
+            originals,
+            indices,
+        })
+    }
+
+    /// Start a frozen request without consulting the current project.
+    /// # Errors
+    /// Returns a worker dispatch failure.
+    pub(super) fn launch(
+        &mut self,
+        host: &Function,
+        generation: &Generation,
+        settings: JobSettings,
+        replay: Option<&RenderReplay>,
+    ) -> UiResult {
+        let files = generation
+            .originals
+            .iter()
+            .map(|source| source.id)
+            .collect::<Vec<_>>();
+        Self::dispatch_stack(host, generation.id, &files, settings, false, replay)?;
+        self.active = Some(generation.clone());
+        Ok(())
+    }
+
+    /// Attach the live viewer on launch or return to the running project.
+    /// # Errors
+    /// Returns a viewport binding failure.
+    pub(super) fn follow(&mut self, window: &ComponentInstance, settings: JobSettings) -> UiResult {
         let previous = if let Some(index) = Self::selection(window, "selected-result")? {
             PreviousView::Result(index)
         } else {
             Self::selection(window, "selected-source")?
                 .map_or(PreviousView::Empty, PreviousView::Source)
         };
-        self.clear_effect(host)?;
-        text(window, "desktop-handoff-note", "")?;
-        Self::dispatch_stack(host, id, &files, settings, false, replay)?;
-        self.active = Some(Generation {
-            id,
-            label: method.label.as_str().into(),
-            originals,
-            indices,
-        });
         self.live = Some(LiveView::begin(window, previous, settings)?);
-        view::job_status(
-            window,
-            &json!({"status": "Preparing stack…", "total": files.len(), "can_cancel": true}),
-            Duration::ZERO,
-        )?;
-        text(window, "error-message", "")?;
-        window.set_property("running", true.into())?;
         Ok(())
+    }
+
+    /// Release the worker identity after a hidden completion, cancellation or failure.
+    /// # Errors
+    /// Returns missing result metadata.
+    pub(super) fn finish_hidden(&mut self, event: &Json) -> UiResult<Option<Retained>> {
+        let generation = self.active.take().ok_or("Missing stack generation.")?;
+        if event.get("type").and_then(Json::as_str) != Some("result") {
+            return Ok(None);
+        }
+        let geometry = serde_json::from_value(
+            event
+                .get("geometry")
+                .cloned()
+                .ok_or("Missing result geometry.")?,
+        )?;
+        let review = serde_json::from_value(event.get("review").cloned().unwrap_or_default())?;
+        let embedded = event
+            .get("embeddedProfile")
+            .and_then(Json::as_bool)
+            .unwrap_or_default();
+        Ok(Some(generation.retained(geometry, embedded, review)))
     }
 
     /// Submit one immutable stack, with live viewer pixels only for foreground work.
@@ -329,18 +386,6 @@ impl Jobs {
         bytes: &[u8],
     ) -> UiResult<Option<PreviousView>> {
         match serde_json::from_str(event)? {
-            Reply::JobState { id, snapshot } if self.is_active(id) => {
-                let elapsed = self.live.as_ref().map_or(Duration::ZERO, LiveView::elapsed);
-                view::job_status(window, &snapshot, elapsed)?;
-                let ordinal: i32 = value(window, "working-frame")?;
-                if let Some(index) = self
-                    .active
-                    .as_ref()
-                    .and_then(|job| job.indices.get(usize::try_from(ordinal).ok()?))
-                {
-                    window.set_property("working-frame", i32::try_from(*index)?.into())?;
-                }
-            }
             Reply::LivePreview {
                 id,
                 geometry,
@@ -498,21 +543,8 @@ impl Jobs {
         }
         view::settle(window)?;
         let index = self.results.len();
-        let first_source = generation
-            .originals
-            .first()
-            .map_or_else(|| PathBuf::from("pancake"), |source| source.path.clone());
-        self.results.push(Retained {
-            name: String::new(),
-            first_source,
-            generation,
-            geometry,
-            embedded_profile,
-            review,
-            thumbnail: None,
-            thumbnail_requested: false,
-            receipts: BTreeMap::new(),
-        });
+        self.results
+            .push(generation.retained(geometry, embedded_profile, review));
         self.display = Some((index, picture));
         self.publish_results(window, host)?;
         if !self

@@ -10,6 +10,10 @@ workspace controls. Hover over a button to see the name that screen readers
 announce. A complete draft appears as the stack builds. Drafts with
 fewer samples than the original are shown in Fit until the full result is ready.
 
+While a stack runs, select another project tab and choose **Queue stack**.
+[Work on several brackets](desktop.md#work-on-several-brackets) in the same
+browser window. Keep the page open until all waiting stacks finish.
+
 Use **File → Close project tab** or the close button on a project tab.
 Chromium reserves Ctrl+W and Ctrl+Shift+W (Cmd on macOS) for its own tabs
 and windows.

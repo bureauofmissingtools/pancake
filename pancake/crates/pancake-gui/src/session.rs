@@ -1,7 +1,6 @@
 //! Shared-job execution and native source and result presentation.
 
 use std::cell::RefCell;
-use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -9,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use pancake::config::{DevicePreference, JobConfig};
 use pancake::job::{
-    Generation, JobError, JobSnapshot, JobState, Options, StackResult, StackWorker,
+    Generation, JobError, JobState, Options, StackResult, StackUpdate, StackWorker,
 };
 use pancake::preview::viewport_size;
 use pancake::result_view::Wiggle;
@@ -41,6 +40,21 @@ mod samples;
 /// Every published view property describes the same workspace state.
 type Action = fn(&mut Session, &ComponentInstance, &[Value]) -> UiResult;
 
+/// One manual submission frozen before another tab can replace the displayed recipe.
+#[derive(Debug)]
+struct Submission {
+    /// Validated originals, device and optional replay geometry.
+    config: JobConfig,
+    /// Settings recorded on the resulting variant.
+    recipe: pancake::project::Recipe,
+    /// Source rows for progress and failed-frame diagnostics.
+    indices: Vec<usize>,
+    /// Existing variant receiving recovered pixels.
+    rebuilding: Option<usize>,
+    /// Explicit CPU retry overrides the runtime policy.
+    retry: bool,
+}
+
 /// A user session owns the reusable shared worker and immutable deliveries.
 #[derive(Debug)]
 struct Session {
@@ -50,10 +64,8 @@ struct Session {
     worker: StackWorker,
     /// Active worker generation until acknowledged or consumed.
     generation: Option<Generation>,
-    /// Visible ordinals of this generation's included captures.
-    processing_indices: Vec<usize>,
     /// Exact request retained for a recoverable accelerator startup failure.
-    cpu_retry: Option<JobConfig>,
+    cpu_retry: Option<Submission>,
     /// Live presentation can remain pinned after the numerical job finishes.
     live: Option<LiveView>,
     /// Full-precision result ownership independent of any rendered preview.
@@ -212,9 +224,7 @@ impl Session {
         {
             self.source_selection.reset(window, names.len())?;
             view::source_membership(window, self.sources.membership())?;
-            if self.generation.is_none() && self.cpu_retry.take().is_some() {
-                projects::clear_work(self);
-            }
+            self.cpu_retry = None;
             window.set_property("retry-cpu-available", false.into())?;
         }
         view::names(window, "frames", names)?;
@@ -367,53 +377,33 @@ impl Session {
         if self.generation != Some(snapshot.generation) {
             return Ok(());
         }
-        let elapsed = self.live.as_ref().map_or(Duration::ZERO, LiveView::elapsed);
-        let working = snapshot
-            .active_frame()
-            .and_then(|frame| self.processing_indices.get(frame).copied());
-        render_status(window, snapshot, elapsed)?;
-        window.set_property(
-            "working-frame",
-            working
-                .and_then(|i| i32::try_from(i).ok())
-                .unwrap_or(-1_i32)
-                .into(),
-        )?;
-        if snapshot.state == JobState::Idle {
-            self.settle(window)?;
-            self.restore_live_view(window)?;
-            self.cpu_retry = None;
-            projects::clear_work(self);
-        } else if let Some(outcome) = update.result {
-            self.settle(window)?;
-            let result = match outcome {
-                Ok(result) => result,
-                Err(error) => return self.stack_failed(window, Box::new(error)),
-            };
-            self.cpu_retry = None;
-            let review = result.frame_review();
-            let index = match projects::retain(self, result) {
-                Ok(index) => index,
-                Err(error) => {
-                    return self.stack_failed(window, error);
+        let active = self.projects.active()?;
+        let visible = self.projects.stacks.running(active);
+        self.projects
+            .stacks
+            .progress(snapshot.presentation(), |work| &work.indices);
+        if visible {
+            self.present_stack(window)?;
+        }
+        if snapshot.state == JobState::Idle || update.result.is_some() {
+            self.generation = None;
+            let (owner, work) = self
+                .projects
+                .stacks
+                .finish()
+                .ok_or("Missing stack submission.")?;
+            let outcome = self.finish_stack(window, owner, work, update);
+            let next = self.dispatch_next(window);
+            if let Err(error) = outcome {
+                if visible {
+                    return Err(error);
                 }
-            };
-            self.refresh_lists(window)?;
-            view::frame_review(window, &review, &self.processing_indices)?;
-            if !self
-                .live
-                .as_mut()
-                .map_or(Ok(false), |live| live.defer_finished(window, index))?
-            {
-                self.clear_live_view(window)?;
-                self.show_result(window, index)?;
+                self.projects.stacks.failed(owner, error.to_string());
+                self.projects.show(window)?;
             }
-            window.set_property("stack-status", SharedString::from("Stack complete").into())?;
-            if !cfg!(debug_assertions) && self.sponsor.completed().unwrap_or(false) {
-                window.set_property("sponsor-available", true.into())?;
-            }
-            projects::publish(self, window)?;
-        } else if let Some(live) = &mut self.live
+            next?;
+        } else if visible
+            && let Some(live) = &mut self.live
             && let Some(preview) = update.preview
         {
             live.update(
@@ -431,46 +421,148 @@ impl Session {
         Ok(())
     }
 
-    /// Restore the prior image and offer an explicit CPU retry for GPU setup errors.
+    /// Deliver terminal events only to the submitting project, even after navigation.
     /// # Errors
-    /// Returns the job failure if no CPU recovery applies, or a workspace binding error.
-    fn stack_failed(&mut self, window: &ComponentInstance, error: Box<dyn Error>) -> UiResult {
-        if !matches!(error.downcast_ref::<JobError>(), Some(JobError::Runtime(_))) {
-            self.cpu_retry = None;
+    /// Returns processing, cache or binding failures.
+    fn finish_stack(
+        &mut self,
+        window: &ComponentInstance,
+        owner: u32,
+        work: Submission,
+        update: StackUpdate,
+    ) -> UiResult {
+        let visible = self.projects.active()? == owner;
+        if visible {
+            view::settle(window)?;
         }
-        let failed = match error.downcast_ref::<JobError>() {
-            Some(JobError::Unreadable { frame, .. }) => {
-                self.processing_indices.get(*frame).copied()
+        let Some(outcome) = update.result else {
+            if visible {
+                self.restore_live_view(window)?;
             }
-            _ => None,
+            return Ok(());
         };
-        view::failed_source(window, failed)?;
-        self.restore_live_view(window)?;
-        window.set_property("stack-status", SharedString::from("Stack failed").into())?;
-        if self.cpu_retry.is_none() {
-            projects::clear_work(self);
-            return Err(error);
+        let result = match outcome {
+            Ok(result) => result,
+            Err(error) => {
+                if visible {
+                    self.restore_live_view(window)?;
+                    view::text(window, "stack-status", "Stack failed")?;
+                    let failed = match &error {
+                        JobError::Unreadable { frame, .. } => work.indices.get(*frame).copied(),
+                        _ => None,
+                    };
+                    view::failed_source(window, failed)?;
+                }
+                if matches!(error, JobError::Runtime(_))
+                    && work.config.settings().device != DevicePreference::Cpu
+                {
+                    if visible {
+                        self.cpu_retry = Some(work);
+                        show_error(
+                            window,
+                            "Pancake couldn’t start the GPU. You can retry this stack on the CPU.",
+                        );
+                        view::text(window, "error-details", &error.to_string())?;
+                        window.set_property("retry-cpu-available", true.into())?;
+                        return Ok(());
+                    }
+                    projects::retry_later(self, owner, work);
+                }
+                return Err(error.into());
+            }
+        };
+        let review = result.frame_review();
+        let indices = work.indices.clone();
+        let index = match projects::retain(self, owner, work, result) {
+            Ok(index) => index,
+            Err(error) => {
+                if visible {
+                    self.restore_live_view(window)?;
+                    view::text(window, "stack-status", "Stack failed")?;
+                }
+                return Err(error);
+            }
+        };
+        projects::publish(self, window)?;
+        if visible {
+            self.refresh_lists(window)?;
+            view::frame_review(window, &review, &indices)?;
+            if !self
+                .live
+                .as_mut()
+                .map_or(Ok(false), |live| live.defer_finished(window, index))?
+            {
+                self.clear_live_view(window)?;
+                self.show_result(window, index)?;
+            }
+            view::text(window, "stack-status", "Stack complete")?;
+            if !cfg!(debug_assertions) && self.sponsor.completed().unwrap_or(false) {
+                window.set_property("sponsor-available", true.into())?;
+            }
         }
-        show_error(
-            window,
-            "Pancake couldn’t start the GPU. You can retry this stack on the CPU.",
-        );
-        window.set_property(
-            "error-details",
-            SharedString::from(error.to_string()).into(),
-        )?;
-        window.set_property("retry-cpu-available", true.into())?;
         Ok(())
     }
 
-    /// Reenable controls only after worker-owned cleanup or result transfer.
-    ///
+    /// Attach the viewer to the running generation or show a cancellable waiting row.
     /// # Errors
-    ///
-    /// Returns dynamic binding errors.
-    fn settle(&mut self, window: &ComponentInstance) -> UiResult {
-        self.generation = None;
-        view::settle(window)
+    /// Returns a workspace binding failure.
+    fn present_stack(&mut self, window: &ComponentInstance) -> UiResult {
+        let id = self.projects.active()?;
+        if self.live.is_none()
+            && let Some((owner, work)) = self.projects.stacks.current()
+            && *owner == id
+        {
+            self.live = Some(LiveView::begin(
+                window,
+                self.previous_view(window)?,
+                *work.config.settings(),
+            )?);
+        }
+        self.projects.stacks.present(window, id)
+    }
+
+    /// Accept a stack from the current tab without sharing mutable UI state.
+    /// # Errors
+    /// Returns a busy project, worker or binding failure.
+    fn submit(&mut self, window: &ComponentInstance, work: Submission) -> UiResult {
+        if value::<bool>(window, "batch-busy")? {
+            return Err("Wait for Batch to finish or pause after the current stack.".into());
+        }
+        if let Some(finished) = self.live.as_ref().and_then(|live| live.finished) {
+            self.clear_live_view(window)?;
+            self.show_result(window, finished)?;
+        }
+        let id = self.projects.active()?;
+        let start = self.projects.stacks.submit(id, work)?;
+        self.resident_result = None;
+        self.cpu_retry = None;
+        self.filmstrip.hover(window, -1)?;
+        show_error(window, "");
+        if start {
+            self.dispatch_next(window)
+        } else {
+            self.projects.show(window)?;
+            self.present_stack(window)
+        }
+    }
+
+    /// Start the next frozen request after the worker has released the last one.
+    /// # Errors
+    /// Returns a failed launch or view update.
+    fn dispatch_next(&mut self, window: &ComponentInstance) -> UiResult {
+        let active = self.projects.active()?;
+        self.projects.stacks.dispatch(window, active, |work| {
+            self.generation = Some(if work.retry {
+                self.worker.retry_on_cpu(work.config.clone())?
+            } else {
+                self.worker.start(work.config.clone())?
+            });
+            Ok(())
+        })?;
+        if self.projects.stacks.running(active) {
+            self.present_stack(window)?;
+        }
+        self.projects.show(window)
     }
 
     /// Preserve the last explicitly chosen source or retained result.
@@ -676,15 +768,6 @@ fn configure_image(window: &ComponentInstance, preview: &Preview) -> UiResult {
     Ok(())
 }
 
-/// Display the last worker-confirmed state and its permitted actions.
-///
-/// # Errors
-///
-/// Returns dynamic status/button binding errors.
-fn render_status(window: &ComponentInstance, snapshot: JobSnapshot, elapsed: Duration) -> UiResult {
-    view::job_status(window, &snapshot.presentation(), elapsed)
-}
-
 /// Transfer a native command response away from its toolkit's dispatch stack.
 fn publish_desktop_action<T>(window: &Weak<ComponentInstance>, ready: &Mutex<Option<T>>, value: T) {
     if let Ok(mut selection) = ready.lock() {
@@ -772,7 +855,6 @@ pub fn configure(
         sources,
         worker: stack_worker(window, options)?,
         generation: None,
-        processing_indices: Vec::new(),
         cpu_retry: None,
         live: None,
         results: Vec::new(),
@@ -1150,7 +1232,7 @@ fn select_result(session: &mut Session, window: &ComponentInstance, args: &[Valu
     }
     let index = ordinal(args.first())?;
     session.show_result(window, index)?;
-    if session.generation.is_none() {
+    if !session.projects.stacks.contains(session.projects.active()?) {
         session.clear_live_view(window)?;
     } else if let Some(live) = &mut session.live {
         live.inspect_result(window)?;
@@ -1344,55 +1426,14 @@ fn retry_cpu(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> 
     if !value::<bool>(window, "retry-cpu-available")? {
         return Ok(());
     }
-    let Some(config) = session.cpu_retry.clone() else {
+    let Some(mut work) = session.cpu_retry.take() else {
         return Ok(());
     };
-    let indices = session.processing_indices.clone();
-    launch_config(session, window, config.on_cpu(), indices, true)?;
-    projects::record_cpu_retry(session);
-    Ok(())
-}
-
-/// Bind an already frozen recipe to the worker and its live preview.
-/// # Errors
-/// Returns worker startup or workspace binding errors.
-fn launch_config(
-    session: &mut Session,
-    window: &ComponentInstance,
-    config: JobConfig,
-    indices: Vec<usize>,
-    retry: bool,
-) -> UiResult {
-    if value::<bool>(window, "batch-busy")? {
-        return Err("Wait for Batch to finish or pause after the current stack.".into());
-    }
-    let settings = *config.settings();
-    if let Some(finished) = session.live.as_ref().and_then(|live| live.finished) {
-        session.clear_live_view(window)?;
-        session.show_result(window, finished)?;
-    }
-    let previous = session.previous_view(window)?;
-    let config = config.with_recorded_provenance();
-    let cpu_retry = (settings.device != DevicePreference::Cpu).then(|| config.clone());
-    let generation = if retry {
-        session.worker.retry_on_cpu(config)?
-    } else {
-        let generation = session.worker.start(config)?;
-        projects::clear_work(session);
-        generation
-    };
-    session.generation = Some(generation);
-    session.processing_indices = indices;
-    session.cpu_retry = cpu_retry;
-    window.set_property("retry-cpu-available", false.into())?;
-    session.live = Some(LiveView::begin(window, previous, settings)?);
-    session.filmstrip.hover(window, -1)?;
-    if let Some(snapshot) = session.worker.snapshot()? {
-        render_status(window, snapshot, Duration::ZERO)?;
-    }
-    show_error(window, "");
-    window.set_property("running", true.into())?;
-    Ok(())
+    work.config = work.config.on_cpu();
+    work.recipe.settings.device = DevicePreference::Cpu;
+    work.recipe.settings.gpu_id = None;
+    work.retry = true;
+    session.submit(window, work)
 }
 
 /// Freeze the displayed image or catch up to the latest available result.
@@ -1419,7 +1460,9 @@ fn live_view_action(session: &mut Session, window: &ComponentInstance, _: &[Valu
 ///
 /// Returns control synchronization errors.
 fn pause(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult {
-    if let Some(generation) = session.generation {
+    if let Some(generation) = session.generation
+        && session.projects.stacks.running(session.projects.active()?)
+    {
         let _accepted = session.worker.pause(generation)?;
     }
     Ok(())
@@ -1431,7 +1474,9 @@ fn pause(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult 
 ///
 /// Returns control synchronization errors.
 fn resume(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult {
-    if let Some(generation) = session.generation {
+    if let Some(generation) = session.generation
+        && session.projects.stacks.running(session.projects.active()?)
+    {
         let _accepted = session.worker.resume(generation)?;
     }
     Ok(())
@@ -1442,8 +1487,19 @@ fn resume(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult
 /// # Errors
 ///
 /// Returns control synchronization errors.
-fn cancel(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult {
-    if let Some(generation) = session.generation {
+fn cancel(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
+    if session
+        .projects
+        .stacks
+        .cancel_waiting(session.projects.active()?)
+    {
+        view::settle(window)?;
+        view::text(window, "stack-status", "Stack cancelled")?;
+        return session.projects.show(window);
+    }
+    if let Some(generation) = session.generation
+        && session.projects.stacks.running(session.projects.active()?)
+    {
         let _accepted = session.worker.cancel(generation)?;
     }
     Ok(())
@@ -1582,7 +1638,7 @@ fn close(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiRe
     if session.projects.inactive_dirty() {
         return Err("Save the Retouch edits in the other open tabs before closing Pancake.".into());
     }
-    if session.generation.is_none() {
+    if !session.projects.stacks.contains(session.projects.active()?) {
         projects::sync(session, window)?;
     }
     dismiss_sponsor(session, window, &[])?;
@@ -1654,7 +1710,7 @@ fn export_before_transition(
     window: &ComponentInstance,
     _: &[Value],
 ) -> UiResult {
-    if session.generation.is_some() || session.pending.is_none() {
+    if value::<bool>(window, "running")? || session.pending.is_none() {
         return Ok(());
     }
     if session.retouch.dirty() {
@@ -1676,7 +1732,7 @@ fn save_edits_before_transition(
     window: &ComponentInstance,
     _: &[Value],
 ) -> UiResult {
-    if session.generation.is_some() || session.pending.is_none() {
+    if value::<bool>(window, "running")? || session.pending.is_none() {
         return Ok(());
     }
     if session.retouch.dirty() {
@@ -1708,7 +1764,9 @@ fn transition(session: &mut Session, window: &ComponentInstance, action: Transit
     if value::<bool>(window, "pending-edit")? {
         return Err("Apply or cancel the Retouch preview before leaving.".into());
     }
-    if session.generation.is_some() && !matches!(action, Transition::Close) {
+    if session.generation.is_some() && matches!(action, Transition::CloseAll)
+        || value::<bool>(window, "running")? && matches!(action, Transition::CloseProject(_))
+    {
         return Err("Wait for the running stack to finish or stop it first.".into());
     }
     if session.delivery.writing() {
@@ -1731,6 +1789,7 @@ fn transition(session: &mut Session, window: &ComponentInstance, action: Transit
     };
     let dirty = unsaved > 0 || session.retouch.dirty();
     if matches!(action, Transition::CloseAll)
+        || (matches!(action, Transition::Close) && session.generation.is_some())
         || confirmation(!session.sources.paths().is_empty(), dirty, false)
     {
         let prompt = match action {

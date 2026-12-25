@@ -58,6 +58,16 @@ the underlying error and copy it for a bug report.
 
 Choose **File → New stack** or **+** beside the tabs to open a blank bracket. Each tab keeps its own photos, settings, and results. Use **×** to close a tab.
 
+While a stack runs, switch to another tab or choose **+** to open a new one.
+Choose **Queue stack** to submit that tab’s photos and settings. Pancake runs
+one stack at a time in submission order. You can keep working in other tabs.
+Select a **Stacking** tab to see progress, pause, resume, or stop it. Choose
+**Stop** in a **Waiting** tab to remove just that request. Each result appears
+in its own tab. If a tab says **Failed**, select it to see what happened.
+
+Keep the window open until the stacks finish. To save a queue for later,
+use **Batch**.
+
 Choose **File → Import bracket folders…** and pick a parent folder with one
 subfolder per focus sweep. The **Batch** inspector opens with the imported
 stacks selected and explains which folders were skipped. Uncheck any stacks

@@ -130,20 +130,121 @@ test("button hover labels preserve workspace and menu keyboard focus", { timeout
     assert.deepEqual(failures, []);
 });
 
-test("Batch imports, selects, pauses, resumes and reopens exact renders", { timeout: 90_000 }, async (t) => {
-    const setup = `
-        window.showDirectoryPicker = async () => {
-            const folder = (name, children) => ({ name, kind: "directory", async *values() { yield* children; } });
-            const capture = (name, filename) => ({
-                name: name + "-" + filename, kind: "file",
-                getFile: async () => new File([await (await fetch("/fixtures/" + filename)).blob()], name + "-" + filename),
-            });
-            const bracket = name => folder(name, ["focus-near.png", "focus-far.png"].map(filename => capture(name, filename)));
-            return folder("Specimens", [
-                bracket("Fern"), bracket("Lichen"), bracket("Moss"),
-                folder("Incomplete", [capture("Incomplete", "focus-near.png")]),
-            ]);
+const bracketPicker = `
+    window.showDirectoryPicker = async () => {
+        const folder = (name, children) => ({ name, kind: "directory", async *values() { yield* children; } });
+        const capture = (name, filename) => ({
+            name: name + "-" + filename, kind: "file",
+            getFile: async () => new File([await (await fetch("/fixtures/" + filename)).blob()], name + "-" + filename),
+        });
+        const bracket = name => folder(name, ["focus-near.png", "focus-far.png"].map(filename => capture(name, filename)));
+        return folder("Specimens", [
+            bracket("Fern"), bracket("Lichen"), bracket("Moss"),
+            folder("Incomplete", [capture("Incomplete", "focus-near.png")]),
+        ]);
+    };
+`;
+
+test("manual stacks stay with their tabs while the worker is busy", { timeout: 60_000 }, async t => {
+    const setup = bracketPicker + `
+        window.launches = [];
+        window.Worker = class extends Worker {
+            postMessage(data, ...rest) {
+                if (data.type === "stack") {
+                    launches.push(data.files[0].name);
+                    window.releaseStack = () => super.postMessage(data, ...rest);
+                } else {
+                    super.postMessage(data, ...rest);
+                }
+            }
         };
+    `;
+    const { evaluate, failures } = await openBrowser(t, setup, softwareWebGpu);
+    await evaluate(controls);
+    const requests = await evaluate(`
+        (async () => {
+            await activateFile("project.import");
+            await until(() => control("batch.choose.3")?.checked);
+            await activate("batch.stack_mode");
+            await activate("stack.start");
+            await until(() => launches.length === 1 && control("stack.stop"));
+            await activate("project.tab.2");
+            await activate("stack.start");
+            await statusIs("Waiting for worker");
+            await activate("project.tab.3");
+            await activate("stack.start");
+            await statusIs("Waiting for worker");
+            await activate("project.tab.2");
+            await activate("stack.stop");
+            await until(() => control("stack.start")?.matches(":enabled"));
+            if (launches.length !== 1) throw new Error("Queued stacks shared the worker.");
+            releaseStack();
+            await until(() => launches.length === 2);
+            if (control("result.0") || control("stack.stop")) throw new Error("Wrong tab received a result or controls.");
+            await activate("project.tab.3");
+            await until(() => control("stack.stop"));
+            releaseStack();
+            await statusIs("Stack complete");
+            await activate("project.tab.1");
+            await until(() => control("result.0"));
+            return launches;
+        })()
+    `);
+    assert.deepEqual(requests.map(name => name.split("-")[0]), ["Fern", "Moss"]);
+    assert.deepEqual(failures, []);
+});
+
+test("hidden stack progress and failures follow the submitting tab", { timeout: 45_000 }, async t => {
+    const { evaluate, page, failures } = await openFixture(t, bracketPicker);
+    await evaluate(`
+        (async () => {
+            await activateFile("project.import");
+            await until(() => control("batch.choose.3")?.checked);
+            await activate("batch.stack_mode");
+            window.firstStack = await stack();
+            await until(() => control("stack.stop"));
+            if (!unsaved()) throw new Error("Reloading would silently lose the started stack.");
+            control("project.tab.2").focus();
+        })()
+    `);
+    await pressKey(page, "Enter", "Enter", 13);
+    await evaluate(`
+        (async () => {
+            await until(() => control("project.tab.2")?.getAttribute("aria-selected") === "true");
+            reply({ type: "job-state", id: firstStack, snapshot: {
+                status: "Paused", progress_bps: 2750, can_resume: true, can_cancel: true,
+            } });
+            await activate("stack.start");
+            await statusIs("Waiting for worker");
+            if (!control("project.close.1").disabled || !control("project.close.2").disabled) {
+                throw new Error("A busy project could be closed.");
+            }
+            await activate("project.tab.1");
+            await statusIs("Paused");
+            if (control("stack.progress").getAttribute("aria-valuenow") !== "2750") {
+                throw new Error("The paused stack lost its progress.");
+            }
+            await activate("stack.resume");
+            if (last("resume").id !== firstStack) throw new Error("Resumed the wrong stack.");
+            await activate("project.tab.2");
+            await statusIs("Waiting for worker");
+            reply({ type: "stack-error", id: firstStack, message: "Unreadable Fern frame" });
+            await until(() => last("stack").id !== firstStack);
+            const second = last("stack").id;
+            reply({ type: "cancelled", id: firstStack });
+            await complete(second);
+            if (control("dialog.error")) throw new Error("An unrelated error interrupted the second project.");
+            await activate("project.tab.1");
+            await until(() => control("dialog.error")?.textContent.includes("Unreadable Fern frame"));
+            await activate("dialog.accept");
+            await until(() => control("stack.start")?.matches(":enabled"));
+        })()
+    `);
+    assert.deepEqual(failures, []);
+});
+
+test("Batch imports, selects, pauses, resumes and reopens exact renders", { timeout: 90_000 }, async (t) => {
+    const setup = bracketPicker + `
         window.batchLaunches = [];
         window.releaseJob = null;
         window.waitForBatchLaunch = () => releaseJob ? Promise.resolve() :

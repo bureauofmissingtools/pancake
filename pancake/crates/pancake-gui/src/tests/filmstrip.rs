@@ -1892,3 +1892,102 @@ fn retouch_native_pointer_selection_tracks_the_latest_click() -> Result<(), Box<
         Ok(())
     })
 }
+
+/// Switch through five real projects before delivering the first worker notification.
+/// # Errors
+/// Returns a blocked tab, misrouted job control, or misplaced result.
+#[test]
+fn stacking_keeps_other_project_tabs_interactive() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        use pancake::config::{DevicePreference, JobSettings};
+        use pancake::project::{Batch, Project, Recipe, read_document, write_document};
+
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let events = preview_events(Offscreen(Rc::downgrade(&adapter), None))?;
+        adapter.set_size(PhysicalSize::new(
+            u32::try_from(WIDTH)?,
+            u32::try_from(HEIGHT)?,
+        ));
+        crate::branding::register_fonts()?;
+        let profile = tempfile::tempdir()?;
+        let state = profile.path().join("stack-session.json");
+        let mut batch = Batch::default();
+        for index in 0_u8..5 {
+            let folder = profile.path().join(index.to_string());
+            std::fs::create_dir(&folder)?;
+            let recipe = Recipe::new(
+                fixtures(&folder)?,
+                JobSettings {
+                    device: DevicePreference::Cpu,
+                    ..JobSettings::default()
+                },
+            );
+            let _opened = batch.open(Project::new(format!("Stack {index}"), recipe))?;
+        }
+        batch.select(1)?;
+        write_document(&state, &batch.encode()?, true)?;
+        let workspace = create_workspace()?;
+        session::configure(
+            &workspace,
+            session::Startup::new(&[]),
+            profile.path(),
+            Options::default(),
+            false,
+        )?;
+        workspace.show()?;
+        let select = |index: u8| -> Result<(), Box<dyn Error>> {
+            let _painted = render(&adapter)?;
+            click_at(
+                &workspace,
+                LogicalPosition::new(170.0_f32.mul_add(f32::from(index), 50.0), 104.0),
+                &[],
+            )?;
+            if workspace.get_property("selected-project-tab")? != i32::from(index).into() {
+                return Err(format!("Could not select project {index} during stacking").into());
+            }
+            Ok(())
+        };
+        select(1)?;
+        for index in 0..5 {
+            select(index)?;
+            if workspace.get_property("running")? != Value::Bool(false) {
+                return Err("An idle project inherited another stack's controls".into());
+            }
+            drop(workspace.invoke("stack", &[])?);
+            if workspace.get_property("running")? != Value::Bool(true) {
+                return Err("Stack was not accepted".into());
+            }
+        }
+        select(1)?;
+        drop(workspace.invoke("cancel", &[])?);
+        drop(workspace.invoke("close-request", &[])?);
+        if workspace.get_property("prompt")? != Value::String("close".into()) {
+            return Err("Closing the window would silently lose the pending stacks".into());
+        }
+        drop(workspace.invoke("cancel-transition", &[])?);
+        select(0)?;
+        if workspace.get_property("running")? != Value::Bool(true) {
+            return Err("Cancelling a queued stack stopped the first project".into());
+        }
+        select(4)?;
+        until(&events, || {
+            Ok(workspace.get_property("running")? == Value::Bool(false))
+        })?;
+        if workspace.get_property("selected-project-tab")? != 4_i32.into()
+            || workspace.get_property("selected-result")? != 0_i32.into()
+        {
+            return Err("Completion displaced the active project or its result".into());
+        }
+        let saved = Batch::decode(&read_document(&state)?)?;
+        for tab in saved.tabs() {
+            if tab.document.variants.len() != usize::from(tab.id != 2)
+                || tab.document.variants.iter().any(|variant| {
+                    variant.recipe != tab.document.recipe || variant.backing.is_none()
+                })
+            {
+                return Err(format!("Incorrect render for tab {}", tab.id).into());
+            }
+        }
+        Ok(())
+    })
+}
