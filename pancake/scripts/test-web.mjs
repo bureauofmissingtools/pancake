@@ -259,6 +259,11 @@ test("Batch imports, selects, pauses, resumes and reopens exact renders", { time
             const bounds = name => control(name)?.getBoundingClientRect();
             await until(() => id("canvas").getBoundingClientRect().width === 390 &&
                 bounds("viewer")?.width <= 390 && bounds("batch.resume"));
+            const quick = control("batch.stack_open");
+            if (quick?.getAttribute("aria-label") !== "Add 2 tabs and resume" ||
+                bounds("batch.stack_open").right > 390 || bounds("batch.choose_open").bottom > 780) {
+                throw new Error("The compact batch must offer only the two unqueued tabs.");
+            }
             return [bounds("viewer").bottom, bounds("batch.open").top, bounds("batch.resume").bottom];
         })()
     `);
@@ -324,11 +329,22 @@ test("Start stack and Batch report frame problems during ordinary renders", { ti
         })()
     `);
     assert.match(await evaluate('control("dialog.error").textContent'), /relink|exclude/i);
-    const queue = await evaluate(`
+    await evaluate(`
         (async () => {
             await activate("dialog.accept");
             await activate("batch.open");
-            await activate("batch.start");
+            await activate("batch.back");
+            await until(() => control("batch.stack_open")?.getAttribute("aria-label") === "Stack all 3 tabs");
+            if (!control("batch.preview.1")?.textContent.includes("01 Broken") ||
+                !control("batch.candidate.2.detail")?.textContent.includes("2 frames")) {
+                throw new Error("Stack all should preview the brackets and included frames.");
+            }
+            control("batch.stack_open").focus();
+        })()
+    `);
+    await pressKey(page, " ", "Space", 32);
+    const queue = await evaluate(`
+        (async () => {
             await until(() => control("batch.review.3"));
             return [control("batch.detail.1").textContent, control("batch.detail.2").textContent, stackRequests];
         })()

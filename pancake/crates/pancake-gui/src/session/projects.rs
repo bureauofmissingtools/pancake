@@ -261,13 +261,17 @@ fn batch_command(
         }
         "batch-toggle" => session.projects.desk.toggle(&session.projects.batch, id),
         "batch-back" => session.projects.desk.dismiss(),
-        "batch-start" | "batch-stage" => {
+        "batch-start" | "batch-stage" | "batch-stack-open" => {
             if session.projects.background.is_some() {
                 return Ok(());
             }
             sync(session, window)?;
-            session.projects.desk.submit(&mut session.projects.batch)?;
-            if action == "batch-start" {
+            if action == "batch-stack-open" {
+                session.projects.batch.enqueue_open_tabs()?;
+            } else {
+                session.projects.desk.submit(&mut session.projects.batch)?;
+            }
+            if action != "batch-stage" {
                 return resume_batch(session, window);
             }
             session.projects.persist(window)?;

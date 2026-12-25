@@ -235,6 +235,18 @@ pancake-cli project queue --file stack-queue.json run --output-directory results
 pancake-cli project queue --file stack-queue.json list
 ```
 
+To stack the tabs recorded in a desktop session, copy `stack-session.json`
+to a separate queue file while the tabs are open. Use the copy as `--file`
+so the CLI and the app don't write to the same file.
+
+```sh
+pancake-cli project queue --file session-copy.json add --open-tabs --output-directory results --cpu
+```
+
+This adds one job per ready tab in tab order. It skips empty or incomplete
+brackets and tabs already waiting or running in the snapshot. Earlier waiting
+jobs run first. Omit `--output-directory` and `--cpu` to queue without starting.
+
 Import reports skipped folders on standard error. Pass
 `--output-directory results` to `queue add` to submit and start in one command.
 Use `queue run --one --output-directory results` to process one waiting stack.

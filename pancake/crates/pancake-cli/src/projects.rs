@@ -134,11 +134,14 @@ enum ResultEdit {
 /// Headless batch actions that preserve each independent bracket's outcome.
 #[derive(Debug, Subcommand)]
 enum QueueCommand {
-    /// Add one or more saved projects with settings frozen at submission.
+    /// Queue saved projects or all ready tabs with settings frozen at submission.
     Add {
         /// Stack workfiles in processing order.
-        #[arg(required = true)]
+        #[arg(required_unless_present = "open_tabs")]
         projects: Vec<PathBuf>,
+        /// Queue ready tabs in order from a session copy supplied as --file. Skip pending jobs.
+        #[arg(long, conflicts_with = "projects")]
+        open_tabs: bool,
         /// Start the batch immediately and put the full-resolution TIFFs here.
         #[arg(long)]
         output_directory: Option<PathBuf>,
@@ -374,9 +377,13 @@ impl QueueCommand {
         match self {
             Self::Add {
                 projects,
+                open_tabs,
                 output_directory,
                 cpu,
             } => {
+                if open_tabs {
+                    batch.enqueue_open_tabs()?;
+                }
                 for path in projects {
                     let project = read_resolved(&path)?;
                     let id = batch.open(project)?;

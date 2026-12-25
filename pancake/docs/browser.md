@@ -59,6 +59,11 @@ a write fails, check available space and access, then retry the save. Use **Impo
    the proposed filename. After checking the file in Downloads, select
    **Confirm download**.
 
+Open **Batch** and choose **Stack all 3 tabs** (or the count shown) to run
+one stack per ready project tab in this workspace. Each keeps its own settings.
+Use **Choose projects…** to review or narrow the selection.
+[Working with several brackets](desktop.md#work-on-several-brackets)
+
 In **Batch**, choose **Export finished stacks…** to send completed jobs with
 the same format and precision. **Export all…** uses the same flow for the
 current project. When the browser can grant access to a writable folder,

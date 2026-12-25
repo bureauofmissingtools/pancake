@@ -61,10 +61,22 @@ Choose **File → New stack** or **+** beside the tabs to open a blank bracket. 
 Choose **File → Import bracket folders…** and pick a parent folder with one
 subfolder per focus sweep. The **Batch** inspector opens with the imported
 stacks selected and explains which folders were skipped. Uncheck any stacks
-you want to leave out. To use existing tabs, open **Batch → Choose projects…**.
+you want to leave out.
 
 Click **Stack 3 projects** (or the count shown) to start, or **Save for later**
-to stage the selection. Batch checks the included photos as it processes each
+to stage the selection.
+
+To stack your open tabs, open **Batch** and click **Stack all 3 tabs** (the
+number reflects your open tabs). Before the first run, **Ready to stack**
+lists the included frame count and method for each ready tab. Each becomes
+a separate stack. You can stay on the tab you're viewing.
+
+**Stack 2 of 3 tabs** means one tab isn't ready. Use **Choose projects…**
+to review the brackets or select a subset. Empty tabs are skipped. If jobs
+are waiting, **Add 2 tabs and resume** runs the waiting jobs first, then the
+new stacks in tab order. A waiting tab won't be queued twice.
+
+Batch checks the included photos as it processes each
 bracket. You can look at another project while a stack runs. **Pause after current** finishes the active stack. **Stop current stack** stops it at a safe boundary and puts it back in the waiting queue.
 Click **Resume batch** to continue. If you close Pancake during a stack, its
 row shows that it was interrupted and it starts again on resume.
