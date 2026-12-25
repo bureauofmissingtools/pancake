@@ -4,7 +4,7 @@ use std::{fs, path::Path, time::SystemTime};
 
 use crate::project::RenderReplay;
 
-use super::{JobControl, JobError, Stage, original_failure};
+use super::{Activity, JobControl, JobError, Stage, original_failure};
 
 /// File metadata sampled around the encoded-content digest and rendering pass.
 #[derive(Debug, Eq, PartialEq)]
@@ -50,7 +50,13 @@ impl SourceIdentity {
         replay: Option<&RenderReplay>,
         control: &JobControl,
     ) -> Result<Self, JobError> {
-        control.checkpoint(Stage::Decode)?;
+        control.checkpoint_position(
+            Stage::Verify,
+            Some(Activity {
+                frame: Some(index),
+                slab: None,
+            }),
+        )?;
         let stamp = Stamp::read(path).map_err(|detail| original_failure(path, &detail))?;
         let fingerprint = crate::retouch::fingerprint_file(path)
             .map_err(|detail| original_failure(path, &detail))?;

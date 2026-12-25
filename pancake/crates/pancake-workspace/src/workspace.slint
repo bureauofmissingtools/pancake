@@ -2479,7 +2479,6 @@ component ViewCanvas inherits Rectangle {
     in property <bool> source-open;
     in property <string> loading-label: SharedUi.text-no-preview;
     in property <bool> empty-hint: true;
-    in property <bool> fit-only;
     in property <bool> live-preview;
     in property <int> image-width;
     in property <int> image-height;
@@ -2545,15 +2544,13 @@ component ViewCanvas inherits Rectangle {
         ? PreviewQuality.fits(root.primary-image, root.image-width, root.image-height, root.viewport)
         : PreviewQuality.covers(root.primary-image, root.image-width, root.image-height, root.viewport));
     property <float> max-scale: SharedUi.max-scale;
-    private property <float> live-pixel-scale: WorkspacePolicy.fit(
-        root.primary-image.width, root.primary-image.height, root.image-width, root.image-height, 1, 1);
+    // Fit the original canvas even when a live update carries fewer display samples.
     property <float> fit-scale: root.has-image
-        ? WorkspacePolicy.fit(root.pane-width / 1px, root.height / 1px, root.frame-width, root.frame-height, root.actual-scale,
-            root.fit-only ? root.actual-scale * root.live-pixel-scale : root.max-scale)
+        ? WorkspacePolicy.fit(root.pane-width / 1px, root.height / 1px, root.frame-width, root.frame-height, root.actual-scale, root.max-scale)
         : root.actual-scale;
     // A zero detail scale keeps the image fitted as the viewer changes size.
     property <float> detail-scale: 0;
-    out property <bool> fit-mode: root.fit-only || root.detail-scale <= root.fit-scale;
+    out property <bool> fit-mode: root.detail-scale <= root.fit-scale;
     out property <float> zoom: root.fit-mode ? root.fit-scale : root.detail-scale;
     property <float> manual-x: 0;
     property <float> manual-y: 0;
@@ -2623,7 +2620,7 @@ component ViewCanvas inherits Rectangle {
     }
 
     public function fit-image() {
-        if !root.fit-only { root.detail-scale = 0; }
+        root.detail-scale = 0;
         root.focus-viewer();
     }
 
@@ -2632,7 +2629,6 @@ component ViewCanvas inherits Rectangle {
     }
 
     public function set-zoom(scale: float) {
-        if root.fit-only { return; }
         let bounded-scale = min(root.max-scale, scale);
         root.manual-x = root.center-x;
         root.manual-y = root.center-y;
@@ -2648,7 +2644,7 @@ component ViewCanvas inherits Rectangle {
     }
 
     public function center-quality-region(region: QualityRegionRow) {
-        if root.fit-only || region.width <= 0 || region.height <= 0 { return; }
+        if region.width <= 0 || region.height <= 0 { return; }
         root.manual-x = region.x + region.width / 2;
         root.manual-y = region.y + region.height / 2;
         root.detail-scale = min(root.actual-scale,
@@ -2745,7 +2741,7 @@ component ViewCanvas inherits Rectangle {
         // trackpad travel and cap large deltas at one step per event.
         let lines = clamp(delta / 60px, -1, 1);
         let scale = min(root.max-scale, root.zoom * pow(root.retouch-ready ? 1.2 : SharedUi.wheel-step, lines));
-        if root.fit-only || scale <= root.fit-scale {
+        if scale <= root.fit-scale {
             root.set-zoom(scale);
             return;
         }
@@ -2952,7 +2948,7 @@ component ViewCanvas inherits Rectangle {
 
     private property <length> pinch-origin;
     ScaleRotateGestureHandler {
-        enabled: root.retouch-ready || (root.compact && !root.retouch && root.has-image && !root.fit-only);
+        enabled: root.retouch-ready || (root.compact && !root.retouch && root.has-image);
         started => {
             if root.painting { root.suppress-touch = root.stroke-finger != 0; }
             root.cancel-gesture();
@@ -3640,8 +3636,6 @@ export component Workspace inherits Window {
         && PreviewQuality.fits(root.hover-preview.picture, root.hover-preview.width, root.hover-preview.height, root.preview-viewport);
     private property <bool> showing-live: (root.live-mode == "follow" || root.live-mode == "hold")
         && root.live-picture.width > 0;
-    private property <bool> fit-live: root.showing-live
-        && (root.live-picture.width < root.live-width || root.live-picture.height < root.live-height);
     private property <bool> showing-result: PreviewQuality.covers(root.preview, root.preview-width, root.preview-height, root.preview-viewport);
     private property <bool> showing-source: !root.showing-live && (root.showing-hover || root.selected-source >= 0);
     private property <SourcePhoto> viewed-photo: root.showing-hover ? root.hover-preview : root.selected-photo;
@@ -4532,7 +4526,7 @@ export component Workspace inherits Window {
                         accessible-id: "viewer.actual";
                         accessible-label: "Actual pixels (1:1)";
                         accessible-description: ShortcutBindings.description("actual");
-                        enabled: root.has-preview && !root.fit-live;
+                        enabled: root.has-preview;
                         clicked => { canvas.set-zoom(canvas.actual-scale); }
                     }
                     ViewCommand {
@@ -4542,7 +4536,7 @@ export component Workspace inherits Window {
                         accessible-id: "viewer.zoom_out";
                         accessible-label: "Zoom out";
                         accessible-description: ShortcutBindings.description("zoom-out");
-                        enabled: root.has-preview && !root.fit-live;
+                        enabled: root.has-preview;
                         clicked => { canvas.set-zoom(canvas.zoom / SharedUi.zoom-step); }
                     }
                     ViewCommand {
@@ -4552,7 +4546,7 @@ export component Workspace inherits Window {
                         accessible-id: "viewer.zoom_in";
                         accessible-label: "Zoom in";
                         accessible-description: ShortcutBindings.description("zoom-in");
-                        enabled: root.has-preview && !root.fit-live;
+                        enabled: root.has-preview;
                         clicked => { canvas.set-zoom(canvas.zoom * SharedUi.zoom-step); }
                     }
                     Rectangle { width: 1px; background: Desk.divider; }
@@ -5092,7 +5086,6 @@ export component Workspace inherits Window {
                             }
                             primary-image: self.retouch-ready ? (self.peeking ? root.retouch-before-picture : root.retouch-picture) : root.showing-live ? root.live-picture : root.showing-source ? root.viewed-photo.picture : root.preview;
                             live-preview: root.showing-live;
-                            fit-only: root.fit-live;
                             loading-label: root.showing-source && !root.source-preview-failed
                                 ? SharedUi.text-loading-source : SharedUi.text-no-preview;
                             source-open: (root.selected-source >= 0 || root.selected-result >= 0) && !root.showing-live;
@@ -5389,7 +5382,7 @@ export component Workspace inherits Window {
                                     : root.selected-result-method != "" ? "\{root.selected-result-method} stack" : "")
                                     : root.live-mode == "follow" && !root.showing-live ? SharedUi.text-waiting-preview
                                     : root.live-mode == "inspect" && root.showing-source ? "Pinned · \{root.viewed-source-name}"
-                                    : root.fit-live ? "\{root.live-caption} · \{SharedUi.text-fit-only}" : root.live-caption;
+                                    : root.live-caption;
                                 accessible-label: self.text;
                             }
                             if root.selected-result >= 0
