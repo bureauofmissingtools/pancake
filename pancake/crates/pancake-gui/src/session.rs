@@ -847,6 +847,8 @@ fn register_workspace_actions(
         ("show-alignment-source", show_alignment_source),
         ("select-result", select_result),
         ("select-result-view", select_result_view),
+        #[cfg(any(target_os = "macos", all(test, unix)))]
+        ("lightroom-open", projects::lightroom_open),
         ("import-files", import_files),
         ("import-samples", samples::open),
         ("load-sample", samples::load),

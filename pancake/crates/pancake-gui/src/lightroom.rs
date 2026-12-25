@@ -35,6 +35,10 @@ const PAYLOAD: &[(&str, &[u8])] = &[
         ),
     ),
     (
+        "Storage.lua",
+        include_bytes!("../../../lightroom/Pancake.lrplugin/Storage.lua"),
+    ),
+    (
         "Info.lua",
         include_bytes!("../../../lightroom/Pancake.lrplugin/Info.lua"),
     ),
@@ -102,3 +106,9 @@ impl Installation {
             .chain(PAYLOAD.iter().copied())
     }
 }
+
+#[cfg(unix)]
+pub mod bridge;
+
+#[cfg(all(test, unix))]
+mod bridge_tests;

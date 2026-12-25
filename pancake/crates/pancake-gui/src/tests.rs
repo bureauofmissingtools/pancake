@@ -1303,6 +1303,9 @@ fn lightroom_install_can_repair_an_installed_copy() -> Result<(), Box<dyn Error>
         return Err("The plug-in must point to the standalone executable".into());
     }
     let presets = plugin.join("presets");
+    if !plugin.join("Storage.lua").is_file() {
+        return Err("Lightroom needs the storage settings panel".into());
+    }
     let edited = presets.join("Pancake (With Lightroom Edits).lrtemplate");
     if !presets.join("Pancake (Originals).lrtemplate").is_file() || !edited.is_file() {
         return Err("Lightroom needs both installed export presets".into());
@@ -1476,4 +1479,75 @@ fn exercise_update_controls() -> Result<(), Box<dyn Error>> {
         return Err("Check for updates must expose status and preferences.".into());
     }
     Ok(())
+}
+
+/// Simulate repeated exports on the Slint owner, including one during a stack.
+/// # Errors
+/// Returns a tab, source identity, or history regression.
+#[cfg(unix)]
+#[test]
+fn lightroom_exports_open_independent_tabs_without_interrupting_work() -> Result<(), Box<dyn Error>>
+{
+    run_offscreen_test(|| {
+        exercise_viewer(|workspace, _| {
+            use pancake::project::{Batch, read_document};
+            let profile = tempfile::tempdir()?;
+            let state = profile.path().join("stack-session.json");
+            super::session::configure(
+                workspace,
+                super::session::Startup::new(&[]),
+                profile.path(),
+                pancake::job::Options::default(),
+                false,
+            )?;
+            let send = |name: &str, temporary: bool| -> Result<_, Box<dyn Error>> {
+                let root = profile.path().canonicalize()?.join(name);
+                fs::create_dir(&root)?;
+                let files = [root.join("first's photo.png"), root.join("second.png")];
+                for path in &files {
+                    image::RgbImage::new(8, 8).save(path)?;
+                }
+                let paths = slint::SharedString::from(serde_json::to_string(&files)?);
+                let _opened =
+                    workspace.invoke("lightroom-open", &[paths.into(), temporary.into()])?;
+                Ok(files)
+            };
+            let first = send("originals", false)?;
+            let second = send("saved TIFFs", false)?;
+            let active = Batch::decode(&read_document(&state)?)?
+                .active()
+                .ok_or("Missing second tab")?;
+            workspace.set_property("running", true.into())?;
+            let third = send("temporary", true)?;
+            let after = Batch::decode(&read_document(&state)?)?;
+            let [a, b, c] = after.tabs() else {
+                return Err("Each Lightroom export needs its own tab.".into());
+            };
+            if after.active() != Some(active) || b.id != active {
+                return Err("A Lightroom export interrupted the active job.".into());
+            }
+            for (tab, files) in [(a, first), (b, second), (c, third)] {
+                if !tab
+                    .document
+                    .recipe
+                    .frames
+                    .iter()
+                    .map(|f| &f.path)
+                    .eq(&files)
+                {
+                    return Err("Lightroom mixed up the selections.".into());
+                }
+            }
+            workspace.set_property("running", false.into())?;
+            let invalid = slint::SharedString::from(r#"["/missing.tif","/absent.tif"]"#);
+            let _failed = workspace.invoke("lightroom-open", &[invalid.into(), false.into()])?;
+            let history = super::history::RecentFolders::open(profile.path())?;
+            if history.count()? != 2_i32
+                || Batch::decode(&read_document(&state)?)?.tabs().len() != 3
+            {
+                return Err("Temporary or missing paths changed the catalog or history.".into());
+            }
+            Ok(())
+        })
+    })
 }

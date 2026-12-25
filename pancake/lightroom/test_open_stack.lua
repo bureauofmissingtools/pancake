@@ -20,10 +20,15 @@ for _, path in ipairs { photoPath, secondPhotoPath } do
     }
 end
 
+local prefs = {}
+local saved = '/Pictures/Pancake Stacker/Pancake-UUID'
+local copyFailure, folderExists
 local events, failure, cancel, appMissing, renderFailure, launchFailure, offline, partialRender
 local failureTitle, failureSeverity
 local function record(event) events[#events + 1] = event end
 local sdk = {
+    LrPrefs = { prefsForPlugin = function() return prefs end },
+    LrView = { bind = function(key) return key end },
     LrApplication = {
         activeCatalog = function() return { getTargetPhotos = function() return targetPhotos end } end,
     },
@@ -39,7 +44,8 @@ local sdk = {
         assert(params.exportSettings.LR_export_colorSpace == 'sRGB')
         assert(params.exportSettings.LR_tiff_compressionMethod == 'compressionMethod_ZIP')
         assert(not params.exportSettings.LR_size_doConstrain)
-        assert(params.exportSettings.LR_export_destinationPathPrefix == '/tmp/Pancake-UUID')
+        local folder = prefs.keepRenders ~= false and saved or '/tmp/Pancake-UUID'
+        assert(params.exportSettings.LR_export_destinationPathPrefix == folder)
         return {
             renditions = function()
                 local renders = {}
@@ -48,7 +54,7 @@ local sdk = {
                         waitForRender = function()
                             record('render')
                             if renderFailure then return false, 'Render failure' end
-                            return true, path
+                            return true, folder .. path:match("/[^/]+$")
                         end,
                     }
                 end
@@ -59,6 +65,7 @@ local sdk = {
     end,
     LrFileUtils = {
         exists = function(path)
+            if path == saved or path == '/tmp/Pancake-UUID' then return folderExists and 'directory' or false end
             if path == app then return 'directory' end
             if path == app .. '/Contents/MacOS/pancake-gui' or path == executable then
                 return not appMissing and 'file'
@@ -67,12 +74,28 @@ local sdk = {
             return 'file'
         end,
         readFile = function(path) assert(path == '/Installed/Pancake.lrplugin/Connection.txt'); return connection end,
-        createDirectory = function(path) assert(path == '/tmp/Pancake-UUID'); record('mkdir'); return true end,
-        delete = function(path) assert(path == '/tmp/Pancake-UUID'); record('delete'); return true end,
+        createAllDirectories = function(path) assert(path == '/Pictures/Pancake Stacker'); return true end,
+        createDirectory = function(path)
+            assert(path == (prefs.keepRenders ~= false and saved or '/tmp/Pancake-UUID'))
+            record('mkdir')
+            return true
+        end,
+        copy = function(path, destination)
+            assert(destination == saved .. path:match('/[^/]+$'))
+            record('copy')
+            if copyFailure and path == secondRenderPath then return false, 'Disk full' end
+            return true
+        end,
+        delete = function(path) assert(path == saved or path == '/tmp/Pancake-UUID'); record('delete'); return true end,
     },
     LrPathUtils = {
         child = function(parent, leaf) return parent .. '/' .. leaf end,
-        getStandardFilePath = function(kind) assert(kind == 'temp'); return '/tmp' end,
+        getStandardFilePath = function(kind)
+            if kind == 'pictures' then return '/Pictures' end
+            assert(kind == 'temp')
+            return '/tmp'
+        end,
+        leafName = function(path) return path:match('[^/]+$') end,
     },
     LrProgressScope = function()
         return { isCanceled = function() return cancel end, done = function() record('done') end }
@@ -82,7 +105,7 @@ local sdk = {
         startAsyncTask = function(task) task() end,
         execute = function(command)
             -- Let the real POSIX shell parse every argument, including apostrophes.
-            if connection == executable and command:match(' &%)$') then
+            if command:match(' &%)$') then
                 record(command)
                 return launchFailure and 1 or 0
             end
@@ -151,18 +174,65 @@ local function run(menu)
     dofile(plugin .. commands[menu].file)
 end
 
+local factory = {
+    checkbox = function(_, value) return value end,
+    static_text = function(_, value) return value end,
+}
+local provider = dofile(plugin .. assert(info.LrPluginInfoProvider, 'Expose TIFF storage in Plug-in Manager'))
+local section = provider.sectionsForTopOfDialog(factory, {})[1]
+assert(section.bind_to_object == prefs and section[1].value == 'keepRenders')
+assert(prefs.keepRenders == true, 'Keep TIFFs by default even after a cold start')
+
+local function detached(target, first, second)
+    return '/bin/test -x ' .. target .. ' && (' .. target
+        .. ' --lightroom-open ' .. first .. ' ' .. second .. ' </dev/null >/dev/null 2>&1 &)'
+end
+local bundleTarget = [=['/Applications/Pancake'\''s Copy.app/Contents/MacOS/pancake-gui']=]
+local quotedPhoto = [=['/Photos/first'\''s photo.dng']=]
+local function keptCommand(target)
+    return detached(target, "'" .. saved .. [=[/00001-first'\''s photo.tif']=], "'" .. saved .. "/00002-second.tif'")
+end
+
 run(1)
 assert(not failure, failure)
-assert(#events == 1 and events[1] == table.concat({
-    '/usr/bin/open', '-n', '-a', app, '--args', photoPath, secondPhotoPath, '',
-}, '\n'), 'Originals must open without rendering')
+assert(#events == 1 and events[1] == detached(bundleTarget, quotedPhoto, "'/Photos/second.dng'"),
+    'Originals must use the tab handoff, including for old bundle connections')
 
 run(2)
 assert(not failure, failure)
-assert(table.concat(events, '|') == 'mkdir|render|render|done|' .. table.concat({
-    '/usr/bin/open', '-n', '-W', '-a', app, '--args', '--lightroom-renders',
-    renderPath, secondRenderPath, '',
-}, '\n') .. '|delete', 'TIFFs must live until the new Pancake process closes')
+assert(table.concat(events, '|') == 'mkdir|render|render|done|' .. keptCommand(bundleTarget),
+    'Keep complete TIFFs in Pictures and return immediately')
+
+runPreset(2)
+assert(not failure, failure)
+assert(table.concat(events, '|') == 'render|render|done|mkdir|copy|copy|' .. keptCommand(bundleTarget),
+    'Copy every preset rendition before Lightroom can reclaim it')
+
+copyFailure = true
+runPreset(2)
+assert(failure:find('Disk full', 1, true))
+assert(table.concat(events, '|') == 'render|render|done|mkdir|copy|copy|delete')
+copyFailure = false
+
+folderExists = true
+run(2)
+assert(failure and #events == 0, 'Never overwrite or clean up an existing stack')
+folderExists = false
+
+launchFailure = true
+run(2)
+assert(failure:find(saved, 1, true) and events[#events] ~= 'delete', 'Report where complete renders survived')
+launchFailure = false
+
+prefs.keepRenders = false
+provider.sectionsForTopOfDialog(factory, {})
+assert(not prefs.keepRenders, 'Reopening preferences must preserve opt-out')
+local bundleArgs = table.concat({ app .. '/Contents/MacOS/pancake-gui', '--lightroom-renders',
+    renderPath, secondRenderPath, '' }, '\n')
+run(2)
+assert(not failure, failure)
+assert(table.concat(events, '|') == 'mkdir|render|render|done|' .. bundleArgs .. '|delete',
+    'Temporary files require a blocking handoff')
 
 renderFailure = true
 run(2)
@@ -217,16 +287,12 @@ targetPhotos = {
 }
 runPreset(1)
 assert(not failure, failure)
-assert(table.concat(events, '|') == 'skip|skip|' .. table.concat({
-    '/usr/bin/open', '-n', '-a', app, '--args', photoPath, secondPhotoPath, '',
-}, '\n'), 'Originals preset must pass originals directly')
+assert(table.concat(events, '|') == 'skip|skip|' .. detached(bundleTarget, quotedPhoto, "'/Photos/second.dng'"))
 
 runPreset(2)
 assert(not failure, failure)
-assert(table.concat(events, '|') == 'render|render|done|' .. table.concat({
-    '/usr/bin/open', '-n', '-W', '-a', app, '--args', '--lightroom-renders',
-    renderPath, secondRenderPath, '',
-}, '\n'), 'Edited preset must keep Lightroom renditions until Pancake exits')
+assert(table.concat(events, '|') == 'render|render|done|' .. bundleArgs,
+    'Temporary preset must wait until the receiving app exits')
 
 renderFailure = true
 runPreset(2)
@@ -249,9 +315,7 @@ assert(table.concat(events, '|') == 'done')
 cancel = false
 connection = executable
 local quotedExecutable = [=['/Builds/Pancake'\''s local build']=]
-local quotedPhoto = [=['/Photos/first'\''s photo.dng']=]
-local originalsCommand = '/bin/test -x ' .. quotedExecutable .. ' && (' .. quotedExecutable
-    .. ' ' .. quotedPhoto .. " '/Photos/second.dng' </dev/null >/dev/null 2>&1 &)"
+local originalsCommand = detached(quotedExecutable, quotedPhoto, "'/Photos/second.dng'")
 
 run(1)
 assert(not failure, failure)
@@ -279,5 +343,11 @@ appMissing = true
 run(1)
 assert(failure:find('Pancake Stacker Preferences', 1, true))
 assert(#events == 0)
+
+appMissing = false
+prefs.keepRenders = nil
+runPreset(2)
+assert(not failure, failure)
+assert(events[#events] == keptCommand(quotedExecutable), 'Keep TIFFs even before Plug-in Manager is opened')
 
 print('Lightroom export tests passed')
