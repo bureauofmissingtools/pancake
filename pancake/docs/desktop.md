@@ -488,6 +488,8 @@ Retouch on large images, save the editable project to disk and choose
 
 After updating or moving Pancake Stacker, reinstall the plug-in from **Preferences** and restart Lightroom Classic.
 
+Lightroom waits for Pancake to confirm that it opened the selection. If the handoff fails, check the error in Lightroom. For completed exports with edits kept in Pictures, the message includes the folder you can open directly in Pancake.
+
 Send another selection to open a separate tab in the same Pancake window. If a stack is running or a dialog is open, the new tab opens in the background. **Originals** links directly to the files in your catalog.
 
 **With Lightroom Edits** keeps each set of TIFFs in its own folder under `~/Pictures/Pancake Stacker/` by default. Reopen it from **File → Recent folders** or **Open folder…**. Saved projects link to those TIFFs. Delete a stack’s folder in Finder only when you no longer need its sources.

@@ -428,9 +428,7 @@ pub(super) fn lightroom_open(
     let paths: Vec<PathBuf> = serde_json::from_str(json.as_str())?;
     let mut sources = Sources::default();
     sources.add(&paths)?;
-    if sources.paths().len() < 2 {
-        return Err("Select at least two distinct Lightroom photos.".into());
-    }
+    sources.check_selection(paths.len())?;
     let settings = JobSettings {
         device: device(window)?,
         ..JobSettings::default()
