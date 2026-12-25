@@ -21,6 +21,9 @@ for _, path in ipairs { photoPath, secondPhotoPath } do
 end
 
 local prefs = {}
+local unique = os.tmpname()
+os.remove(unique)
+local request = unique .. ".paths"
 local saved = '/Pictures/Pancake Stacker/Pancake-UUID'
 local copyFailure, folderExists
 local events, failure, cancel, appMissing, renderFailure, launchFailure, offline, partialRender
@@ -65,6 +68,7 @@ local sdk = {
     end,
     LrFileUtils = {
         exists = function(path)
+            if path == request then return false end
             if path == saved or path == '/tmp/Pancake-UUID' then return folderExists and 'directory' or false end
             if path == app then return 'directory' end
             if path == app .. '/Contents/MacOS/pancake-gui' or path == executable then
@@ -86,10 +90,18 @@ local sdk = {
             if copyFailure and path == secondRenderPath then return false, 'Disk full' end
             return true
         end,
-        delete = function(path) assert(path == saved or path == '/tmp/Pancake-UUID'); record('delete'); return true end,
+        delete = function(path)
+            if path == request then return os.remove(path) end
+            assert(path == saved or path == '/tmp/Pancake-UUID')
+            record('delete')
+            return true
+        end,
     },
     LrPathUtils = {
-        child = function(parent, leaf) return parent .. '/' .. leaf end,
+        child = function(parent, leaf)
+            if parent == '/tmp' and leaf == 'Pancake-UUID.paths' then return request end
+            return parent .. '/' .. leaf
+        end,
         getStandardFilePath = function(kind)
             if kind == 'pictures' then return '/Pictures' end
             assert(kind == 'temp')
@@ -104,13 +116,21 @@ local sdk = {
         pcall = pcall,
         startAsyncTask = function(task) task() end,
         execute = function(command)
-            -- Let the real POSIX shell parse every argument, including apostrophes.
-            if command:match(' &%)$') then
-                record(command)
-                return launchFailure and 1 or 0
+            local file = assert(io.open(request, 'rb'))
+            local payload = assert(file:read('*a'))
+            assert(file:close())
+            assert(command:find(" - < '" .. request .. "'", 1, true))
+            assert(not command:find("photo", 1, true))
+            local target = assert(command:match("('.*') %-%-lightroom"))
+            local args = assert(io.popen("printf '%s\\n' " .. target)):read('*a')
+            if command:find('--lightroom-open', 1, true) then
+                assert(command:find('pancake-opened', 1, true))
+                args = args .. '--lightroom-open\n'
+            else
+                assert(command:find('--lightroom-renders', 1, true) and not command:find('&', 1, true))
+                args = args .. '--lightroom-renders\n'
             end
-            local args = assert(io.popen("printf '%s\\n' " .. command)):read('*a')
-            record(args)
+            record(args .. payload:gsub('%z', '\n'))
             return launchFailure and 1 or 0
         end,
     },
@@ -183,19 +203,17 @@ local section = provider.sectionsForTopOfDialog(factory, {})[1]
 assert(section.bind_to_object == prefs and section[1].value == 'keepRenders')
 assert(prefs.keepRenders == true, 'Keep TIFFs by default even after a cold start')
 
-local function detached(target, first, second)
-    return '/bin/test -x ' .. target .. ' && (' .. target
-        .. ' --lightroom-open ' .. first .. ' ' .. second .. ' </dev/null >/dev/null 2>&1 &)'
+local function confirmed(target, first, second)
+    return table.concat({target, '--lightroom-open', first, second, ''}, '\n')
 end
-local bundleTarget = [=['/Applications/Pancake'\''s Copy.app/Contents/MacOS/pancake-gui']=]
-local quotedPhoto = [=['/Photos/first'\''s photo.dng']=]
+local bundleTarget = app .. '/Contents/MacOS/pancake-gui'
 local function keptCommand(target)
-    return detached(target, "'" .. saved .. [=[/00001-first'\''s photo.tif']=], "'" .. saved .. "/00002-second.tif'")
+    return confirmed(target, saved .. "/00001-first's photo.tif", saved .. '/00002-second.tif')
 end
 
 run(1)
 assert(not failure, failure)
-assert(#events == 1 and events[1] == detached(bundleTarget, quotedPhoto, "'/Photos/second.dng'"),
+assert(#events == 1 and events[1] == confirmed(bundleTarget, photoPath, secondPhotoPath),
     'Originals must use the tab handoff, including for old bundle connections')
 
 run(2)
@@ -287,7 +305,7 @@ targetPhotos = {
 }
 runPreset(1)
 assert(not failure, failure)
-assert(table.concat(events, '|') == 'skip|skip|' .. detached(bundleTarget, quotedPhoto, "'/Photos/second.dng'"))
+assert(table.concat(events, '|') == 'skip|skip|' .. confirmed(bundleTarget, photoPath, secondPhotoPath))
 
 runPreset(2)
 assert(not failure, failure)
@@ -314,12 +332,11 @@ assert(table.concat(events, '|') == 'done')
 
 cancel = false
 connection = executable
-local quotedExecutable = [=['/Builds/Pancake'\''s local build']=]
-local originalsCommand = detached(quotedExecutable, quotedPhoto, "'/Photos/second.dng'")
+local originalsCommand = confirmed(executable, photoPath, secondPhotoPath)
 
 run(1)
 assert(not failure, failure)
-assert(#events == 1 and events[1] == originalsCommand, 'Standalone originals must launch asynchronously')
+assert(#events == 1 and events[1] == originalsCommand, 'Standalone originals must request confirmation')
 
 launchFailure = true
 run(1)
@@ -348,6 +365,35 @@ appMissing = false
 prefs.keepRenders = nil
 runPreset(2)
 assert(not failure, failure)
-assert(events[#events] == keptCommand(quotedExecutable), 'Keep TIFFs even before Plug-in Manager is opened')
+assert(events[#events] == keptCommand(executable), 'Keep TIFFs even before Plug-in Manager is opened')
 
+-- An executable that starts and immediately fails must not look like a successful export.
+connection = '/usr/bin/false'
+sdk.LrTasks.execute = os.execute
+runPreset(2)
+assert(failure and failure:find(saved, 1, true), 'Lost export after a failed process launch')
+assert(not io.open(request, 'rb'), 'Failed handoff left a path list behind')
+connection = '/usr/bin/true'
+runPreset(1)
+assert(failure, 'Process exit alone must not count as delivery')
+
+-- Drive the real shell with enough filenames to exceed typical argument limits.
+connection = unique .. " Pancake's copy"
+local fake = assert(io.open(connection, 'w'))
+fake:write([[#!/bin/sh
+[ "$1" = --lightroom-open ] && [ "$2" = - ] || exit 1
+[ "$(tr -cd '\000' | wc -c)" -eq 4096 ] || exit 1
+echo pancake-opened
+]])
+assert(fake:close())
+assert(os.execute("chmod +x '" .. connection:gsub("'", "'\\''") .. "'") == 0)
+targetPhotos = {}
+for i = 1, 4096 do
+    local path = "/Photos/Photographer's summer trip/2026/Day 1/\n" .. i .. "-é-" .. string.rep('a', 40) .. '.tif'
+    targetPhotos[i] = { getRawMetadata = function() return path end }
+end
+run(1)
+os.remove(connection)
+assert(not failure, failure)
+assert(not io.open(request, 'rb'), 'Confirmed handoff left a path list behind')
 print('Lightroom export tests passed')

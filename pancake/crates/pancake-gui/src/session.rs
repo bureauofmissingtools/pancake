@@ -705,6 +705,16 @@ pub struct Startup<'a> {
 }
 
 impl<'a> Startup<'a> {
+    /// Reject a failed or partial Lightroom import before confirming a cold launch.
+    /// # Errors
+    /// Returns a source error or a selection containing duplicate identities.
+    pub fn check_selection(&self) -> Result<(), String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        self.sources.check_selection(self.paths.len())
+    }
+
     /// Start reading only a validated selection, without assuming a viewport.
     #[must_use]
     pub fn new(paths: &'a [PathBuf]) -> Self {
@@ -842,14 +852,29 @@ fn register_workspace_actions(
     window: &ComponentInstance,
     session: &Rc<RefCell<Session>>,
 ) -> UiResult {
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    {
+        let weak = window.as_weak();
+        let session = Rc::clone(session);
+        window.set_callback("lightroom-open", move |args| {
+            let Some(window) = weak.upgrade() else {
+                return Value::Bool(false);
+            };
+            match projects::lightroom_open(&mut session.borrow_mut(), &window, args) {
+                Ok(()) => Value::Bool(true),
+                Err(error) => {
+                    show_error(&window, &error.to_string());
+                    Value::Bool(false)
+                }
+            }
+        })?;
+    }
     let actions: &[(&str, Action)] = &[
         ("select-source", select_source),
         ("project-command", projects::command),
         ("show-alignment-source", show_alignment_source),
         ("select-result", select_result),
         ("select-result-view", select_result_view),
-        #[cfg(any(target_os = "macos", all(test, unix)))]
-        ("lightroom-open", projects::lightroom_open),
         ("import-files", import_files),
         ("import-samples", samples::open),
         ("load-sample", samples::load),

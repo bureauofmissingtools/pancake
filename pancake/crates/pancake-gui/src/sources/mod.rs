@@ -45,6 +45,16 @@ impl Sources {
         }
     }
 
+    /// Require the complete selection for a Lightroom handoff.
+    /// # Errors
+    /// Returns an error if any paths collapsed to aliases or the stack is too small.
+    pub fn check_selection(&self, count: usize) -> Result<(), String> {
+        if count < 2 || self.files.len() != count {
+            return Err("Select at least two distinct Lightroom photos.".into());
+        }
+        Ok(())
+    }
+
     /// Source order shown in the filmstrip and chosen for a stack.
     #[must_use]
     pub fn paths(&self) -> &[PathBuf] {

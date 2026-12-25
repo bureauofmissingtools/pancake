@@ -292,35 +292,68 @@ impl Batch {
         Ok(())
     }
 
+    /// Open projects that can receive a new job, in visible tab order.
+    pub fn ready_tabs(&self) -> impl Iterator<Item = &Tab> {
+        self.tabs
+            .iter()
+            .filter(|tab| !self.pending(tab.id) && tab.document.recipe.validate_stack().is_ok())
+    }
+
+    /// Freeze all ready open tabs without changing the active project or existing jobs.
+    /// # Errors
+    /// Returns an empty selection or insufficient capacity without a partial submission.
+    pub fn enqueue_open_tabs(&mut self) -> Result<(), String> {
+        let mut jobs = Vec::new();
+        let mut next = self.next_job;
+        for tab in self.ready_tabs() {
+            let job = Self::waiting_job(tab, next, self.jobs.len().saturating_add(jobs.len()))?;
+            next = job.id;
+            jobs.push(job);
+        }
+        if jobs.is_empty() {
+            return Err("No open tabs are ready to stack.".into());
+        }
+        self.next_job = next;
+        self.jobs.extend(jobs);
+        Ok(())
+    }
+
     /// Submit the current bracket as a new durable operation.
     /// # Errors
     /// Returns a busy project, unusable recipe, or full batch.
     pub fn enqueue(&mut self, project: u32) -> Result<u32, String> {
-        let recipe = self.tab(project)?.document.recipe.clone();
-        recipe.validate_stack()?;
+        let tab = self.tab(project)?;
+        tab.document.recipe.validate_stack()?;
         if self.pending(project) {
             return Err("This project already has a stack waiting or running.".into());
         }
-        if self.jobs.len() >= MAX_JOBS {
+        let job = Self::waiting_job(tab, self.next_job, self.jobs.len())?;
+        self.next_job = job.id;
+        self.jobs.push(job);
+        Ok(self.next_job)
+    }
+
+    /// Build one immutable submission against the current or staged queue tail.
+    /// # Errors
+    /// Returns an exhausted queue or job identity.
+    fn waiting_job(tab: &Tab, previous: u32, count: usize) -> Result<Entry, String> {
+        if count >= MAX_JOBS {
             return Err("Remove older batch entries before adding more stacks.".into());
         }
-        let id = self
-            .next_job
+        let id = previous
             .checked_add(1)
             .ok_or("Batch job identities are exhausted.")?;
-        self.next_job = id;
-        self.jobs.push(Entry {
+        Ok(Entry {
             id,
-            project,
-            recipe,
+            project: tab.id,
+            recipe: tab.document.recipe.clone(),
             phase: Phase::Waiting,
             result: None,
             output: None,
             delivery: None,
             interrupted: false,
             needs_relink: false,
-        });
-        Ok(id)
+        })
     }
 
     /// Whether the project already has an unfinished submission ready to run.

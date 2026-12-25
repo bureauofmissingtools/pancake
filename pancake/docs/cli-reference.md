@@ -793,7 +793,7 @@ Add, inspect, or process a queue across separate invocations
 Usage: pancake-cli project queue --file <FILE> <COMMAND>
 
 Commands:
-  add     Add one or more saved projects with settings frozen at submission
+  add     Queue saved projects or all ready tabs with settings frozen at submission
   list    Print all entries and their statuses as JSON
   run     Process waiting entries and write each successful result as a TIFF
   result  Print the exact rendered file produced by a completed job
@@ -813,15 +813,18 @@ Options:
 ## `pancake-cli project queue add`
 
 ```text
-Add one or more saved projects with settings frozen at submission
+Queue saved projects or all ready tabs with settings frozen at submission
 
-Usage: pancake-cli project queue --file <FILE> add [OPTIONS] <PROJECTS>...
+Usage: pancake-cli project queue --file <FILE> add [OPTIONS] [PROJECTS]...
 
 Arguments:
-  <PROJECTS>...
+  [PROJECTS]...
           Stack workfiles in processing order
 
 Options:
+      --open-tabs
+          Queue ready tabs in order from a session copy supplied as --file. Skip pending jobs
+
       --output-directory <OUTPUT_DIRECTORY>
           Start the batch immediately and put the full-resolution TIFFs here
 

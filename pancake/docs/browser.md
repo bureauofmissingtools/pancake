@@ -7,8 +7,9 @@ keep your source photos and results on that device.
 The browser uses the desktop workspace, including
 [live stack controls](desktop.md#watch-a-stack-build). Tab moves through the
 workspace controls. Hover over a button to see the name that screen readers
-announce. A complete draft appears as the stack builds. Drafts with
-fewer samples than the original are shown in Fit until the full result is ready.
+announce. As the stack builds, zoom or pan the live preview to check a
+detail. New previews keep your zoom and position. Reduced-resolution drafts
+show less detail than the finished result.
 
 Use **File → Close project tab** or the close button on a project tab.
 With a project tab focused, use the left and right arrows to switch tabs.
@@ -61,6 +62,11 @@ a write fails, check available space and access, then retry the save. Use **Impo
    choose the destination there. Otherwise Pancake requests a download with
    the proposed filename. After checking the file in Downloads, select
    **Confirm download**.
+
+Open **Batch** and choose **Stack all 3 tabs** (or the count shown) to run
+one stack per ready project tab in this workspace. Each keeps its own settings.
+Use **Choose projects…** to review or narrow the selection.
+[Working with several brackets](desktop.md#work-on-several-brackets)
 
 In **Batch**, choose **Export finished stacks…** to send completed jobs with
 the same format and precision. **Export all…** uses the same flow for the

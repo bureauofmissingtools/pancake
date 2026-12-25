@@ -30,17 +30,33 @@ local function quote(path)
 end
 
 local function launch(app, paths, temporary)
-    local target = quote(app)
-    local args = { target, temporary and '--lightroom-renders' or '--lightroom-open' }
-    for _, path in ipairs(paths) do args[#args + 1] = quote(path) end
-    local command = table.concat(args, ' ')
-    if not temporary then
-        -- Check execute permission before detaching and release Lightroom's standard streams.
-        command = '/bin/test -x ' .. target .. ' && (' .. command .. ' </dev/null >/dev/null 2>&1 &)'
-    end
-    if LrTasks.execute(command) ~= 0 then
-        error('Could not open Pancake Stacker. Check that it opens from its installed location.', 0)
-    end
+    -- Passing thousands of paths through the shell can exceed its command limit.
+    -- A NUL separator preserves every legal filename, including embedded newlines.
+    local request = LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'),
+        'Pancake-' .. LrUUID.generateUUID() .. '.paths')
+    if LrFileUtils.exists(request) then error('The selection file already exists.', 0) end
+    local file, reason = io.open(request, 'wb')
+    if not file then error(reason, 0) end
+    local ok, message = LrTasks.pcall(function()
+        local written, writeError = file:write(table.concat(paths, '\0'), '\0')
+        local closed, closeError = file:close()
+        if not written or not closed then error(writeError or closeError, 0) end
+
+        local mode = temporary and '--lightroom-renders' or '--lightroom-open'
+        local command = quote(app) .. ' ' .. mode .. ' - < ' .. quote(request)
+        if not temporary then
+            -- Wait for the window's receipt, not for a long-lived GUI to exit.
+            -- A failed launch or rejected selection closes the pipe without a receipt.
+            command = '(' .. command .. ' 2>/dev/null &) | '
+                .. '{ IFS= read -r reply && [ "$reply" = pancake-opened ]; }'
+        end
+        if LrTasks.execute(command) ~= 0 then
+            error('Could not open Pancake Stacker with this selection. Check Pancake for an error and try again.', 0)
+        end
+    end)
+    local removed, cleanupError = LrFileUtils.delete(request)
+    if not ok then error(message, 0) end
+    if not removed then error(cleanupError or 'Could not remove the selection file.', 0) end
 end
 
 local function originalPaths(photos)

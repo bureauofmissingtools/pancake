@@ -2,6 +2,7 @@
 
 use super::bridge::{Endpoint, receive, send};
 use std::error::Error;
+use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -29,6 +30,7 @@ fn lightroom_claim_queues_early_exports_and_recovers_after_exit() -> Result<(), 
         if wait != temporary || serde_json::from_str::<Vec<PathBuf>>(&json)? != files {
             return Err("Lost a path or temporary render flag.".into());
         }
+        stream.write_all(&[1])?;
         drop(stream);
         if temporary {
             if sender.is_finished() {
@@ -50,7 +52,6 @@ fn lightroom_claim_queues_early_exports_and_recovers_after_exit() -> Result<(), 
 /// Returns a transport failure or a malformed request acceptance.
 #[test]
 fn lightroom_rejects_invalid_requests() -> Result<(), Box<dyn Error>> {
-    use std::io::Write as _;
     for length in [0_u32, u32::MAX] {
         let (mut client, mut server) = UnixStream::pair()?;
         client.write_all(&length.to_be_bytes())?;
@@ -59,5 +60,81 @@ fn lightroom_rejects_invalid_requests() -> Result<(), Box<dyn Error>> {
             return Err("Accepted a bad handoff.".into());
         }
     }
+    Ok(())
+}
+
+/// A complete socket write can still be discarded before the UI opens a tab.
+/// # Errors
+/// Returns a transport failure or a false confirmation.
+#[test]
+fn lightroom_needs_confirmation_from_the_window() -> Result<(), Box<dyn Error>> {
+    let lease = tempfile::tempfile()?;
+    for reply in [None, Some(0_u8), Some(2)] {
+        let (client, mut server) = UnixStream::pair()?;
+        let receiver = std::thread::spawn(move || -> std::io::Result<()> {
+            let _request = receive(&mut server)?;
+            if let Some(byte) = reply {
+                server.write_all(&[byte])?;
+            }
+            Ok(())
+        });
+        let result = send(client, &lease, &["a.tif".into(), "b.tif".into()], false);
+        receiver.join().map_err(|_| "Receiver failed.")??;
+        if result.is_ok() {
+            return Err("Reported delivery without an accepted tab.".into());
+        }
+    }
+    Ok(())
+}
+
+/// Keep large selections out of argv and preserve literal path separators.
+/// # Errors
+/// Returns a lost path, truncated request or failed resource limit.
+#[test]
+fn lightroom_reads_bounded_complete_path_lists() -> Result<(), Box<dyn Error>> {
+    let paths: Vec<_> = (0_u32..4_096)
+        .map(|index| format!("/Pictures/Photographer's summer trip/2026/Day 1/\n{index:05}-é.tif"))
+        .collect();
+    let payload = paths.join("\0") + "\0";
+    if super::bridge::read_paths(payload.as_bytes())?
+        != paths.iter().map(PathBuf::from).collect::<Vec<_>>()
+    {
+        return Err("Large Lightroom selection changed in transit.".into());
+    }
+    for bad in [b"".as_slice(), b"a\0", b"a\0b", b"a\0\0b\0", b"a\0\xff\0"] {
+        if super::bridge::read_paths(bad).is_ok() {
+            return Err("Accepted incomplete Lightroom paths.".into());
+        }
+    }
+    let oversized = "a\0b\0".repeat(524_289);
+    if super::bridge::read_paths(oversized.as_bytes()).is_ok() {
+        return Err("Accepted unbounded Lightroom input.".into());
+    }
+    Ok(())
+}
+
+/// A cold launch may show a normal empty window after an invalid manual import,
+/// but it must never tell Lightroom that the selection was opened.
+/// # Errors
+/// Returns an incorrect startup decision or filesystem failure.
+#[test]
+fn lightroom_cold_start_requires_all_sources() -> Result<(), Box<dyn Error>> {
+    use crate::session::Startup;
+    let folder = tempfile::tempdir()?;
+    let files = [folder.path().join("one.tif"), folder.path().join("two.tif")];
+    if Startup::new(&files).check_selection().is_ok() {
+        return Err("Confirmed missing Lightroom photos.".into());
+    }
+    for path in &files {
+        std::fs::write(path, [])?;
+    }
+    let [one, _] = &files;
+    if Startup::new(&[one.clone(), one.clone()])
+        .check_selection()
+        .is_ok()
+    {
+        return Err("Confirmed duplicate Lightroom photos.".into());
+    }
+    Startup::new(&files).check_selection()?;
     Ok(())
 }

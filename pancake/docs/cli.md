@@ -84,7 +84,10 @@ finished result.
 
 `--json` writes one versioned result to standard output. `--events=jsonl`
 streams one JSON object per line. Stack `progress` records include source
-frame counts and `progress_bps`, from 0 to 10,000. The work fraction advances
+frame counts and `progress_bps`, from 0 to 10,000. The `status` field describes
+the current operation, such as `Aligning frame 3 of 8`. Use `stage` for programmatic
+decisions. It can also report `verify` during source checks, `select_device` during
+runtime selection and `setup_fusion` before blending. The work fraction advances
 during preparation, processing, and finalization. For each additional export,
 `artifact_progress` records report
 encoder work with `state: "encoding"`, then publication with
@@ -234,6 +237,18 @@ pancake-cli project queue --file stack-queue.json add projects/fern.pancake proj
 pancake-cli project queue --file stack-queue.json run --output-directory results --cpu
 pancake-cli project queue --file stack-queue.json list
 ```
+
+To stack the tabs recorded in a desktop session, copy `stack-session.json`
+to a separate queue file while the tabs are open. Use the copy as `--file`
+so the CLI and the app don't write to the same file.
+
+```sh
+pancake-cli project queue --file session-copy.json add --open-tabs --output-directory results --cpu
+```
+
+This adds one job per ready tab in tab order. It skips empty or incomplete
+brackets and tabs already waiting or running in the snapshot. Earlier waiting
+jobs run first. Omit `--output-directory` and `--cpu` to queue without starting.
 
 Import reports skipped folders on standard error. Pass
 `--output-directory results` to `queue add` to submit and start in one command.

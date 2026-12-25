@@ -39,7 +39,7 @@ pub enum Navigation {
 /// One bounded image from the renderer-independent stack job.
 #[derive(Debug)]
 pub struct Frame {
-    /// Renderer image already sampled for the current viewport.
+    /// Bounded display sample of the complete canvas.
     pub image: Image,
     /// Original canvas size in pixels.
     pub size: [u32; 2],
@@ -106,7 +106,7 @@ impl LiveView {
         self.refresh(window)
     }
 
-    /// Present a complete, bounded composite, allowing the same fit-only view on both hosts.
+    /// Replace the display sample without changing the viewer’s zoom or center.
     /// # Errors
     /// Returns a raster or workspace binding error.
     fn refresh(&mut self, window: &ComponentInstance) -> UiResult {
