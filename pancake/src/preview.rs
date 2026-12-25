@@ -7,6 +7,8 @@ use crate::image_io::RgbImage;
 
 mod resize;
 mod source;
+#[cfg(not(target_family = "wasm"))]
+mod strips;
 pub use source::Source;
 
 /// The raster resolutions used for source and result inspection.
@@ -154,6 +156,15 @@ impl Channel for f32 {
 
     fn normalized(self) -> f32 {
         self
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl Channel for u16 {
+    const SCALE: f32 = 255.0;
+
+    fn normalized(self) -> f32 {
+        f32::from(self) / f32::from(Self::MAX)
     }
 }
 

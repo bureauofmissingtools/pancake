@@ -4742,7 +4742,7 @@ test("a 40-frame Auto stack publishes live results and checkpoints on a hardware
     t.diagnostic(JSON.stringify(report));
 });
 
-test("browser hover keeps the confirmed raster until the next detailed preview arrives", { timeout: 40_000 }, async (t) => {
+test("browser hover retires the prior frame while the next detailed preview loads", { timeout: 40_000 }, async (t) => {
     const { evaluate, page, failures } = await openFixture(t);
     await evaluate(`
         (async () => {
@@ -4765,7 +4765,7 @@ test("browser hover keeps the confirmed raster until the next detailed preview a
     await evaluate(`renderOriginal(last("preview")).then(() =>
         until(() => control("viewer.live-caption")?.textContent === "Hover preview · frame-b.png"))`);
     await hover("frame-c.png");
-    assert.equal(await evaluate('control("viewer.live-caption").textContent'), "Hover preview · frame-b.png");
+    await evaluate('until(() => control("viewer.live-caption")?.textContent === "Loading · frame-c.png")');
     await evaluate(`renderOriginal(last("preview")).then(() =>
         until(() => control("viewer.live-caption")?.textContent === "Hover preview · frame-c.png"))`);
     assert.deepEqual(failures, []);

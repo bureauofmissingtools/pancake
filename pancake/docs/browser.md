@@ -79,6 +79,8 @@ Use **Quality…** below the viewer to inspect the bracket or result and open
 a flagged area in Retouch. [Review bracket and stack quality](desktop.md#review-bracket-and-stack-quality)
 
 When viewing originals, hover over a thumbnail for a temporary preview.
+You can hover while the thumbnail loads. The viewer names the requested
+frame while preparing its preview.
 Click any thumbnail to keep that frame in the viewer. Each thumbnail's hit area extends to the midpoint of the
 padding beside it. The viewer returns to the previous image 100 ms after you
 move off the thumbnails. Previews cover the viewer in device pixels and keep

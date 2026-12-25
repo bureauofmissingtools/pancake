@@ -152,6 +152,18 @@ impl PreviewRaster {
         Self::from_raster(&source.sample(quality)?, width, height)
     }
 
+    /// Filter a fitted TIFF without a full source allocation.
+    pub(super) fn strip_fit(path: &Path, viewport: [u32; 2]) -> Option<Self> {
+        let (raster, [width, height]) = Raster::strip_fit(path, viewport)?;
+        Self::from_raster(&raster, width, height).ok()
+    }
+
+    /// Try a bounded TIFF grid read before a full decode finishes.
+    pub(super) fn strip_thumbnail(path: &Path) -> Option<Self> {
+        let (raster, [width, height]) = Raster::strip_thumbnail(path)?;
+        Self::from_raster(&raster, width, height).ok()
+    }
+
     /// Sample a source for its filmstrip tile.
     /// # Errors
     /// Returns a sample or source geometry mismatch.

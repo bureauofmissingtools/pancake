@@ -106,17 +106,8 @@ pub(super) fn sample<T: Channel>(
     let count = columns.checked_mul(rows).ok_or("Preview is too large.")?;
     let mut pixels = buffer(count, [0_u8; 4])?;
     let render = |scratch: &mut [[f32; 3]], output: &mut [[u8; 4]], y: &Kernel| {
-        filter_row(source, scratch, y, display.is_some())?;
-        for (pixel, x) in output.iter_mut().zip(&horizontal) {
-            let sample = sample_pixel(scratch, x)?;
-            let [red, green, blue] = crate::color::display_sample(display, sample)?;
-            *pixel = [
-                display_byte(red, code_scale)?,
-                display_byte(green, code_scale)?,
-                display_byte(blue, code_scale)?,
-                255,
-            ];
-        }
+        filter_row(source, scratch, y, 0, display.is_some())?;
+        finish_row(scratch, output, &horizontal, display, code_scale)?;
         Ok::<(), String>(())
     };
     #[cfg(not(target_family = "wasm"))]
@@ -144,6 +135,86 @@ pub(super) fn sample<T: Channel>(
     Ok(Raster { size, pixels })
 }
 
+/// Apply the identical horizontal filter, transform and rounding to both readers.
+/// # Errors
+/// Returns a geometry or color conversion failure.
+fn finish_row(
+    scratch: &[[f32; 3]],
+    output: &mut [[u8; 4]],
+    horizontal: &[Kernel],
+    display: Option<&TransformF32Executor>,
+    code_scale: f32,
+) -> Result<(), String> {
+    for (pixel, x) in output.iter_mut().zip(horizontal) {
+        let sample = sample_pixel(scratch, x)?;
+        let [red, green, blue] = crate::color::display_sample(display, sample)?;
+        *pixel = [
+            display_byte(red, code_scale)?,
+            display_byte(green, code_scale)?,
+            display_byte(blue, code_scale)?,
+            255,
+        ];
+    }
+    Ok(())
+}
+
+/// Filter short, overlapping row groups directly from RGB16 strips.
+///
+/// Each group includes the full support of its first and last vertical filter. The decoder
+/// never has to allocate or initialize a full-size plane.
+/// Unsupported layouts or read errors fall back to normal decoding.
+#[cfg(not(target_family = "wasm"))]
+pub(super) fn stream(
+    [width, height]: [usize; 2],
+    size: [usize; 2],
+    display: Option<&TransformF32Executor>,
+    read: impl Fn(usize, &mut [[u16; 3]]) -> Option<()> + Sync,
+) -> Option<Raster> {
+    let [columns, rows] = size;
+    let horizontal = Kernel::axis(width, columns).ok()?;
+    let vertical = Kernel::axis(height, rows).ok()?;
+    let mut pixels = buffer(columns.checked_mul(rows)?, [0_u8; 4]).ok()?;
+    let pool = PREVIEW_POOL.as_ref().ok()?;
+    // Target roughly two MiB per group. Decline extreme aspect ratios.
+    let batch =
+        (350_000_usize.checked_div(width.checked_mul(height.div_ceil(rows))?)?).clamp(1, 64);
+    let span = columns.checked_mul(batch)?;
+    pool.install(|| {
+        pixels
+            .par_chunks_mut(span)
+            .zip(vertical.par_chunks(batch))
+            .try_for_each_init(
+                || (Vec::new(), vec![[0.0; 3]; width]),
+                |(codes, scratch), (output, kernels)| {
+                    let start = kernels.first()?.start;
+                    let last = kernels.last()?;
+                    let count = last
+                        .start
+                        .checked_add(last.weights.len())?
+                        .checked_sub(start)?;
+                    let length = width.checked_mul(count)?;
+                    if length > 1_048_576 {
+                        return None;
+                    }
+                    codes.resize(length, [0_u16; 3]);
+                    read(start, codes)?;
+                    let source = Pixels {
+                        data: codes,
+                        stride: width,
+                        origin: [0, 0],
+                        size: [width, count],
+                    };
+                    for (row, kernel) in output.chunks_exact_mut(columns).zip(kernels) {
+                        filter_row(source, scratch, kernel, start, true).ok()?;
+                        finish_row(scratch, row, &horizontal, display, 255.0).ok()?;
+                    }
+                    Some(())
+                },
+            )
+    })?;
+    Some(Raster { size, pixels })
+}
+
 /// Accumulate aligned vertical weights over contiguous RGB samples.
 /// # Errors
 /// Returns an incomplete source row.
@@ -155,11 +226,17 @@ fn filter_row<T: Channel>(
     source: Pixels<'_, T>,
     scratch: &mut [[f32; 3]],
     kernel: &Kernel,
+    first_row: usize,
     normalize: bool,
 ) -> Result<(), String> {
     scratch.fill([0.0; 3]);
     for (offset, &weight) in kernel.weights.iter().enumerate() {
-        let row = source.row(kernel.start.saturating_add(offset))?;
+        let row = source.row(
+            kernel
+                .start
+                .saturating_sub(first_row)
+                .saturating_add(offset),
+        )?;
         for (total, &sample) in scratch
             .as_flattened_mut()
             .iter_mut()
