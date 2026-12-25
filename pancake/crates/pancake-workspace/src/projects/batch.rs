@@ -271,10 +271,14 @@ fn candidate(tab: &Tab, checked: bool, error: Option<String>) -> UiResult<Value>
 /// Returns a workspace binding error.
 pub fn begin_progress(window: &ComponentInstance) -> UiResult {
     window.set_property("batch-progress-value", 0_i32.into())?;
-    view::text(window, "batch-progress", "Preparing stack…")
+    view::text(
+        window,
+        "batch-progress",
+        pancake::job::JobSnapshot::STARTING_LABEL,
+    )
 }
 
-/// Surface the stable phase and acknowledged work of the owned background job.
+/// Surface the current operation and acknowledged work of the owned background job.
 /// # Errors
 /// Returns a workspace binding error.
 pub fn show_progress(window: &ComponentInstance, snapshot: &Json) -> UiResult {
@@ -288,10 +292,11 @@ pub fn show_progress(window: &ComponentInstance, snapshot: &Json) -> UiResult {
         .unwrap_or_default()
         .min(10_000);
     let previous: i32 = view::value(window, "batch-progress-value")?;
-    window.set_property(
-        "batch-progress-value",
-        previous.max(i32::try_from(completed)?).into(),
-    )?;
+    let completed = i32::try_from(completed)?;
+    if completed < previous {
+        return Ok(());
+    }
+    window.set_property("batch-progress-value", completed.into())?;
     view::text(window, "batch-progress", stage)
 }
 

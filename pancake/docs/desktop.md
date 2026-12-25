@@ -140,10 +140,19 @@ and the source position.
 
 ## Watch a stack build
 
-The viewer shows the live composite while the filmstrip marks the source being
-processed. The progress meter advances as Pancake prepares the bracket,
-processes each source, and finalizes the image. **Start stack** checks that
-included files open, checks their dimensions, and records alignment outcomes. If a file
+The status shows what Pancake is doing, such as **Checking frame 1 of 8**,
+**Aligning frame 3 of 8** or **Blending frame 3 of 8**. The filmstrip marks the
+active source. Pancake may visit frames out of order while choosing an
+alignment reference. The progress bar tracks the work completed.
+
+The live composite uses the same **Fit** and zoom controls as the source.
+Scroll over a detail to zoom, drag to pan, or use **+**, **−** and **1:1**.
+New previews keep your zoom and position, even after **Hold preview** and
+**Back to live**. Large stacks use a reduced-resolution preview, so zooming
+in can look softer than the finished image.
+
+**Start stack** checks that included files open, checks their dimensions,
+and records alignment outcomes. If a file
 cannot be read, use **Exclude and retry** to rerun with the other originals. Relink or replace the unreadable photo if you need it in the stack.
 When a fit is uncertain, Pancake shows the placement it used. Auto can use a
 nearby verified frame's placement across a short gap. On long Parfait stacks
@@ -242,7 +251,7 @@ viewer keeps the last photograph and its filename together. Zooming past
 **Fit** loads more detail for the area in view. Stacking and export still
 use the full originals.
 
-Point at a detail in a source or result and scroll to zoom in or out around
+Point at a detail in a source, live preview or result and scroll to zoom in or out around
 that point. A wheel step changes zoom by about 4%. Scroll lightly on a trackpad
 for finer adjustments. Drag to pan. **Fit** recenters the image.
 

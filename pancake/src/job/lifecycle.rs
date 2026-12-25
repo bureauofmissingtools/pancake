@@ -57,8 +57,14 @@ pub enum JobState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
-    /// Preparing the job and selecting an execution runtime.
+    /// Starting the requested work.
     Prepare,
+    /// Checking an original during preflight or verifying its file identity.
+    Verify,
+    /// Selecting and initializing the compute runtime.
+    SelectDevice,
+    /// Allocating the blend buffers for the stack or a group.
+    SetupFusion,
     /// Decoding an original input.
     Decode,
     /// Estimating alignment or warping one frame.
@@ -175,18 +181,14 @@ impl JobSnapshot {
         self.can_cancel() && matches!(self.state, JobState::Paused)
     }
 
+    /// Initial status while the host waits for the first worker checkpoint.
+    pub const STARTING_LABEL: &str = "Starting worker…";
+
     /// Continue showing finalization until the frontend has received the outcome.
     #[must_use]
     pub fn workspace_label(self) -> String {
         if self.state == JobState::Completed {
             "Finalizing stack…".to_owned()
-        } else if self.state == JobState::Running && !self.stop_requested {
-            match self.progress_bps {
-                0..PREPARATION_COMPLETE => "Preparing stack…",
-                PREPARATION_COMPLETE..PROCESSING_COMPLETE => "Stacking…",
-                _ => "Finalizing stack…",
-            }
-            .to_owned()
         } else {
             self.progress_label()
         }
@@ -197,7 +199,10 @@ impl JobSnapshot {
     pub const fn active_frame(self) -> Option<usize> {
         if matches!(self.state, JobState::Running)
             && !self.stop_requested
-            && matches!(self.stage, Stage::Decode | Stage::Register | Stage::Fuse)
+            && matches!(
+                self.stage,
+                Stage::Verify | Stage::Decode | Stage::Register | Stage::Fuse
+            )
         {
             self.activity.frame
         } else {
@@ -277,13 +282,22 @@ impl JobSnapshot {
             return label.to_owned();
         }
         let action = match self.stage {
+            Stage::Prepare => return Self::STARTING_LABEL.to_owned(),
+            Stage::SelectDevice => return "Selecting device…".to_owned(),
+            Stage::SetupFusion => {
+                return self.activity.slab.map_or_else(
+                    || "Setting up blend…".to_owned(),
+                    |[group, total]| format!("Setting up group {group} of {total}"),
+                );
+            }
+            Stage::Verify => "Checking",
             Stage::Decode => "Reading",
             Stage::Register => "Aligning",
             Stage::Fuse => "Blending",
-            Stage::Prepare => "Preparing stack…",
-            Stage::Finalize | Stage::Encode | Stage::Publish => "Finalizing stack…",
+            Stage::Encode => return "Encoding result…".to_owned(),
+            Stage::Finalize | Stage::Publish => return "Finalizing stack…".to_owned(),
         };
-        if let Some(frame) = self.activity.frame {
+        if let Some(frame) = self.active_frame() {
             return format!(
                 "{action} frame {} of {}",
                 frame.saturating_add(1),
@@ -293,7 +307,7 @@ impl JobSnapshot {
         match (self.stage, self.activity.slab) {
             (Stage::Fuse, Some([group, total])) => format!("Merging group {group} of {total}"),
             (Stage::Fuse, None) => "Finalizing stack…".to_owned(),
-            _ => action.to_owned(),
+            _ => format!("{action} frames…"),
         }
     }
 }
@@ -392,7 +406,7 @@ impl State {
             && self.snapshot.activity.frame.is_some()
         {
             let operation_percent = match stage {
-                Stage::Register => 25,
+                Stage::Verify | Stage::Register => 25,
                 Stage::Fuse => 65,
                 _ => 0,
             };

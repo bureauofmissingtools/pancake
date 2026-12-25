@@ -11,7 +11,8 @@ use std::process::Command;
 #[test]
 fn frame_check_respects_alignment_off() -> Result<(), Box<dyn Error>> {
     let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/quickstart");
-    let report = Command::new(env!("CARGO_BIN_EXE_pancake-cli"))
+    let mut check = Command::new(env!("CARGO_BIN_EXE_pancake-cli"));
+    let report = check
         .args([
             "--cpu",
             "--check-frames",
@@ -25,6 +26,14 @@ fn frame_check_respects_alignment_off() -> Result<(), Box<dyn Error>> {
         .output()?;
     if !report.status.success() {
         return Err(String::from_utf8_lossy(&report.stderr).into_owned().into());
+    }
+    let updates = check.arg("--events=jsonl").output()?;
+    let events = String::from_utf8(updates.stdout)?;
+    if !updates.status.success()
+        || !events.contains("Checking frame 2 of 2")
+        || events.contains("Aligning frame")
+    {
+        return Err("Frame checks with alignment off reported the wrong operation.".into());
     }
     let report: serde_json::Value = serde_json::from_slice(&report.stdout)?;
     let crop = serde_json::to_value([0_i32, 0_i32, 192_i32, 128_i32])?;
@@ -75,6 +84,8 @@ fn stack_events_publish_monotone_work_across_overlapping_slabs() -> Result<(), B
             .into());
     }
     let mut previous = 0;
+    let mut aligned = false;
+    let mut merged = false;
     let mut before_first_frame = false;
     let mut after_last_frame = false;
     for line in String::from_utf8(reported.stdout)?.lines() {
@@ -87,8 +98,12 @@ fn stack_events_publish_monotone_work_across_overlapping_slabs() -> Result<(), B
             .and_then(serde_json::Value::as_u64)
             != Some(0)
         {
-            return Err("Unexpected fallback count for an unaligned stack.".into());
+            return Err("Unexpected fallback count for the quickstart frames.".into());
         }
+        let status = record.get("status").and_then(serde_json::Value::as_str);
+        aligned |= record.get("stage").and_then(serde_json::Value::as_str) == Some("register")
+            && status == Some("Aligning frame 2 of 3");
+        merged |= status == Some("Merging group 1 of 2");
         let progress = record
             .get("progress_bps")
             .and_then(serde_json::Value::as_u64)
@@ -100,6 +115,9 @@ fn stack_events_publish_monotone_work_across_overlapping_slabs() -> Result<(), B
         before_first_frame |= progress > previous && completed == Some(0);
         after_last_frame |= progress > previous && completed == Some(3) && progress < 10_000;
         previous = progress;
+    }
+    if !aligned || !merged {
+        return Err("Missing alignment or merge status from stack events.".into());
     }
     if !before_first_frame || !after_last_frame || previous != 10_000 {
         return Err("The meter missed preparation, finalization, or completion.".into());
@@ -142,6 +160,7 @@ fn saved_variant_replay_preserves_the_archive_and_verifies_originals() -> Result
     let _source_size = fs::copy(samples.join("focus-far.png"), &far)?;
     let cli = || Command::new(env!("CARGO_BIN_EXE_pancake-cli"));
     let original = cli()
+        .arg("--events=jsonl")
         .args([
             "--cpu",
             "--alignment-mode",
@@ -159,6 +178,10 @@ fn saved_variant_replay_preserves_the_archive_and_verifies_originals() -> Result
         return Err(String::from_utf8_lossy(&original.stderr)
             .into_owned()
             .into());
+    }
+    let events = String::from_utf8(original.stdout)?;
+    if !events.contains("Checking frame 2 of 2") || events.contains("Aligning frame") {
+        return Err("Source checks must track each original with alignment off.".into());
     }
     let before = fs::read(&workfile)?;
     let project = cli().args(["project", "inspect"]).arg(&workfile).output()?;

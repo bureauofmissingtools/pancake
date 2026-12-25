@@ -640,7 +640,7 @@ impl<Load: AsyncFnMut(usize) -> Result<Original, String>> Originals<'_, Load> {
                 slab: slab_progress,
             };
             control
-                .checkpoint_at_async(Stage::Prepare, Some(group_activity))
+                .checkpoint_at_async(Stage::SetupFusion, Some(group_activity))
                 .await?;
             let next_start = plan
                 .slabs
@@ -1055,7 +1055,9 @@ pub(super) async fn process(
         )
         .await?
     };
-    control.checkpoint_async(Stage::Prepare).await?;
+    control
+        .checkpoint_at_async(Stage::SetupFusion, Some(Activity::default()))
+        .await?;
     let quality = Quality::new(plan.canvas, frames.count, settings.method);
     let readback = (retain_input
         && depth.is_none()
@@ -1158,7 +1160,12 @@ async fn preflight(
                 .and_then(|input| color.normalize(input)?.into_rgb());
             decoded.as_ref().map_err(Clone::clone)
         };
-        control.checkpoint_async(Stage::Register).await?;
+        let stage = if settings.alignment == AlignmentMode::Auto {
+            Stage::Register
+        } else {
+            Stage::Verify
+        };
+        control.checkpoint_async(stage).await?;
         alignment
             .check(
                 device,

@@ -85,7 +85,10 @@ finished result.
 `--json` writes one versioned result to standard output. `--events=jsonl`
 streams one JSON object per line. Stack `progress` records include source
 frame counts, `alignment_fallbacks` (the cumulative number of provisional or
-uncertain placements) and `progress_bps`, from 0 to 10,000. The work fraction advances
+uncertain placements) and `progress_bps`, from 0 to 10,000. The `status` field describes
+the current operation, such as `Aligning frame 3 of 8`. Use `stage` for programmatic
+decisions. It can also report `verify` during source checks, `select_device` during
+runtime selection and `setup_fusion` before blending. The work fraction advances
 during preparation, processing, and finalization. For each additional export,
 `artifact_progress` records report
 encoder work with `state: "encoding"`, then publication with
