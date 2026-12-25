@@ -569,13 +569,6 @@ fn execute(
     progress: impl FnMut(JobSnapshot),
     preview: Option<&mut dyn FnMut(LivePreview)>,
 ) -> Result<StackResult, JobError> {
-    control.checkpoint_position(
-        Stage::Decode,
-        Some(Activity {
-            frame: Some(0),
-            slab: None,
-        }),
-    )?;
     let identities = config
         .records_provenance()
         .then(|| {
@@ -599,6 +592,13 @@ fn execute(
                 .collect::<Result<Vec<_>, JobError>>()
         })
         .transpose()?;
+    control.checkpoint_position(
+        Stage::Decode,
+        Some(Activity {
+            frame: Some(0),
+            slab: None,
+        }),
+    )?;
     let initial = config
         .inputs()
         .first()
@@ -613,7 +613,7 @@ fn execute(
     control.record_canvas()?;
     let strip_input = !initial_strip.is_empty();
     drop(initial_strip);
-    control.checkpoint_position(Stage::Prepare, Some(Activity::default()))?;
+    control.checkpoint_position(Stage::SelectDevice, Some(Activity::default()))?;
     let settings = config.settings();
     let dimensions = replay_dimensions(&config, &first);
     let working_bytes =

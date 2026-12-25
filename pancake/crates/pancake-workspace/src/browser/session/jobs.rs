@@ -280,7 +280,7 @@ impl Jobs {
         self.live = Some(LiveView::begin(window, previous, settings)?);
         view::job_status(
             window,
-            &json!({"status": "Preparing stack…", "total": files.len(), "can_cancel": true}),
+            &json!({"status": pancake::job::JobSnapshot::STARTING_LABEL, "total": files.len(), "can_cancel": true}),
             Duration::ZERO,
         )?;
         text(window, "error-message", "")?;
@@ -330,6 +330,13 @@ impl Jobs {
     ) -> UiResult<Option<PreviousView>> {
         match serde_json::from_str(event)? {
             Reply::JobState { id, snapshot } if self.is_active(id) => {
+                // A late checkpoint must not restore an old operation or working frame.
+                // Equal progress is valid during reference selection and pause/resume.
+                if let Some(progress) = snapshot.get("progress_bps").and_then(Json::as_i64)
+                    && progress < i64::from(value::<i32>(window, "stack-progress-value")?)
+                {
+                    return Ok(None);
+                }
                 let elapsed = self.live.as_ref().map_or(Duration::ZERO, LiveView::elapsed);
                 view::job_status(window, &snapshot, elapsed)?;
                 let ordinal: i32 = value(window, "working-frame")?;
