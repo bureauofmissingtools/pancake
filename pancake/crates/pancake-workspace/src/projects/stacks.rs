@@ -125,6 +125,14 @@ impl<T> TabStacks<T> {
 
     /// Remap the worker frame to its original row before saving a progress notification.
     pub fn progress(&mut self, mut snapshot: Json, indices: impl FnOnce(&T) -> &[usize]) {
+        // Compare against the worker's own checkpoint, including while the tab is hidden.
+        // Equal progress may acknowledge pause, resume or a new operation.
+        if let Some(incoming) = snapshot.get("progress_bps").and_then(Json::as_u64)
+            && let Some(previous) = self.snapshot.get("progress_bps").and_then(Json::as_u64)
+            && incoming < previous
+        {
+            return;
+        }
         if let Some(field) = snapshot.get_mut("frame")
             && let Some(frame) = field.as_u64()
             && let Some((_, work)) = self.current()
@@ -144,7 +152,7 @@ impl<T> TabStacks<T> {
     pub fn present(&mut self, window: &ComponentInstance, project: u32) -> UiResult {
         if self.running(project) {
             if self.snapshot.is_null() {
-                self.snapshot = json!({"status": "Preparing stack…", "can_cancel": true});
+                self.snapshot = json!({"status": pancake::job::JobSnapshot::STARTING_LABEL, "can_cancel": true});
             }
             view::job_status(window, &self.snapshot, self.started.elapsed())?;
         } else if self.contains(project) {

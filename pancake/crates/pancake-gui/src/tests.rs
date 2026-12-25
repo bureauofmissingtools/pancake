@@ -852,6 +852,61 @@ fn viewer_zoom_is_bounded_and_tracks_fractional_scroll() -> Result<(), Box<dyn E
     run_offscreen_test(|| exercise_viewer(observe_zoom_limits))
 }
 
+/// A smaller live raster must preserve fit and zoom across updates and Hold.
+/// # Errors
+/// Returns a rendering, live session, or input error.
+#[test]
+fn viewer_preserves_live_fit_and_zoom() -> Result<(), Box<dyn Error>> {
+    use pancake_workspace::live::{Frame, LiveView, PreviousView};
+    use pancake_workspace::presentation::photo;
+
+    run_offscreen_test(|| {
+        exercise_viewer(|workspace, adapter| {
+            let image = |width, height| {
+                let mut pixels = SharedPixelBuffer::new(width, height);
+                pixels.make_mut_slice().fill(RESULT);
+                Image::from_rgb8(pixels)
+            };
+            workspace.set_property("selected-source", 0_i32.into())?;
+            workspace.set_property(
+                "source-preview",
+                photo(image(1024, 768), 1024, 768, 0, false),
+            )?;
+            let fit = photo_width(&render(adapter)?)?;
+            let mut live =
+                LiveView::begin(workspace, PreviousView::Source(0), JobSettings::default())?;
+            workspace.set_property("running", true.into())?;
+            let frame = |width, height| Frame {
+                image: image(width, height),
+                size: [1024, 768],
+                caption: "Live".into(),
+            };
+            live.update(workspace, frame(512, 384))?;
+            let shown = photo_width(&render(adapter)?)?;
+            if fit <= 512 || shown != fit {
+                return Err(format!("Expected live width {fit}, got {shown}.").into());
+            }
+            adapter.dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(400.0, 300.0),
+                delta_x: 0.0,
+                delta_y: 60.0,
+            });
+            let zoomed = photo_width(&render(adapter)?)?;
+            live.update(workspace, frame(640, 480))?;
+            if zoomed <= fit || photo_width(&render(adapter)?)? != zoomed {
+                return Err("The next live sample lost wheel zoom.".into());
+            }
+            let _held = live.action(workspace)?;
+            adapter.dispatch_event(WindowEvent::KeyPressed { text: "-".into() });
+            adapter.dispatch_event(WindowEvent::KeyReleased { text: "-".into() });
+            if photo_width(&render(adapter)?)? != fit {
+                return Err("A held live preview could not zoom back to fit.".into());
+            }
+            Ok(())
+        })
+    })
+}
+
 /// Wheel zoom keeps the photograph's top-left corner under the pointer.
 /// # Errors
 /// Returns a window, input, or rendered-image regression.
@@ -1529,8 +1584,12 @@ fn lightroom_exports_open_independent_tabs_without_interrupting_work() -> Result
                     image::RgbImage::new(8, 8).save(path)?;
                 }
                 let paths = slint::SharedString::from(serde_json::to_string(&files)?);
-                let _opened =
-                    workspace.invoke("lightroom-open", &[paths.into(), temporary.into()])?;
+                if !matches!(
+                    workspace.invoke("lightroom-open", &[paths.into(), temporary.into()])?,
+                    Value::Bool(true)
+                ) {
+                    return Err("A persisted Lightroom tab needs a receipt.".into());
+                }
                 Ok(files)
             };
             let first = send("originals", false)?;
@@ -1561,7 +1620,12 @@ fn lightroom_exports_open_independent_tabs_without_interrupting_work() -> Result
             }
             workspace.set_property("running", false.into())?;
             let invalid = slint::SharedString::from(r#"["/missing.tif","/absent.tif"]"#);
-            let _failed = workspace.invoke("lightroom-open", &[invalid.into(), false.into()])?;
+            if !matches!(
+                workspace.invoke("lightroom-open", &[invalid.into(), false.into()])?,
+                Value::Bool(false)
+            ) {
+                return Err("A rejected selection must report failure.".into());
+            }
             let history = super::history::RecentFolders::open(profile.path())?;
             if history.count()? != 2_i32
                 || Batch::decode(&read_document(&state)?)?.tabs().len() != 3

@@ -614,3 +614,50 @@ fn queue_delivers_alignment_fallback_with_a_warning() -> Result<(), Box<dyn std:
     }
     Ok(())
 }
+
+/// One command submits the open brackets from a session copy without reopening workfiles.
+/// # Errors
+/// Returns an invalid journal, admission, or CLI result.
+#[test]
+fn queue_add_open_tabs_respects_tab_order_and_pending_work()
+-> Result<(), Box<dyn std::error::Error>> {
+    use pancake::project::{Batch, Project, Recipe};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("session.json");
+    let mut batch = Batch::default();
+    let recipe = Recipe::new(
+        ["one.png", "two.png"].map(std::path::PathBuf::from),
+        pancake::config::JobSettings::default(),
+    );
+    let first = batch.open(Project::new("Fern", recipe.clone()))?;
+    let queued = batch.open(Project::new("Moss", recipe.clone()))?;
+    let _pending = batch.enqueue(queued)?;
+    let _empty = batch.open(Project::new("Empty", Recipe::default()))?;
+    let last = batch.open(Project::new("Lichen", recipe))?;
+    batch.select(first)?;
+    std::fs::write(&path, batch.encode()?)?;
+    let args = [
+        "project",
+        "queue",
+        "--file",
+        "session.json",
+        "add",
+        "--open-tabs",
+    ];
+    call(root.path(), &args)?;
+    let saved = std::fs::read(&path)?;
+    let restored = Batch::decode(&saved)?;
+    if restored.active() != Some(first)
+        || restored
+            .jobs()
+            .iter()
+            .map(|job| job.project)
+            .ne([queued, first, last])
+    {
+        return Err("Adding tabs changed the selection or submitted the wrong projects.".into());
+    }
+    if call(root.path(), &args).is_ok() || std::fs::read(&path)? != saved {
+        return Err("A duplicate submission must fail without changing the queue.".into());
+    }
+    Ok(())
+}

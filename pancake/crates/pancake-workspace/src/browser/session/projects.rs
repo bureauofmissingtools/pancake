@@ -181,8 +181,10 @@ pub(super) fn command(
     {
         return Ok(());
     }
-    if matches!(action.as_str(), "batch-start" | "batch-resume")
-        && session.projects.stacks.current().is_some()
+    if matches!(
+        action.as_str(),
+        "batch-start" | "batch-resume" | "batch-stack-open"
+    ) && session.projects.stacks.current().is_some()
     {
         return Ok(());
     }

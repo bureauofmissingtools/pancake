@@ -232,7 +232,11 @@ pub(super) fn command(
     if !matches!(action.as_str(), "select" | "new" | "close") && value::<bool>(window, "running")? {
         return Ok(());
     }
-    if matches!(action.as_str(), "batch-start" | "batch-resume") && session.generation.is_some() {
+    if matches!(
+        action.as_str(),
+        "batch-start" | "batch-resume" | "batch-stack-open"
+    ) && session.generation.is_some()
+    {
         return Ok(());
     }
     match action.as_str() {
@@ -272,13 +276,17 @@ fn batch_command(
         }
         "batch-toggle" => session.projects.desk.toggle(&session.projects.batch, id),
         "batch-back" => session.projects.desk.dismiss(),
-        "batch-start" | "batch-stage" => {
+        "batch-start" | "batch-stage" | "batch-stack-open" => {
             if session.projects.background.is_some() {
                 return Ok(());
             }
             sync(session, window)?;
-            session.projects.desk.submit(&mut session.projects.batch)?;
-            if action == "batch-start" {
+            if action == "batch-stack-open" {
+                session.projects.batch.enqueue_open_tabs()?;
+            } else {
+                session.projects.desk.submit(&mut session.projects.batch)?;
+            }
+            if action != "batch-stage" {
                 return resume_batch(session, window);
             }
             session.projects.persist(window)?;
@@ -435,9 +443,7 @@ pub(super) fn lightroom_open(
     let paths: Vec<PathBuf> = serde_json::from_str(json.as_str())?;
     let mut sources = Sources::default();
     sources.add(&paths)?;
-    if sources.paths().len() < 2 {
-        return Err("Select at least two distinct Lightroom photos.".into());
-    }
+    sources.check_selection(paths.len())?;
     let settings = JobSettings {
         device: device(window)?,
         ..JobSettings::default()

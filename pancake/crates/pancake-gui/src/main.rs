@@ -231,21 +231,38 @@ fn main() -> Result<(), Box<dyn Error>> {
     let from_lightroom = temporary || args.next_if_eq("--lightroom-open").is_some();
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
     #[cfg(any(target_os = "macos", all(test, unix)))]
-    let (listener, _lightroom_lifetime) = {
+    let (paths, listener, _lightroom_lifetime, confirm) = {
         use lightroom::bridge::Endpoint;
+        // Installed plug-ins before revision 3 supply individual path arguments.
+        let piped = from_lightroom && matches!(paths.as_slice(), [path] if path == "-");
+        let paths = if piped {
+            lightroom::bridge::read_paths(io::stdin().lock())?
+        } else {
+            paths
+        };
+        let confirm = piped && !temporary;
         match Endpoint::claim(&profile) {
-            Ok(Endpoint::Host(listener, lifetime)) => (Some(listener), Some(lifetime)),
+            Ok(Endpoint::Host(listener, lifetime)) => {
+                (paths, Some(listener), Some(lifetime), confirm)
+            }
             Ok(Endpoint::Peer(stream, lifetime)) if from_lightroom => {
                 lightroom::bridge::send(stream, &lifetime, &paths, temporary)?;
+                if confirm {
+                    lightroom::bridge::confirm()?;
+                }
                 return Ok(());
             }
             Err(error) if from_lightroom => return Err(error.into()),
-            Ok(Endpoint::Peer(_, _)) | Err(_) => (None, None),
+            Ok(Endpoint::Peer(_, _)) | Err(_) => (paths, None, None, false),
         }
     };
     let installation = pancake_updater::Session::start().map_err(|e| e.to_string())?;
     let mut options = pancake::job::Options::from_env()?;
     let mut startup = session::Startup::new(&paths);
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    if from_lightroom {
+        startup.check_selection()?;
+    }
     configure_backend(&mut options)?;
     if options.prepared_wgpu.is_none() {
         startup.opening.enable_followups();
@@ -270,6 +287,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         lightroom::bridge::listen(listener, &window)?;
     }
     let updater = updates::Updates::bind(&window)?;
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    if confirm {
+        // Run only after the catalog is persisted and the window's event loop starts.
+        slint::invoke_from_event_loop(|| {
+            let _receipt = lightroom::bridge::confirm();
+        })?;
+    }
     window.run()?;
     sponsor::Prompt::active(&profile)?.remember_opt_out(&window)?;
     updater.finish(&window, installation)?;

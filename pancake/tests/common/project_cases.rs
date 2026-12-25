@@ -388,3 +388,73 @@ fn edit_workfile_restores_recipe_and_pages_large_donor() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The shortcut skips unavailable brackets, preserves queued work and freezes each recipe.
+/// # Errors
+/// Returns a queue mutation, order or recipe mismatch.
+#[test]
+fn open_tabs_submit_only_ready_brackets() -> Result<(), String> {
+    let mut batch = Batch::default();
+    let recipe = Recipe::new(
+        ["one.png", "two.png"].map(PathBuf::from),
+        JobSettings::default(),
+    );
+    let first = batch.open(Project::new("First", recipe.clone()))?;
+    let mut excluded = recipe.clone();
+    excluded
+        .frames
+        .first_mut()
+        .ok_or("Missing frame.")?
+        .included = false;
+    let _incomplete = batch.open(Project::new("Incomplete", excluded))?;
+    let closed = batch.open(Project::new("Closed", recipe.clone()))?;
+    let old = batch.enqueue(closed)?;
+    let _started = batch.start_next()?;
+    batch.fail(old, "Missing file".into(), true)?;
+    batch.close(closed)?;
+    let last = batch.open(Project::new("Last", recipe.clone()))?;
+    batch.project_mut(last)?.recipe.settings.kernel_size = 17;
+    batch.enqueue_open_tabs()?;
+    batch.project_mut(first)?.recipe.settings.kernel_size = 13;
+    let [previous, fern, moss] = batch.jobs() else {
+        return Err("Expected two new bracket jobs.".into());
+    };
+    if previous.id != old
+        || fern.project != first
+        || fern.recipe != recipe
+        || moss.project != last
+        || moss.recipe.settings.kernel_size != 17
+    {
+        return Err("Open tabs did not preserve the current recipes in order.".into());
+    }
+    let _running = batch.start_next()?;
+    let snapshot = batch.clone();
+    if batch.enqueue_open_tabs().is_ok() || batch != snapshot {
+        return Err("Waiting and running tabs must not be resubmitted.".into());
+    }
+    Ok(())
+}
+
+/// Even the last available slot stays free when the entire selection cannot fit.
+/// # Errors
+/// Returns a queue setup or atomic admission failure.
+#[test]
+fn open_tabs_reject_partial_admission() -> Result<(), String> {
+    let mut batch = Batch::default();
+    let recipe = Recipe::new(
+        ["one.png", "two.png"].map(PathBuf::from),
+        JobSettings::default(),
+    );
+    let first = batch.open(Project::new("First", recipe.clone()))?;
+    let _second = batch.open(Project::new("Second", recipe))?;
+    for _ in 0_usize..255 {
+        let job = batch.enqueue(first)?;
+        let _running = batch.start_next()?;
+        batch.fail(job, "Missing file".into(), true)?;
+    }
+    let snapshot = batch.clone();
+    if batch.enqueue_open_tabs().is_ok() || batch != snapshot {
+        return Err("A full queue must not admit part of the selection.".into());
+    }
+    Ok(())
+}

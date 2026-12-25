@@ -214,6 +214,9 @@ test("hidden stack progress and failures follow the submitting tab", { timeout: 
             reply({ type: "job-state", id: firstStack, snapshot: {
                 status: "Paused", progress_bps: 2750, can_resume: true, can_cancel: true,
             } });
+            reply({ type: "job-state", id: firstStack, snapshot: {
+                status: "Earlier checkpoint", progress_bps: 2000, can_pause: true,
+            } });
             await activate("stack.start");
             await statusIs("Waiting for worker");
             if (!control("project.close.1").disabled || !control("project.close.2").disabled) {
@@ -360,6 +363,11 @@ test("Batch imports, selects, pauses, resumes and reopens exact renders", { time
             const bounds = name => control(name)?.getBoundingClientRect();
             await until(() => id("canvas").getBoundingClientRect().width === 390 &&
                 bounds("viewer")?.width <= 390 && bounds("batch.resume"));
+            const quick = control("batch.stack_open");
+            if (quick?.getAttribute("aria-label") !== "Add 2 tabs and resume" ||
+                bounds("batch.stack_open").right > 390 || bounds("batch.choose_open").bottom > 780) {
+                throw new Error("The compact batch must offer only the two unqueued tabs.");
+            }
             return [bounds("viewer").bottom, bounds("batch.open").top, bounds("batch.resume").bottom];
         })()
     `);
@@ -386,7 +394,14 @@ async function reloadBatchPage(page, tools) {
 test("Start stack and Batch report frame problems during ordinary renders", { timeout: 60_000 }, async (t) => {
     const picker = `
         window.stackRequests = [];
+        window.stackStatuses = [];
         window.Worker = class extends Worker {
+            constructor(...args) {
+                super(...args);
+                this.addEventListener("message", ({ data }) => {
+                    if (data.type === "job-state") stackStatuses.push(data.snapshot.status);
+                });
+            }
             postMessage(data, ...args) {
                 if (data.type === "stack") stackRequests.push([data.settings.check_frames, data.settings.alignment]);
                 super.postMessage(data, ...args);
@@ -425,15 +440,30 @@ test("Start stack and Batch report frame problems during ordinary renders", { ti
         })()
     `);
     assert.match(await evaluate('control("dialog.error").textContent'), /relink|exclude/i);
-    const queue = await evaluate(`
+    await evaluate(`
         (async () => {
             await activate("dialog.accept");
             await activate("batch.open");
-            await activate("batch.start");
+            await activate("batch.back");
+            await until(() => control("batch.stack_open")?.getAttribute("aria-label") === "Stack all 3 tabs");
+            if (!control("batch.preview.1")?.textContent.includes("01 Broken") ||
+                !control("batch.candidate.2.detail")?.textContent.includes("2 frames")) {
+                throw new Error("Stack all should preview the brackets and included frames.");
+            }
+            control("batch.stack_open").focus();
+        })()
+    `);
+    await pressKey(page, " ", "Space", 32);
+    const queue = await evaluate(`
+        (async () => {
             await until(() => control("batch.review.3"));
             return [control("batch.detail.1").textContent, control("batch.detail.2").textContent, stackRequests];
         })()
     `);
+    const statuses = await evaluate("stackStatuses");
+    for (const status of ["Reading frame 1 of 2", "Aligning frame 2 of 2", "Blending frame 2 of 2"]) {
+        assert.ok(statuses.includes(status), status);
+    }
     assert.match(queue[0], /02-broken\.png/);
     assert.match(queue[1], /1 frame with warnings/);
     assert.deepEqual(queue[2], [[false, "auto"], [false, "auto"], [false, "off"], [false, "auto"]]);
@@ -1832,6 +1862,9 @@ const fixtures = `
         await activate("stack.start");
         return last("stack").id;
     };
+    window.sendLive = (id, caption) => reply({ type: "live-preview", id, previewWidth: 512, previewHeight: 384,
+        geometry: { ...geometry, width: 1024, height: 768, baseWidth: 1024, baseHeight: 768 },
+        bytes: new Uint8Array(512 * 384 * 4).fill(255), caption });
     window.complete = async (id, extraGeometry = {}) => {
         reply({ type: "result", id, ...await samplePixels(), geometry: { ...geometry, depthBytes: 96, ...extraGeometry } });
         await until(() => ["Stack complete", "Result ready · preview held"].includes(control("stack.status")?.textContent));
@@ -2058,18 +2091,25 @@ test("phone filename editing and rotation never enlarge the page", { timeout: 40
 
 test("phone stack preview pinches and returns to Fit", { timeout: 40_000 }, async t => {
     const { evaluate, bounds, page, tap, failures } = await phone(t, 390, 844);
-    await evaluate('loadFixtureFrames().then(stack).then(complete)');
-    const { x, y, width, height } = await bounds("viewer");
-    const zoom = await evaluate("viewerZoom()");
-    const point = (id, offset) => ({ id, x: x + width / 2 + offset, y: y + height / 2 });
-    const touch = (type, ...touchPoints) => page("Input.dispatchTouchEvent", { type, touchPoints });
-    await touch("touchStart", point(1, -14));
-    await touch("touchStart", point(1, -14), point(2, 14));
-    await touch("touchMove", point(1, -42), point(2, 42));
-    await touch("touchEnd");
-    await evaluate(`until(() => viewerZoom() > ${zoom}, 3000)`);
-    await tap("viewer.fit");
-    await evaluate("until(viewerFit)");
+    const generation = await evaluate("loadFixtureFrames().then(stack)");
+    await evaluate(`sendLive(${generation}, "Live")`);
+    await evaluate('until(() => control("viewer.live-caption")?.textContent === "Live")');
+    const pinchAndFit = async () => {
+        const { x, y, width, height } = await bounds("viewer");
+        const zoom = await evaluate("viewerZoom()");
+        const point = (id, offset) => ({ id, x: x + width / 2 + offset, y: y + height / 2 });
+        const touch = (type, ...touchPoints) => page("Input.dispatchTouchEvent", { type, touchPoints });
+        await touch("touchStart", point(1, -14));
+        await touch("touchStart", point(1, -14), point(2, 14));
+        await touch("touchMove", point(1, -42), point(2, 42));
+        await touch("touchEnd");
+        await evaluate(`until(() => viewerZoom() > ${zoom}, 3000)`);
+        await tap("viewer.fit");
+        await evaluate("until(viewerFit)");
+    };
+    await pinchAndFit();
+    await evaluate(`complete(${generation})`);
+    await pinchAndFit();
     assert.deepEqual(failures, []);
 });
 
@@ -2716,7 +2756,7 @@ test("workspace shortcuts open photos, start an eligible stack, and open export 
     assert.equal(await evaluate('!!last("stack")'), false, "the focused editor handles its own keys");
     await evaluate('control("kernel-size").blur()');
     await start();
-    await evaluate('statusIs("Preparing stack…")');
+    await evaluate('statusIs("Starting worker…")');
     await start();
     assert.equal(await evaluate('requests.filter(command => command.type === "stack").length'), 1);
     assert.equal(await evaluate("pickerCalls"), 1);
@@ -2871,23 +2911,28 @@ test("Slint announces acknowledged pause and resume, holds live frames, and rest
         (async () => {
             await loadFixtureFrames();
             const generation = await stack();
-            const send = caption => reply({ type: "live-preview", id: generation, previewWidth: 192, previewHeight: 128,
-                geometry, bytes: new Uint8Array(192 * 128 * 4).fill(255), caption });
+            const send = caption => sendLive(generation, caption);
             const report = snapshot => reply({ type: "job-state", id: generation, snapshot });
-            await statusIs("Preparing stack…");
-            const inProgress = { status: "Stacking…", total: 2, frame: 0, can_pause: true, can_cancel: true };
-            report({ ...inProgress, stage: "Register", completed: 0, progress_bps: 2125 });
+            await statusIs("Starting worker…");
+            const inProgress = { total: 2, frame: 0, can_pause: true, can_cancel: true };
+            report({ ...inProgress, stage: "Register", status: "Aligning frame 1 of 2", completed: 0, progress_bps: 2125 });
+            await statusIs("Aligning frame 1 of 2");
             await until(() => control("stack.progress")?.getAttribute("aria-valuenow") === "2125");
-            report({ ...inProgress, stage: "Fuse", completed: 0, progress_bps: 3725 });
+            report({ ...inProgress, stage: "Fuse", status: "Blending frame 1 of 2", completed: 0, progress_bps: 3725 });
             await until(() => control("stack.progress")?.getAttribute("aria-valuenow") === "3725");
-            report({ ...inProgress, stage: "Register", completed: 0, progress_bps: 2125 });
+            report({ ...inProgress, stage: "Register", status: "Aligning frame 1 of 2", completed: 0, progress_bps: 2125 });
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             if (control("stack.progress")?.getAttribute("aria-valuenow") !== "3725"
-                || control("stack.status")?.textContent !== "Stacking…") {
+                || control("stack.status")?.textContent !== "Blending frame 1 of 2") {
                 throw new Error("A late checkpoint moved or relabeled the progress meter.");
             }
-            report({ ...inProgress, stage: "Decode", completed: 1, frame: 1, progress_bps: 5000 });
+            report({ ...inProgress, stage: "Decode", status: "Reading frame 2 of 2", completed: 1, frame: 1, progress_bps: 5000 });
             send("Frame one");
+            await until(() => control("viewer.live-caption")?.textContent === "Frame one");
+            const fit = viewerZoom();
+            await activate("viewer.zoom_in");
+            await until(() => viewerZoom() > fit);
+            const zoom = viewerZoom();
             await activate("viewer.live-action");
             await until(() => control("viewer.live-caption")?.textContent === "Held · Frame one");
             send("Frame two");
@@ -2897,9 +2942,16 @@ test("Slint announces acknowledged pause and resume, holds live frames, and rest
             await statusIs("Paused");
             window.resumeJob = async () => {
                 await activate("stack.resume");
-                report({ ...inProgress, stage: "Fuse", completed: 1, progress_bps: 8700 });
+                report({ ...inProgress, stage: "Fuse", status: "Blending frame 2 of 2", completed: 1, frame: 1, progress_bps: 8700 });
                 await activate("viewer.live-action");
                 await until(() => control("viewer.live-caption")?.textContent === "Frame two");
+                if (viewerZoom() !== zoom) throw new Error("Live updates reset the viewer zoom.");
+                await activate("viewer.zoom_out");
+                await until(() => viewerZoom() === fit);
+                await activate("viewer.actual");
+                await until(() => viewerZoom() === 100);
+                await activate("viewer.fit");
+                await until(viewerFit);
                 await activate("frame.0");
                 await until(() => control("viewer.live-caption")?.textContent.startsWith("Pinned ·"));
                 await activate("stack.stop");

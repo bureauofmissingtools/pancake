@@ -71,10 +71,22 @@ use **Batch**.
 Choose **File → Import bracket folders…** and pick a parent folder with one
 subfolder per focus sweep. The **Batch** inspector opens with the imported
 stacks selected and explains which folders were skipped. Uncheck any stacks
-you want to leave out. To use existing tabs, open **Batch → Choose projects…**.
+you want to leave out.
 
 Click **Stack 3 projects** (or the count shown) to start, or **Save for later**
-to stage the selection. Batch checks the included photos as it processes each
+to stage the selection.
+
+To stack your open tabs, open **Batch** and click **Stack all 3 tabs** (the
+number reflects your open tabs). Before the first run, **Ready to stack**
+lists the included frame count and method for each ready tab. Each becomes
+a separate stack. You can stay on the tab you're viewing.
+
+**Stack 2 of 3 tabs** means one tab isn't ready. Use **Choose projects…**
+to review the brackets or select a subset. Empty tabs are skipped. If jobs
+are waiting, **Add 2 tabs and resume** runs the waiting jobs first, then the
+new stacks in tab order. A waiting tab won't be queued twice.
+
+Batch checks the included photos as it processes each
 bracket. You can look at another project while a stack runs. **Pause after current** finishes the active stack. **Stop current stack** stops it at a safe boundary and puts it back in the waiting queue.
 Click **Resume batch** to continue. If you close Pancake during a stack, its
 row shows that it was interrupted and it starts again on resume.
@@ -138,10 +150,19 @@ and the source position.
 
 ## Watch a stack build
 
-The viewer shows the live composite while the filmstrip marks the source being
-processed. The progress meter advances as Pancake prepares the bracket,
-processes each source, and finalizes the image. **Start stack** checks that
-included files open, checks their dimensions, and records alignment outcomes. If a file
+The status shows what Pancake is doing, such as **Checking frame 1 of 8**,
+**Aligning frame 3 of 8** or **Blending frame 3 of 8**. The filmstrip marks the
+active source. Pancake may visit frames out of order while choosing an
+alignment reference. The progress bar tracks the work completed.
+
+The live composite uses the same **Fit** and zoom controls as the source.
+Scroll over a detail to zoom, drag to pan, or use **+**, **−** and **1:1**.
+New previews keep your zoom and position, even after **Hold preview** and
+**Back to live**. Large stacks use a reduced-resolution preview, so zooming
+in can look softer than the finished image.
+
+**Start stack** checks that included files open, checks their dimensions,
+and records alignment outcomes. If a file
 cannot be read, use **Exclude and retry** to rerun with the other originals. Relink or replace the unreadable photo if you need it in the stack.
 When a fit is uncertain, Pancake shows the placement it used. Auto can use a
 nearby verified frame's placement across a short gap. On the finished result,
@@ -235,7 +256,7 @@ viewer keeps the last photograph and its filename together. Zooming past
 **Fit** loads more detail for the area in view. Stacking and export still
 use the full originals.
 
-Point at a detail in a source or result and scroll to zoom in or out around
+Point at a detail in a source, live preview or result and scroll to zoom in or out around
 that point. A wheel step changes zoom by about 4%. Scroll lightly on a trackpad
 for finer adjustments. Drag to pan. **Fit** recenters the image.
 
@@ -476,6 +497,8 @@ Retouch on large images, save the editable project to disk and choose
 4. Stack and export in Pancake. Use Lightroom Classic's **Import** command to bring the result back into your catalog.
 
 After updating or moving Pancake Stacker, reinstall the plug-in from **Preferences** and restart Lightroom Classic.
+
+Lightroom waits for Pancake to confirm that it opened the selection. If the handoff fails, check the error in Lightroom. For completed exports with edits kept in Pictures, the message includes the folder you can open directly in Pancake.
 
 Send another selection to open a separate tab in the same Pancake window. If a stack is running or a dialog is open, the new tab opens in the background. **Originals** links directly to the files in your catalog.
 

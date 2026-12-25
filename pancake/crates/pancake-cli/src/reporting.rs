@@ -75,7 +75,7 @@ pub fn progress(
             stream,
             &json!({
                 "version": 1, "event": "progress", "completed": snapshot.completed,
-                "total": snapshot.total, "stage": snapshot.stage,
+                "total": snapshot.total, "stage": snapshot.stage, "status": snapshot.progress_label(),
                 "state": snapshot.state, "progress_bps": snapshot.progress_bps,
             }),
         ),

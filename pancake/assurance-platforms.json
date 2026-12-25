@@ -165,7 +165,7 @@
     },
     "crates/pancake-gui/src/main.rs": {
       "cfg!(not(target_os=\"linux\"))": 1,
-      "cfg(any(target_os=\"macos\",all(test,unix)))": 3,
+      "cfg(any(target_os=\"macos\",all(test,unix)))": 5,
       "cfg(any(target_os=\"macos\",test))": 1,
       "cfg(target_os=\"linux\")": 3,
       "cfg(target_os=\"macos\")": 2

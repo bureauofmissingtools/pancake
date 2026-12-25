@@ -301,31 +301,47 @@ fn last_boundary_observes_cancellation() -> Result<(), String> {
     )
 }
 
-/// A frame can change without alternating the visible lifecycle status or marking paused work.
+/// Report active operations even before the blend plan, and hide paused activity.
 /// # Errors
 /// Returns a lifecycle error or an incorrect graphical readout.
 #[test]
-fn workspace_keeps_one_label_across_frame_stages() -> Result<(), String> {
+fn workspace_names_the_current_frame_operation() -> Result<(), String> {
     let control = JobControl::new(Generation::from_counter(1), 3)?;
-    control.plan_work(3)?;
+    require(
+        control.snapshot()?.workspace_label() == "Starting worker…",
+        "Missing startup status",
+    )?;
     let position = Some(Activity {
         frame: Some(1),
         slab: None,
     });
-    for stage in [Stage::Decode, Stage::Register, Stage::Fuse] {
+    for (stage, label) in [
+        (Stage::Decode, "Reading frame 2 of 3"),
+        (Stage::Register, "Aligning frame 2 of 3"),
+        (Stage::Fuse, "Blending frame 2 of 3"),
+    ] {
+        if stage == Stage::Fuse {
+            control.plan_work(3)?;
+        }
         control
             .checkpoint_position(stage, position)
             .map_err(|error| error.to_string())?;
         let snapshot = control.snapshot()?;
-        if snapshot.workspace_label() != "Stacking…"
+        if snapshot.workspace_label() != label
+            || snapshot.batch_label() != label
             || snapshot.presentation().get("frame") != Some(&serde_json::json!(1_usize))
         {
-            return Err("Frame activity must be separate from the stable stack label.".to_owned());
+            return Err(format!(
+                "Wrong operation for {stage:?}: {}",
+                snapshot.workspace_label()
+            ));
         }
     }
     let _requested = control.pause()?;
     let snapshot = control.snapshot()?;
-    if snapshot.presentation().get("frame") != Some(&serde_json::Value::Null) {
+    if snapshot.workspace_label() != "Pausing…"
+        || snapshot.presentation().get("frame") != Some(&serde_json::Value::Null)
+    {
         return Err("Pausing work still advertised an active thumbnail.".to_owned());
     }
     Ok(())
