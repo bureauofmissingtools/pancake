@@ -300,11 +300,12 @@ brackets can have intentional differences in brightness.
    finished image.
 
 **Choose what to copy.** Hover over a brush icon in the top bar to see its
-name. **Detail** starts selected. It compares fine features and their
-surroundings in both panes, then paints where the source looks sharper.
-For example, brush across an insect’s eye to recover sharper facets while
-keeping those already in focus. Weak or conflicting detail may produce
-little or no change.
+name. **Detail** starts selected. It compares the edges in both panes.
+Where a narrow feature is clearly sharper in the source, Detail can copy
+the source color and brightness across the feature and its edges. Try
+brushing over an antenna against a dark background. The brush can restore
+its outline while protecting nearby parts of the stack that are sharper
+than the source. Weak or conflicting detail may produce little or no change.
 
 Choose **Texture** to transfer fine detail even where the source is softer,
 while keeping the result’s local shading. Detail, Texture and Blend edges
@@ -338,10 +339,12 @@ outline. **Refine** previews feathering at the displayed radius. Apply the
 feather, grow or shrink the area, or cancel. **Export mask…** uses the
 committed selection. **Clear** removes it.
 
-**Work from the keyboard.** Focus the viewer, move the brush with the arrow
-keys and press Enter to start and finish a stroke. Escape cancels it.
-Use **[** and **]** for brush size and Shift+Up or Shift+Down to browse
-frames. The Undo and Redo arrows are on the right of the brush bar.
+**Work from the keyboard.** Focus the viewer. Left or Up selects the previous
+original in the filmstrip. Right or Down selects the next one. Use Alt+arrows
+(Option+arrows on Mac) to position the brush. Press Enter to start a stroke,
+use the arrow keys to paint, then press Enter to finish or Escape to cancel.
+Use **[** and **]** for brush size. The Undo and Redo arrows are on the
+right of the brush bar.
 Use Ctrl+Z or Cmd+Z to undo and add Shift to redo. Press **?** for
 shortcuts. **Versions** lets you name and revisit revisions.
 

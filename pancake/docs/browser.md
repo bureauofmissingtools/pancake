@@ -141,8 +141,9 @@ Tap **Hide controls** to make room for painting. **Back** returns to Stack.
 Choose a numbered photo under **Originals**. The outline follows your latest
 choice while the full image loads. The source is always on the left and the
 result is on the right. Paint on either image with one finger to edit the
-result. With a keyboard, hold **G** to choose the best source as the pointer
-moves. Hold **period** to see the unedited stack and release it to paint again.
+result. With the viewer focused, press Left or Up for the previous original
+and Right or Down for the next. Use Alt+arrows (Option+arrows on Mac) to
+position the brush. Hold **G** to choose the best source as the pointer moves. Hold **period** to see the unedited stack and release it to paint again.
 
 ## Save and export Retouch edits
 
