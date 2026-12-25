@@ -146,10 +146,15 @@ processes each source, and finalizes the image. **Start stack** checks that
 included files open, checks their dimensions, and records alignment outcomes. If a file
 cannot be read, use **Exclude and retry** to rerun with the other originals. Relink or replace the unreadable photo if you need it in the stack.
 When a fit is uncertain, Pancake shows the placement it used. Auto can use a
-nearby verified frame's placement across a short gap. On the finished result,
+nearby verified frame's placement across a short gap. On long Parfait stacks
+with automatic reference selection, Pancake can check up to two later frames to
+recover a missing placement. The blend keeps your chosen order. On the finished result,
 the status below the viewer summarizes alignment or coverage findings.
-**Preview through frame** tells you which frames the displayed image
-includes. Click **Hold preview** to freeze the image or click a thumbnail to pin
+**Partial blend** shows how many frames or groups the image includes.
+An area can look softer until its sharpest source arrives and the final
+contrast pass runs. **Check alignment** means at least one included frame
+has an unverified placement. Check thin edges for doubling in the result.
+Click **Hold preview** to freeze the image or click a thumbnail to pin
 that source. Use **Back to live** to catch up or open the finished result.
 **Pause** pauses processing at the next safe boundary. When the finished stack
 is selected, use **Export result…** or **Stack again** in the Stack inspector.

@@ -76,6 +76,7 @@ pub fn progress(
             &json!({
                 "version": 1, "event": "progress", "completed": snapshot.completed,
                 "total": snapshot.total, "stage": snapshot.stage,
+                "alignment_fallbacks": snapshot.alignment_fallbacks,
                 "state": snapshot.state, "progress_bps": snapshot.progress_bps,
             }),
         ),

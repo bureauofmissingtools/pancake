@@ -84,7 +84,8 @@ finished result.
 
 `--json` writes one versioned result to standard output. `--events=jsonl`
 streams one JSON object per line. Stack `progress` records include source
-frame counts and `progress_bps`, from 0 to 10,000. The work fraction advances
+frame counts, `alignment_fallbacks` (the cumulative number of provisional or
+uncertain placements) and `progress_bps`, from 0 to 10,000. The work fraction advances
 during preparation, processing, and finalization. For each additional export,
 `artifact_progress` records report
 encoder work with `state: "encoding"`, then publication with

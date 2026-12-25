@@ -82,6 +82,13 @@ fn stack_events_publish_monotone_work_across_overlapping_slabs() -> Result<(), B
         if record.get("event").and_then(serde_json::Value::as_str) != Some("progress") {
             continue;
         }
+        if record
+            .get("alignment_fallbacks")
+            .and_then(serde_json::Value::as_u64)
+            != Some(0)
+        {
+            return Err("Unexpected fallback count for an unaligned stack.".into());
+        }
         let progress = record
             .get("progress_bps")
             .and_then(serde_json::Value::as_u64)

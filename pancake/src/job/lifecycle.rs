@@ -99,6 +99,8 @@ pub struct JobSnapshot {
     pub progress_bps: u16,
     /// Number of completed originals with a frame finding.
     pub frame_warnings: usize,
+    /// Completed originals placed without a verified alignment fit.
+    pub alignment_fallbacks: usize,
     /// Most recent affected frame, delivered with the same generation and progress.
     pub frame_finding: Option<FrameFinding>,
     /// Total original inputs requested.
@@ -224,6 +226,7 @@ impl JobSnapshot {
             "completed": self.completed,
             "progress_bps": self.progress_bps,
             "frame_warnings": self.frame_warnings,
+            "alignment_fallbacks": self.alignment_fallbacks,
             "frame_finding": self.frame_finding.map(FrameFinding::label),
             "total": self.total,
             "frame": self.active_frame(),
@@ -500,6 +503,7 @@ impl JobControl {
                         completed: 0,
                         progress_bps: 0,
                         frame_warnings: 0,
+                        alignment_fallbacks: 0,
                         frame_finding: None,
                         total,
                         pause_acknowledged: None,
@@ -776,6 +780,10 @@ impl JobControl {
                 .snapshot
                 .frame_warnings
                 .saturating_add(usize::from(finding.is_some()));
+            if finding.is_some_and(|frame| frame.issue.is_some()) {
+                state.snapshot.alignment_fallbacks =
+                    state.snapshot.alignment_fallbacks.saturating_add(1);
+            }
             if finding.is_some() {
                 state.snapshot.frame_finding = finding;
             }
