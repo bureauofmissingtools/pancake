@@ -10,8 +10,9 @@ mod tests;
 
 pub use appearance::{Accent, contrast};
 pub use selection::{
-    PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_PIXELS, SourceSelection, THUMBNAIL_GROUP, follow_start,
-    neighboring_sources, prefetch_sources, source_step, thumbnail_band,
+    MAX_THUMBNAIL_BAND, PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_PIXELS, SourceSelection,
+    THUMBNAIL_GROUP, follow_start, neighboring_sources, prefetch_sources, source_step,
+    thumbnail_band,
 };
 pub use viewer::{covers_fit, covers_viewport, fit_scale, live_preview_ready};
 pub use workflow::{

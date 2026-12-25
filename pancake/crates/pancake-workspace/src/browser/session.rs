@@ -290,6 +290,8 @@ pub(super) struct Session {
     thumbnails: Rc<VecModel<Value>>,
     /// Current viewport and the prewarmed band following the stack.
     bands: [Range<usize>; 2],
+    /// Recently requested rows in order of retention priority.
+    resident: Vec<usize>,
     /// Source membership and modifier gestures shared with desktop.
     selection: Selection,
     /// Independent selected and hovered viewer requests.
@@ -451,6 +453,7 @@ impl Session {
             manual_order: false,
             thumbnails,
             bands: [0..0, 0..0],
+            resident: Vec::new(),
             selection: Selection::new(window)?,
             previews: Previews::default(),
             jobs: Jobs::default(),
@@ -589,9 +592,16 @@ impl Session {
         id: u32,
         message: &str,
     ) -> UiResult {
-        if self.previews.failed(id) == Some(Target::Selected) {
-            window.set_property("source-preview-failed", true.into())?;
-            text(window, "error-message", message)?;
+        match self.previews.failed(id) {
+            Some(Target::Hover) => {
+                let index = value(window, "hovered-source")?;
+                window.set_property("hover-preview", photo(Image::default(), 0, 0, index, true))?;
+            }
+            Some(Target::Selected) => {
+                window.set_property("source-preview-failed", true.into())?;
+                text(window, "error-message", message)?;
+            }
+            Some(Target::Detail) | None => {}
         }
         Ok(())
     }
@@ -940,7 +950,10 @@ impl Session {
         if !self.manual_order {
             order_sources(&mut sources, |source| &source.path);
         }
-        let dropped: Vec<_> = view::thumbnail_rows(&self.bands)
+        let dropped: Vec<_> = self
+            .resident
+            .iter()
+            .copied()
             .filter_map(|row| self.sources.get(row).map(|file| file.id))
             .collect();
         send(
@@ -951,6 +964,7 @@ impl Session {
         text(window, "desktop-handoff-note", "")?;
         self.sources = sources;
         self.bands = [0..0, 0..0];
+        self.resident.clear();
         window.set_property("selected-source", (-1_i32).into())?;
         self.clear_hover(window)?;
         self.thumbnails
@@ -1044,8 +1058,21 @@ impl Session {
             return Ok(());
         }
         let mut dropped = Vec::new();
-        for row in view::thumbnail_rows(&self.bands)
-            .filter(|row| !next.iter().any(|band| band.contains(row)))
+        let mut resident = view::resident_thumbnails(&next, &self.resident);
+        // Cancel obsolete worker requests, retaining only completed rows outside the bands.
+        let empty = empty_photo();
+        resident.retain(|&row| {
+            next.iter().any(|band| band.contains(&row))
+                || self
+                    .thumbnails
+                    .row_data(row)
+                    .is_some_and(|photo| photo != empty)
+        });
+        for row in self
+            .resident
+            .iter()
+            .copied()
+            .filter(|row| !resident.contains(row))
         {
             if let Some(file) = self.sources.get(row) {
                 dropped.push(file.id);
@@ -1058,9 +1085,7 @@ impl Session {
                 &json!({ "type": "drop-thumbnails", "ids": dropped }),
             )?;
         }
-        for row in view::thumbnail_rows(&next)
-            .filter(|row| !self.bands.iter().any(|band| band.contains(row)))
-        {
+        for row in view::thumbnail_rows(&next).filter(|row| !self.resident.contains(row)) {
             if let Some(source) = self.sources.get(row) {
                 send(
                     &self.host,
@@ -1068,6 +1093,7 @@ impl Session {
                 )?;
             }
         }
+        self.resident = resident;
         self.bands = next;
         Ok(())
     }

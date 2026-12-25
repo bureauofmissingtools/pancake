@@ -304,6 +304,23 @@ pub fn thumbnail_rows([visible, working]: &[Range<usize>; 2]) -> impl Iterator<I
         .chain(working.clone().filter(|row| !visible.contains(row)))
 }
 
+/// Give the active bands first claim on the existing two-band memory ceiling.
+///
+/// Fill the remaining slots with the most recently visited rows. The model
+/// owns the pixels, so retaining a row never needs a second image allocation.
+#[must_use]
+pub fn resident_thumbnails(bands: &[Range<usize>; 2], previous: &[usize]) -> Vec<usize> {
+    thumbnail_rows(bands)
+        .chain(
+            previous
+                .iter()
+                .copied()
+                .filter(|row| !bands.iter().any(|band| band.contains(row))),
+        )
+        .take(2 * pancake_ui::MAX_THUMBNAIL_BAND)
+        .collect()
+}
+
 /// Photo samples and original geometry for thumbnails and source previews.
 #[must_use]
 pub fn photo(picture: Image, width: u32, height: u32, index: i32, failed: bool) -> Value {
@@ -607,6 +624,22 @@ impl SourceDetail {
 mod tests {
     use super::{StackReview, alignment_label};
     use pancake::job::RegistrationStatus;
+    /// Short stacks stay resident. A wide live-follow pair can reclaim the entire budget.
+    /// # Errors
+    /// Returns a lost recent row or excessive retention.
+    #[test]
+    fn scroll_back_keeps_recent_rows_within_two_maximum_bands() -> Result<(), &'static str> {
+        let first = super::resident_thumbnails(&[0..24, 0..0], &[]);
+        let tail = super::resident_thumbnails(&[16..30, 0..0], &first);
+        if tail.len() != 30 || !(0..30).all(|row| tail.contains(&row)) {
+            return Err("Short stack lost previously requested rows");
+        }
+        let wide = super::resident_thumbnails(&[500..596, 800..896], &tail);
+        if wide != (500..596).chain(800..896).collect::<Vec<_>>() {
+            return Err("Two wide bands exceeded the bound or lost priority");
+        }
+        Ok(())
+    }
 
     /// A provisional placement still needs review, even though alignment was applied.
     /// # Errors

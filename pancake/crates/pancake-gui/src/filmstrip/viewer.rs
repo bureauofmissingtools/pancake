@@ -21,8 +21,12 @@ use crate::show_error;
 enum Worker {
     /// All requests, including full precision originals.
     Standard,
+    /// Reserve for demand while the strip reader supplies thumbnails.
+    Interactive,
     /// Independently revalidate prepared rasters.
     Ready,
+    /// Read just the sampled TIFF rows independently of full-raster work.
+    Sparse,
     /// Extra speculative capacity restricted to compact photographs.
     Compact,
 }
@@ -31,6 +35,12 @@ enum Worker {
 /// readers can each hold a 32 MP RGB8 plane, even on very large machines.
 fn helpers(threads: usize) -> usize {
     (threads / 2).saturating_sub(1).min(5)
+}
+
+/// Only file types eligible for direct strip sampling.
+fn tiff(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tif") || ext.eq_ignore_ascii_case("tiff"))
 }
 
 /// Reject individually costly files before decoding on a speculative reader.
@@ -201,9 +211,10 @@ impl SourceViewer {
         }));
         let extra = helpers(thread::available_parallelism().map_or(1, usize::from));
         for (name, worker) in [
-            ("pancake-source-preview", Worker::Standard),
+            ("pancake-source-preview", Worker::Interactive),
             ("pancake-filmstrip", Worker::Standard),
             ("pancake-ready-preview", Worker::Ready),
+            ("pancake-tiff-tiles", Worker::Sparse),
         ]
         .into_iter()
         .chain(std::iter::repeat_n(
@@ -459,7 +470,12 @@ struct Pending {
     bands: [Range<usize>; 2],
     /// Missing thumbnails in display order.
     frames: VecDeque<(usize, PathBuf)>,
-    /// No concurrent decodes of a single file, even during hover promotion.
+    /// One optional sparse probe per TIFF per band. Only a successful probe
+    /// consumes the corresponding ordinary thumbnail request.
+    sparse: VecDeque<PathBuf>,
+    /// Give both general readers fallback work if strip sampling is unavailable.
+    sparse_miss: bool,
+    /// No concurrent full decodes of a single file, even during hover promotion.
     active: BTreeSet<PathBuf>,
     /// Display samples shared by all decoders, never locked across file I/O.
     cache: Recent<
@@ -490,6 +506,20 @@ struct Mailbox {
 impl Pending {
     /// Demand takes precedence over speculative work and standalone tiles.
     fn claim(&mut self, revision: u64, worker: Worker) -> Option<Request> {
+        if worker == Worker::Sparse {
+            while let Some(path) = self.sparse.pop_front() {
+                if self.frames.iter().any(|(_, pending)| *pending == path) {
+                    return Some(Request {
+                        path,
+                        viewport: [0; 2],
+                        revision,
+                        target: Target::Tile,
+                        index: -1,
+                    });
+                }
+            }
+            return None;
+        }
         if self.awaiting_layout {
             return None;
         }
@@ -525,7 +555,11 @@ impl Pending {
                 return slot.take();
             }
         }
-        if prepared_only {
+        if prepared_only
+            || (worker == Worker::Interactive
+                && !self.sparse_miss
+                && self.neighbors.front().is_some_and(|(path, _)| tiff(path)))
+        {
             return None;
         }
         loop {
@@ -659,6 +693,11 @@ impl Mailbox {
             .lock()
             .map_err(|_| "The preview queue is unavailable.")?;
         state.bands = bands;
+        state.sparse = missing
+            .iter()
+            .filter(|(_, path)| tiff(path))
+            .map(|(_, path)| path.clone())
+            .collect();
         state.frames = missing.into();
         drop(state);
         self.ready.notify_all();
@@ -758,13 +797,27 @@ impl Mailbox {
         let mut state = self.state.lock().ok()?;
         while !state.closed {
             if let Some(job) = state.claim(self.revision.load(Ordering::Acquire), worker) {
-                let _started = state.active.insert(job.path.clone());
+                // A grid read must never block a full preview of the same path.
+                if worker != Worker::Sparse {
+                    let _started = state.active.insert(job.path.clone());
+                }
                 return Some(job);
             }
             state = self.ready.wait(state).ok()?;
         }
         drop(state);
         None
+    }
+
+    /// If a strip probe failed, let both full readers handle fallback work.
+    fn sparse_miss(&self, revision: u64) {
+        if let Ok(mut state) = self.state.lock()
+            && self.revision.load(Ordering::Acquire) == revision
+            && !state.sparse_miss
+        {
+            state.sparse_miss = true;
+            self.ready.notify_all();
+        }
     }
 
     /// Let queued demand reuse a just-completed speculative decode.
@@ -857,12 +910,12 @@ fn publish_tile(
     mailbox: &Arc<Mailbox>,
     window: &Weak<ComponentInstance>,
     request: &Request,
-    source: Option<&Source>,
+    sample: impl FnOnce() -> Option<PreviewRaster>,
 ) {
     let Some(index) = mailbox.tile(request) else {
         return;
     };
-    let tile = source.and_then(|source| PreviewRaster::sample(source, Quality::Thumbnail).ok());
+    let tile = sample();
     let revision = request.revision;
     let delivery = Arc::clone(mailbox);
     let _sent = window.upgrade_in_event_loop(move |window| {
@@ -891,6 +944,21 @@ fn load(
     if let Some(raster) = mailbox.cached(request, &key) {
         return Ok(Some(raster));
     }
+    if worker != Worker::Compact
+        && matches!(
+            request.target,
+            Target::Selected | Target::Hover | Target::Warm
+        )
+        && tiff(&request.path)
+        && let Some(raster) = PreviewRaster::strip_fit(&request.path, request.viewport)
+    {
+        if ImageKey::source(&request.path)? != key {
+            return Err("Source changed during preview decode.".into());
+        }
+        let preview = raster.prepare(mailbox.device.as_ref());
+        mailbox.remember(request.revision, key, preview.clone());
+        return Ok(Some(preview));
+    }
     let source = if let Some(early) = mailbox.opening(request, &key) {
         early
     } else if worker == Worker::Compact {
@@ -905,6 +973,12 @@ fn load(
     if !mailbox.promote(request) {
         return Ok(None);
     }
+    if ImageKey::source(&request.path)? != key {
+        return Err("Source changed during preview decode.".into());
+    }
+    publish_tile(mailbox, window, request, || {
+        PreviewRaster::sample(&source, Quality::Thumbnail).ok()
+    });
     let quality = match request.target {
         Target::Tile => None,
         _ => Some(Quality::Fit(request.viewport)),
@@ -915,7 +989,6 @@ fn load(
     if ImageKey::source(&request.path)? != key {
         return Err("Source changed during preview decode.".into());
     }
-    publish_tile(mailbox, window, request, Some(&source));
     let raster = raster?.map(|frame| frame.prepare(mailbox.device.as_ref()));
     if let Some(preview) = &raster {
         mailbox.remember(request.revision, key, preview.clone());
@@ -926,9 +999,20 @@ fn load(
 /// Post finished rasters to the UI thread without waiting for a frame or timer.
 fn decode_requests(mailbox: &Arc<Mailbox>, window: &Weak<ComponentInstance>, worker: Worker) {
     while let Some(mut request) = mailbox.receive(worker) {
+        if worker == Worker::Sparse {
+            if let Ok(key) = ImageKey::source(&request.path)
+                && let Some(tile) = PreviewRaster::strip_thumbnail(&request.path)
+                && ImageKey::source(&request.path).is_ok_and(|current| current == key)
+            {
+                publish_tile(mailbox, window, &request, || Some(tile));
+            } else {
+                mailbox.sparse_miss(request.revision);
+            }
+            continue;
+        }
         let result = load(mailbox, window, &mut request, worker);
         if result.is_err() {
-            publish_tile(mailbox, window, &request, None);
+            publish_tile(mailbox, window, &request, || None);
         }
         mailbox.finished(&request);
         if matches!(request.target, Target::Warm | Target::Tile)
@@ -971,9 +1055,14 @@ fn publish(
     let (property, raster) = if showing(window, "selected-source", index) {
         window.set_property("source-preview-failed", preview.is_err().into())?;
         ("source-preview", preview?)
-    } else if showing(window, "hovered-source", index)
-        && let Ok(raster) = preview
-    {
+    } else if showing(window, "hovered-source", index) {
+        let Ok(raster) = preview else {
+            window.set_property(
+                "hover-preview",
+                Preview::default().into_source_state(index, true),
+            )?;
+            return Ok(true);
+        };
         ("hover-preview", raster)
     } else {
         return Ok(false);

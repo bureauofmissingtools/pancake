@@ -118,12 +118,17 @@ pub const fn follow_start(frame: usize, visible: usize) -> usize {
     frame.saturating_sub(visible.saturating_sub(2))
 }
 
+/// Maximum number of thumbnail rows requested per visible or working band.
+pub const MAX_THUMBNAIL_BAND: usize = 96;
+
 /// Half-open thumbnail band around the visible filmstrip, coalesced by group.
 #[must_use]
 pub fn thumbnail_band(first: usize, count: usize, visible: usize) -> std::ops::Range<usize> {
     let start =
         (first.min(count.saturating_sub(1)) / THUMBNAIL_GROUP).saturating_mul(THUMBNAIL_GROUP);
-    let length = visible.saturating_add(THUMBNAIL_GROUP).clamp(24, 96);
+    let length = visible
+        .saturating_add(THUMBNAIL_GROUP)
+        .clamp(24, MAX_THUMBNAIL_BAND);
     start..start.saturating_add(length).min(count)
 }
 
