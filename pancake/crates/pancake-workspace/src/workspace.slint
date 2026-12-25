@@ -3390,6 +3390,7 @@ export component Workspace inherits Window {
     in property <bool> lightroom-installable;
     in property <bool> lightroom-installed;
     callback install-lightroom();
+    callback lightroom-open(string, bool);
     in property <bool> native-menu-bar: true;
     in property <bool> browser-host;
     in property <bool> samples-visible;

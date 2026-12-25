@@ -3,7 +3,8 @@ return {
     LrSdkMinimumVersion = 6.0,
     LrToolkitIdentifier = 'me.penukonda.pancake.lightroom',
     LrPluginName = 'Pancake Stacker',
-    VERSION = { major = 0, minor = 1, revision = 1 },
+    LrPluginInfoProvider = 'Storage.lua',
+    VERSION = { major = 0, minor = 1, revision = 2 },
     LrExportServiceProvider = {
         title = 'Pancake Stacker',
         file = 'ExportServiceProvider.lua',
