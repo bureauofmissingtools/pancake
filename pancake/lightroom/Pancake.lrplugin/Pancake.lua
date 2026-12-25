@@ -3,6 +3,7 @@ local LrDialogs = import 'LrDialogs'
 local LrExportSession = import 'LrExportSession'
 local LrFileUtils = import 'LrFileUtils'
 local LrPathUtils = import 'LrPathUtils'
+local LrPrefs = import 'LrPrefs'
 local LrProgressScope = import 'LrProgressScope'
 local LrTasks = import 'LrTasks'
 local LrUUID = import 'LrUUID'
@@ -13,11 +14,11 @@ local function installedApp()
     local ok, path = LrTasks.pcall(LrFileUtils.readFile, LrPathUtils.child(_PLUGIN.path, 'Connection.txt'))
     if ok and type(path) == 'string' and path:sub(1, 1) == '/' then
         local kind = LrFileUtils.exists(path)
-        if kind == 'file' then return { path = path } end
+        if kind == 'file' then return path end
         -- Older versions stored the enclosing bundle instead of the executable.
         if kind == 'directory' and path:sub(-4) == '.app'
             and LrFileUtils.exists(LrPathUtils.child(path, 'Contents/MacOS/pancake-gui')) == 'file' then
-            return { path = path, bundle = true }
+            return LrPathUtils.child(path, 'Contents/MacOS/pancake-gui')
         end
     end
     error('Install the plug-in again from Pancake Stacker Preferences to reconnect the app.', 0)
@@ -28,20 +29,12 @@ local function quote(path)
     return "'" .. path:gsub("'", "'\\''") .. "'"
 end
 
-local function launch(app, paths, edited)
-    local target = quote(app.path)
-    local args = { target }
-    if app.bundle then
-        args = { '/usr/bin/open', '-n' }
-        if edited then args[#args + 1] = '-W' end
-        args[#args + 1] = '-a'
-        args[#args + 1] = target
-        args[#args + 1] = '--args'
-    end
-    if edited then args[#args + 1] = '--lightroom-renders' end
+local function launch(app, paths, temporary)
+    local target = quote(app)
+    local args = { target, temporary and '--lightroom-renders' or '--lightroom-open' }
     for _, path in ipairs(paths) do args[#args + 1] = quote(path) end
     local command = table.concat(args, ' ')
-    if not app.bundle and not edited then
+    if not temporary then
         -- Check execute permission before detaching and release Lightroom's standard streams.
         command = '/bin/test -x ' .. target .. ' && (' .. command .. ' </dev/null >/dev/null 2>&1 &)'
     end
@@ -107,13 +100,39 @@ local function collectRenders(count, progress, renditions)
     return paths
 end
 
-local function openEdited(app, photos)
-    local folder = LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'), 'Pancake-' .. LrUUID.generateUUID())
+-- Clean up only our own incomplete exports or explicitly temporary renders.
+local function withRenderFolder(app, keep, render)
+    local root = LrPathUtils.getStandardFilePath('temp')
+    if keep then
+        root = LrPathUtils.child(LrPathUtils.getStandardFilePath('pictures'), 'Pancake Stacker')
+        local ok, reason = LrFileUtils.createAllDirectories(root)
+        if not ok then error(reason or 'Could not create the Pancake Stacker folder in Pictures.', 0) end
+    end
+    local folder = LrPathUtils.child(root, 'Pancake-' .. LrUUID.generateUUID())
+    if LrFileUtils.exists(folder) then error('The TIFF folder already exists. Try again.', 0) end
     local created, reason = LrFileUtils.createDirectory(folder)
-    if not created then error(reason or 'Could not create a folder for temporary TIFFs.', 0) end
+    if not created then error(reason or 'Could not create the TIFF folder.', 0) end
+    local complete = false
     local ok, message = LrTasks.pcall(function()
+        local paths = render(folder)
+        if paths then
+            complete = true
+            launch(app, paths, not keep)
+        end
+    end)
+    if keep and complete then
+        if not ok then error(tostring(message) .. '\nTIFFs saved in ' .. folder, 0) end
+        return
+    end
+    local removed, cleanupError = LrFileUtils.delete(folder)
+    if not ok then error(message, 0) end
+    if not removed then error(cleanupError or 'Could not remove the temporary TIFFs.', 0) end
+end
+
+local function openEdited(app, photos)
+    withRenderFolder(app, LrPrefs.prefsForPlugin().keepRenders ~= false, function(folder)
         local progress = LrProgressScope { title = 'Rendering TIFFs for Pancake Stacker' }
-        local paths = collectRenders(#photos, progress, function()
+        return collectRenders(#photos, progress, function()
             local settings = {}
             M.configurePreset(settings)
             settings.LR_export_destinationType = 'specificFolder'
@@ -121,12 +140,25 @@ local function openEdited(app, photos)
             local session = LrExportSession { photosToExport = photos, exportSettings = settings }
             return session:renditions { progressScope = progress, stopIfCanceled = true }
         end)
-        -- Pancake reads inputs on demand, so keep the TIFFs until this instance exits.
-        if paths then launch(app, paths, true) end
     end)
-    local removed, cleanupError = LrFileUtils.delete(folder)
-    if not ok then error(message, 0) end
-    if not removed then error(cleanupError or 'Could not remove the temporary TIFFs.', 0) end
+end
+
+-- Export presets supply Lightroom-owned files that expire when the callback returns.
+local function openPresetRenders(app, paths)
+    if LrPrefs.prefsForPlugin().keepRenders == false then
+        launch(app, paths, true)
+        return
+    end
+    withRenderFolder(app, true, function(folder)
+        local saved = {}
+        for _, path in ipairs(paths) do
+            local target = LrPathUtils.child(folder, LrPathUtils.leafName(path))
+            local ok, reason = LrFileUtils.copy(path, target)
+            if not ok then error(reason or 'Could not save the TIFF in Pictures.', 0) end
+            saved[#saved + 1] = target
+        end
+        return saved
+    end)
 end
 
 local function appForSelection(count)
@@ -164,8 +196,7 @@ function M.processPreset(_, context)
             local paths = collectRenders(count, progress, function()
                 return context:renditions { stopIfCanceled = true }
             end)
-            -- Lightroom owns these files and can clean up after the callback ends.
-            if paths then launch(app, paths, true) end
+            if paths then openPresetRenders(app, paths) end
         else
             local photos = {}
             for _, rendition in session:renditions() do

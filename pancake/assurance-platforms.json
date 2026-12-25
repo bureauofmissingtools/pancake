@@ -153,8 +153,19 @@
       "cfg(target_os=\"macos\")": 1,
       "cfg(target_os=\"windows\")": 3
     },
+    "crates/pancake-gui/src/lightroom/bridge.rs": {
+      "std::os::unix": 1
+    },
+    "crates/pancake-gui/src/lightroom/bridge_tests.rs": {
+      "std::os::unix::net::UnixStream": 1
+    },
+    "crates/pancake-gui/src/lightroom.rs": {
+      "cfg(all(test,unix))": 1,
+      "cfg(unix)": 1
+    },
     "crates/pancake-gui/src/main.rs": {
       "cfg!(not(target_os=\"linux\"))": 1,
+      "cfg(any(target_os=\"macos\",all(test,unix)))": 3,
       "cfg(any(target_os=\"macos\",test))": 1,
       "cfg(target_os=\"linux\")": 3,
       "cfg(target_os=\"macos\")": 2
@@ -170,11 +181,15 @@
     "crates/pancake-gui/src/session/gallery.rs": {
       "cfg!(target_os=\"macos\")": 1
     },
+    "crates/pancake-gui/src/session/projects.rs": {
+      "cfg(any(target_os=\"macos\",all(test,unix)))": 1
+    },
     "crates/pancake-gui/src/session/retouch.rs": {
       "cfg(not(windows))": 1,
       "cfg(windows)": 2
     },
     "crates/pancake-gui/src/session.rs": {
+      "cfg(any(target_os=\"macos\",all(test,unix)))": 1,
       "cfg(not(target_os=\"linux\"))": 2,
       "cfg(target_os=\"linux\")": 9
     },
@@ -184,11 +199,12 @@
       "cfg(target_os=\"macos\")": 1,
       "cfg(target_os=\"windows\")": 1
     },
-    "crates/pancake-gui/src/tests.rs": {
-      "cfg(target_os=\"linux\")": 1
-    },
     "crates/pancake-gui/src/tests/filmstrip.rs": {
       "cfg!(target_os=\"macos\")": 1
+    },
+    "crates/pancake-gui/src/tests.rs": {
+      "cfg(target_os=\"linux\")": 1,
+      "cfg(unix)": 1
     },
     "crates/pancake-gui/src/windows_resources.rs": {
       "CARGO_CFG_TARGET_ENV": 1,

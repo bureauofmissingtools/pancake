@@ -409,6 +409,47 @@ pub(super) fn import(session: &mut Session, window: &ComponentInstance, folder: 
     session.projects.persist(window)
 }
 
+/// Accept a complete Lightroom selection without disturbing an in-flight job or dialog.
+/// # Errors
+/// Returns an invalid handoff, unavailable source, tab limit or persistence failure.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+pub(super) fn lightroom_open(
+    session: &mut Session,
+    window: &ComponentInstance,
+    args: &[Value],
+) -> UiResult {
+    let [Value::String(json), Value::Bool(temporary)] = args else {
+        return Err("Invalid Lightroom selection.".into());
+    };
+    let paths: Vec<PathBuf> = serde_json::from_str(json.as_str())?;
+    let mut sources = Sources::default();
+    sources.add(&paths)?;
+    if sources.paths().len() < 2 {
+        return Err("Select at least two distinct Lightroom photos.".into());
+    }
+    let settings = JobSettings {
+        device: device(window)?,
+        ..JobSettings::default()
+    };
+    let recipe = Recipe::new(sources.paths().iter().cloned(), settings);
+    let project = Project::new(source_title(&sources), recipe);
+    if ui::can_switch(window)? && session.file_panel.is_none() && session.pending.is_none() {
+        let _opened = open_many(session, window, vec![project])?;
+    } else {
+        let active = session.projects.active()?;
+        let mut batch = session.projects.batch.clone();
+        let _opened = batch.open(project)?;
+        batch.select(active)?;
+        session.projects.write_catalog(&batch)?;
+        session.projects.batch = batch;
+        ui::show(window, &session.projects.batch, &session.projects.desk)?;
+    }
+    if !temporary {
+        super::remember_inputs(session, window, sources.paths())?;
+    }
+    Ok(())
+}
+
 /// Open one folder as an independent bracket, reusing an empty tab.
 /// # Errors
 /// Returns an unreadable folder entry or unavailable project tab.

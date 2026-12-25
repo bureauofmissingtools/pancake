@@ -38,6 +38,15 @@ extension selects the format.
 TIFF and PNG default to 16 bits per channel. Use `--bit-depth 8` for an 8-bit
 TIFF or PNG. JPEG uses 8-bit precision and OpenEXR uses 32-bit float.
 
+For a [Lightroom Classic export](desktop.md#lightroom-classic-on-macos) with
+edits, use the TIFFs in the retained stack folder. Replace `Pancake-UUID`
+with the folder name in Pictures. You can also run a saved project with
+`pancake-cli project run` while those files remain in place.
+
+```sh
+pancake-cli --input "$HOME/Pictures/Pancake Stacker/Pancake-UUID/*.tif" --output stacked.tif
+```
+
 To use the [sample gallery](desktop.md#open-a-recent-project-or-sample)
 from the command line, open a sample in the desktop app, choose **File →
 Save project…**, then run `pancake-cli project run sample.pancake --cpu --output sample.tif`

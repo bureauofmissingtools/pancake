@@ -465,4 +465,10 @@ Retouch on large images, save the editable project to disk and choose
 3. Select at least two photos in Lightroom Classic. Right-click the selection and open **Export**. Choose **Pancake Stacker (Originals)** for supported source files or **Pancake Stacker (With Lightroom Edits)** for full-size 16-bit sRGB TIFFs. Both commands are also available under **File → Plug-in Extras**.
 4. Stack and export in Pancake. Use Lightroom Classic's **Import** command to bring the result back into your catalog.
 
-If you move Pancake Stacker to a different location, open it there and reinstall the plug-in from **Preferences**. Pancake Stacker removes the temporary TIFFs from **With Lightroom Edits** when the instance that uses them closes.
+After updating or moving Pancake Stacker, reinstall the plug-in from **Preferences** and restart Lightroom Classic.
+
+Send another selection to open a separate tab in the same Pancake window. If a stack is running or a dialog is open, the new tab opens in the background. **Originals** links directly to the files in your catalog.
+
+**With Lightroom Edits** keeps each set of TIFFs in its own folder under `~/Pictures/Pancake Stacker/` by default. Reopen it from **File → Recent folders** or **Open folder…**. Saved projects link to those TIFFs. Delete a stack’s folder in Finder only when you no longer need its sources.
+
+To save disk space, open **File → Plug-in Manager → Pancake Stacker** in Lightroom Classic and clear **Keep TIFFs in Pictures/Pancake Stacker after Pancake quits**. Future edited exports use temporary files until Pancake quits. This leaves previously saved folders intact.

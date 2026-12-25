@@ -223,11 +223,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         return Ok(());
     }
+    let store = Store::current()?;
+    let profile = store.directory().to_path_buf();
+    let mut args = std::env::args_os().skip(1).peekable();
+    let temporary = args.next_if_eq("--lightroom-renders").is_some();
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    let from_lightroom = temporary || args.next_if_eq("--lightroom-open").is_some();
+    let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    let (listener, _lightroom_lifetime) = {
+        use lightroom::bridge::Endpoint;
+        match Endpoint::claim(&profile) {
+            Ok(Endpoint::Host(listener, lifetime)) => (Some(listener), Some(lifetime)),
+            Ok(Endpoint::Peer(stream, lifetime)) if from_lightroom => {
+                lightroom::bridge::send(stream, &lifetime, &paths, temporary)?;
+                return Ok(());
+            }
+            Err(error) if from_lightroom => return Err(error.into()),
+            Ok(Endpoint::Peer(_, _)) | Err(_) => (None, None),
+        }
+    };
     let installation = pancake_updater::Session::start().map_err(|e| e.to_string())?;
     let mut options = pancake::job::Options::from_env()?;
-    let mut args = std::env::args_os().skip(1).peekable();
-    let edited_renders = args.next_if_eq("--lightroom-renders").is_some();
-    let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
     let mut startup = session::Startup::new(&paths);
     configure_backend(&mut options)?;
     if options.prepared_wgpu.is_none() {
@@ -244,12 +261,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         "app-version",
         SharedString::from(env!("CARGO_PKG_VERSION")).into(),
     )?;
-    let store = Store::current()?;
-    let profile = store.directory().to_path_buf();
     configure_preferences(&window, store)?;
     #[cfg(target_os = "macos")]
     configure_lightroom(&window)?;
-    session::configure(&window, startup, &profile, options, !edited_renders)?;
+    session::configure(&window, startup, &profile, options, !temporary)?;
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    if let Some(listener) = listener {
+        lightroom::bridge::listen(listener, &window)?;
+    }
     let updater = updates::Updates::bind(&window)?;
     window.run()?;
     sponsor::Prompt::active(&profile)?.remember_opt_out(&window)?;
