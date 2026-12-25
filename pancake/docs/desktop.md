@@ -241,8 +241,10 @@ returns to the previous image 100 ms after you move off the thumbnails. Use the
 arrow keys to step through frames.
 
 Pancake prepares nearby photographs in the background at the size they
-occupy on your display. When you move faster than new images can load, the
-viewer keeps the last photograph and its filename together. Zooming past
+occupy on your display. You can hover before a thumbnail appears. If the
+photo is still loading, the viewer names the frame under the pointer and
+shows it as soon as the preview is ready. Recently viewed thumbnails stay
+available when you scroll back. Zooming past
 **Fit** loads more detail for the area in view. Stacking and export still
 use the full originals.
 

@@ -464,3 +464,98 @@ fn launch_uses_only_the_initial_batch_until_renderer_selection() -> Result<(), &
     }
     Ok(())
 }
+
+/// The filmstrip can make progress while the full precision readers are occupied.
+/// A declined strip must stay available for the ordinary decoder.
+/// # Errors
+/// Returns an unavailable queue or lost request.
+#[test]
+fn sparse_reader_preserves_demand_and_fallback() -> Result<(), &'static str> {
+    let queue = Mailbox::default();
+    let path = Path::new("second.TIFF");
+    queue.tiles(
+        [0..2, 0..0],
+        vec![(0, "first.jpg".into()), (1, path.into())],
+    )?;
+    let next = queue
+        .state
+        .lock()
+        .map_err(|_| "Unavailable")?
+        .claim(0, Worker::Sparse)
+        .ok_or("No independent TIFF read")?;
+    if next.path != path {
+        return Err("Sparse reader attempted an unrelated format");
+    }
+    queue.submit(Target::Hover, Some((1_i32, path)), [800, 600])?;
+    let mut state = queue.state.lock().map_err(|_| "Unavailable")?;
+    if state.claim(0, Worker::Sparse).is_some()
+        || !matches!(
+            state.claim(0, Worker::Standard).map(|job| job.target),
+            Some(Target::Hover)
+        )
+        || state.frames.len() != 2
+    {
+        return Err("A sparse miss retried or consumed the viewer or tile request");
+    }
+    drop(state);
+    Ok(())
+}
+
+/// A cold hover has a reader even when the prefetch window is full of large TIFFs.
+/// # Errors
+/// Returns an unavailable reader or priority inversion.
+#[test]
+fn cold_hover_bypasses_speculative_reads() -> Result<(), &'static str> {
+    let queue = Mailbox::default();
+    let paths = [PathBuf::from("first.tif"), PathBuf::from("second.tif")];
+    queue.warm(&paths, 0, [900, 600], false)?;
+    if queue
+        .state
+        .lock()
+        .map_err(|_| "Unavailable")?
+        .claim(0, Worker::Interactive)
+        .is_some()
+    {
+        return Err("Background work occupied the interactive reader");
+    }
+    queue.submit(
+        Target::Hover,
+        Some((6_i32, Path::new("seventh.tif"))),
+        [900, 600],
+    )?;
+    if queue
+        .state
+        .lock()
+        .map_err(|_| "Unavailable")?
+        .claim(0, Worker::Interactive)
+        .is_none_or(|job| job.index != 6_i32)
+    {
+        return Err("The cold hover did not reach the interactive reader");
+    }
+    Ok(())
+}
+
+/// JPEG and compressed TIFF catalogs keep both existing full readers.
+/// # Errors
+/// Returns a lost full decode after sparse admission failed.
+#[test]
+fn ordinary_catalogs_keep_parallel_decoding() -> Result<(), &'static str> {
+    for path in ["image.jpg", "compressed.tif"] {
+        let queue = Mailbox::default();
+        let paths = [PathBuf::from("first"), PathBuf::from(path)];
+        queue.warm(&paths, 0, [900, 600], false)?;
+        if path.ends_with("tif") {
+            queue.sparse_miss(0);
+        }
+        if queue
+            .state
+            .lock()
+            .map_err(|_| "Unavailable")?
+            .claim(0, Worker::Interactive)
+            .is_none()
+        {
+            return Err("A full decoder stayed idle without a strip reader");
+        }
+    }
+    Ok(())
+}

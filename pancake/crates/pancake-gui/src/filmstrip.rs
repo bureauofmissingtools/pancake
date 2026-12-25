@@ -26,6 +26,8 @@ pub struct Filmstrip {
     paths: Vec<PathBuf>,
     /// Current viewport and the prewarmed band following the stack.
     bands: [Range<usize>; 2],
+    /// Recently requested rows in order of retention priority.
+    resident: Vec<usize>,
     /// Priority decoder for clicks and hover previews.
     viewer: SourceViewer,
     /// Handed to the workers on the first catalog installation only.
@@ -50,6 +52,7 @@ impl Filmstrip {
             model,
             paths: Vec::new(),
             bands: [0..0, 0..0],
+            resident: Vec::new(),
             viewer,
             opening,
             viewport: viewport(window)?,
@@ -87,6 +90,7 @@ impl Filmstrip {
             .reset(window, std::mem::take(&mut self.opening))?;
         self.paths.clear();
         self.bands = [0..0, 0..0];
+        self.resident.clear();
         self.model.set_vec(Vec::new());
         Ok(())
     }
@@ -165,8 +169,9 @@ impl Filmstrip {
             return Ok(());
         }
         let empty = Preview::default().into_source();
-        for ordinal in thumbnail_rows(&self.bands) {
-            if !bands.iter().any(|band| band.contains(&ordinal)) {
+        let resident = pancake_workspace::presentation::resident_thumbnails(&bands, &self.resident);
+        for &ordinal in &self.resident {
+            if !resident.contains(&ordinal) {
                 self.model.set_row_data(ordinal, empty.clone());
             }
         }
@@ -179,6 +184,7 @@ impl Filmstrip {
             .filter_map(|ordinal| self.paths.get(ordinal).map(|path| (ordinal, path.clone())))
             .collect();
         self.viewer.thumbnails(bands.clone(), missing)?;
+        self.resident = resident;
         self.bands = bands;
         Ok(())
     }
