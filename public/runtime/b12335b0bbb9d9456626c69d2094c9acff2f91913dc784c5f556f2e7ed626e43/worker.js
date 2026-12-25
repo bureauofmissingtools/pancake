@@ -414,6 +414,14 @@ let wasm_bindgen = (function(exports) {
             wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
             return v1;
         }
+        /**
+         * Transfer the companion tile once, if the fitted request included one.
+         * @returns {BrowserPreview | undefined}
+         */
+        take_thumbnail() {
+            const ret = wasm.browserpreview_take_thumbnail(this.__wbg_ptr);
+            return ret === 0 ? undefined : BrowserPreview.__wrap(ret);
+        }
     }
     if (Symbol.dispose) BrowserPreview.prototype[Symbol.dispose] = BrowserPreview.prototype.free;
     exports.BrowserPreview = BrowserPreview;
@@ -1360,10 +1368,13 @@ let wasm_bindgen = (function(exports) {
     /**
      * Decode one source and return a bounded display preview.
      *
+     * True requests a tile, false requests a viewer raster, and an omitted
+     * thumbnail flag requests both from the same decode.
+     *
      * # Errors
      * Returns file read, decoding or preview errors.
      * @param {File} file
-     * @param {boolean} thumbnail
+     * @param {boolean | null | undefined} thumbnail
      * @param {number} width
      * @param {number} height
      * @param {boolean | null} [rgba]
@@ -1372,12 +1383,11 @@ let wasm_bindgen = (function(exports) {
      * @returns {Promise<BrowserPreview>}
      */
     function preview_file(file, thumbnail, width, height, rgba, inspect, region) {
-        const val2 = +thumbnail;
-        const val3 = +width;
-        const val4 = +height;
+        const val2 = +width;
+        const val3 = +height;
         var ptr0 = isLikeNone(region) ? 0 : passArray32ToWasm0(region, wasm.__wbindgen_malloc);
         var len0 = WASM_VECTOR_LEN;
-        const ret = wasm.preview_file(file, val2, val3, val4, isLikeNone(rgba) ? 0xFFFFFF : rgba ? 1 : 0, isLikeNone(inspect) ? 0xFFFFFF : inspect ? 1 : 0, ptr0, len0);
+        const ret = wasm.preview_file(file, isLikeNone(thumbnail) ? 0xFFFFFF : thumbnail ? 1 : 0, val2, val3, isLikeNone(rgba) ? 0xFFFFFF : rgba ? 1 : 0, isLikeNone(inspect) ? 0xFFFFFF : inspect ? 1 : 0, ptr0, len0);
         return ret;
     }
     exports.preview_file = preview_file;
@@ -2268,28 +2278,28 @@ let wasm_bindgen = (function(exports) {
                 return ret;
             },
             __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 24272, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 24266, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 24273, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 24267, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 24273, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__80);
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 24267, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81);
                 return ret;
             },
             __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 24272, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81);
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 24266, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82);
                 return ret;
             },
             __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 24272, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82);
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 24266, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83);
                 return ret;
             },
             __wbindgen_generic_0000000000000007: function(arg0) {
@@ -2333,8 +2343,8 @@ let wasm_bindgen = (function(exports) {
         wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_(arg0, arg1, arg2);
     }
 
-    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__80(arg0, arg1, arg2) {
-        wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__80(arg0, arg1, arg2);
+    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81(arg0, arg1, arg2) {
+        wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81(arg0, arg1, arg2);
     }
 
     function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___JsValue__core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_(arg0, arg1, arg2) {
@@ -2351,15 +2361,15 @@ let wasm_bindgen = (function(exports) {
         }
     }
 
-    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81(arg0, arg1, arg2) {
-        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__81(arg0, arg1, arg2);
+    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82(arg0, arg1, arg2) {
+        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82(arg0, arg1, arg2);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
     }
 
-    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82(arg0, arg1, arg2) {
-        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82(arg0, arg1, arg2);
+    function wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83(arg0, arg1, arg2) {
+        const ret = wasm.wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83(arg0, arg1, arg2);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
@@ -2973,6 +2983,11 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "preview":
             nearby.delete(data.id);
+            if (inspecting.get("neighbor")?.id === data.id) {
+                // Promotion keeps the same token. The helper already owns its reply.
+                previews.delete(data.target);
+                break;
+            }
             if (active && !inspectLocally) {
                 inspectSource(data);
                 break;
@@ -2987,6 +3002,7 @@ self.addEventListener("message", ({ data }) => {
         case "warm-previews":
             nearby.clear();
             for (const request of data.requests) {
+                if (inspecting.get("neighbor")?.id === request.id) continue;
                 if (previewing?.request.type !== "preview" || previewing.request.id !== request.id) {
                     nearby.set(request.id, request);
                 }
@@ -2997,9 +3013,10 @@ self.addEventListener("message", ({ data }) => {
             previews.delete(data.target);
             inspecting.delete(data.target);
             sourceInspector?.postMessage(data);
+            decodeNextPreview();
             break;
         case "thumbnail":
-            if (!inspectLocally) {
+            if (!inspectLocally && (active || !paired(data.sourceId))) {
                 inspectSource(data);
                 break;
             }
@@ -3176,8 +3193,9 @@ function inspectSource(request) {
                         if (pending.type === "preview" && pending.id === data.id) inspecting.delete(key);
                     }
                 }
-                if (data.bytes) sendBytes(data, data.bytes);
+                if (data.bytes) publishPhoto(data);
                 else postMessage(data);
+                decodeNextPreview();
             });
         }
         sourceInspector.postMessage(request);
@@ -3194,10 +3212,63 @@ function sendLatestPreview(request) {
     sendBytes({ ...info, type: "live-preview", id: request.id }, bytes);
 }
 
+// The workspace file token identifies one original across the independent
+// viewport and thumbnail requests. Names and timestamps need not be unique.
+function fitsSource(request) {
+    return request?.type === "preview" && request.sourceId !== undefined
+        && request.target !== "inspect" && !request.region;
+}
+
+function paired(sourceId) {
+    if (sourceId === undefined) return false;
+    const matches = request => fitsSource(request) && request.sourceId === sourceId;
+    return matches(previewing?.request) || matches(inspecting.get("neighbor"))
+        || [...previews.values()].some(matches) || [...nearby.values()].some(matches);
+}
+
+function publishPhoto({ tile, sourceId, ...photo }) {
+    if (tile && sourceOnly) {
+        postMessage({ ...photo, sourceId, tile }, [photo.bytes.buffer, tile.bytes.buffer]);
+        return;
+    }
+    sendBytes(photo, photo.bytes);
+    if (tile) {
+        for (const [id, request] of thumbnails) {
+            if (request.sourceId === sourceId) {
+                thumbnails.delete(id);
+                sendBytes({ type: "thumbnail", id, geometry: photo.geometry, ...tile }, tile.bytes);
+                break;
+            }
+        }
+    }
+}
+
 function decodeNextPreview() {
-    if (active || previewing) return;
+    if (active) return;
+    // Share the existing thumbnail worker. Keep at most one fitted neighbor
+    // there so a direction change can discard the rest of the pending band.
+    if (!inspectLocally && !inspecting.has("neighbor")) {
+        // Keep the closest neighbor on the direct delivery path.
+        const [, next] = nearby.values();
+        if (next) {
+            nearby.delete(next.id);
+            inspectSource({ ...next, target: "neighbor" });
+        }
+    }
+    // A reversal or failed preview can orphan a paired tile. Restore it to
+    // normal service as soon as its matching preview leaves the queue.
+    for (const [id, tile] of thumbnails) {
+        if (inspectLocally) break;
+        if (!paired(tile.sourceId)) {
+            thumbnails.delete(id);
+            inspectSource(tile);
+        }
+    }
+    if (previewing) return;
     const request = previews.get("source") || previews.get("inspect") || previews.get("hover")
-        || previews.get("detail") || thumbnails.values().next().value || nearby.values().next().value;
+        || previews.get("detail") || previews.get("neighbor")
+        || (inspectLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
+        || nearby.values().next().value;
     if (!request) return;
     if (request.type === "preview") {
         nearby.delete(request.id);
@@ -3210,11 +3281,26 @@ function decodeNextPreview() {
 
     const { id, file, type } = request;
     const done = wasm.then(async () => {
-        const preview = await preview_file(file, type === "thumbnail", ...(request.viewport ?? [1, 1]),
+        const withTile = fitsSource(request);
+        const preview = await preview_file(file, withTile ? undefined : type === "thumbnail", ...(request.viewport ?? [1, 1]),
             true, request.target === "inspect", request.region ? new Uint32Array(request.region) : undefined);
         const [width, height] = preview.dimensions();
         const geometry = { width, height, baseWidth: width, baseHeight: height, x: 0, y: 0 };
-        sendRaster({ type, id, geometry }, preview);
+        const companion = withTile && preview.take_thumbnail();
+        if (!companion) {
+            sendRaster({ type, id, geometry }, preview);
+            return;
+        }
+        try {
+            const [previewWidth, previewHeight] = preview.raster_dimensions();
+            const [w, h] = companion.raster_dimensions();
+            const tile = { previewWidth: w, previewHeight: h, bytes: companion.take_bytes() };
+            publishPhoto({ type, id, geometry, previewWidth, previewHeight, bytes: preview.take_bytes(),
+                sourceId: request.sourceId, tile });
+        } finally {
+            companion.free();
+            preview.free();
+        }
     }).catch((error) => {
         postMessage({ type: `${type}-error`, id, message: diagnostic(error) });
     }).finally(() => {

@@ -597,12 +597,12 @@ export async function open(startup) {
                 case "thumbnail":
                 case "preview":
                     if (command.first) files.firstSource(command.file);
-                    worker.postMessage({ ...command, file: files.file(command.file) });
+                    worker.postMessage({ ...command, sourceId: command.file, file: files.file(command.file) });
                     break;
                 case "warm-previews":
                     worker.postMessage({
                         ...command,
-                        requests: command.requests.map((preview) => ({ ...preview, file: files.file(preview.file) })),
+                        requests: command.requests.map((preview) => ({ ...preview, sourceId: preview.file, file: files.file(preview.file) })),
                     });
                     break;
                 case "stack": {
