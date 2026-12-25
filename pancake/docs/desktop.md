@@ -90,7 +90,8 @@ the files already saved in place. A completed stack is available
 to export even if it used fallback alignment or could not find a common crop.
 Batch shows those warnings beside the bracket. If a file prevents a stack,
 Batch names it and proceeds to the next bracket. Use **Relink originals…**
-for missing photos. Fix the bracket or exclude the unreadable source, then use **Retry** to queue it with its current photos and settings.
+for missing photos. Fix the bracket or remove the unreadable frame from the
+filmstrip, then use **Retry** to queue it with its current photos and settings.
 Click **Resume batch** when it is paused.
 [CLI batch commands](cli.md#work-with-projects-and-queues)
 
@@ -124,16 +125,16 @@ press Escape to close a menu or dialog. Press ? to open the shortcut list.
 Hover over a button to see its name. Screen readers announce the same names
 in the desktop and browser workspaces, including for icon-only buttons.
 
+Press **Ctrl+Tab** for the project tab to the right or **Ctrl+Shift+Tab** for
+the tab to the left. At either end, navigation wraps around. Use Control
+on macOS too.
+
 In the desktop app, press **Ctrl+W** (**Cmd+W** on macOS) to close the selected
 project tab. Press **Ctrl+Shift+W** (**Cmd+Shift+W** on macOS) to close the
 window and all its project tabs. Pancake asks for confirmation even if every
 project is saved. Choose **Keep working** or press Escape to leave the tabs
 open. Once you confirm, the tabs won’t reopen on the next launch. Saved project
 files and queued stacks are kept.
-
-In **Inspect source**, focus the image and use the arrow keys to inspect a
-pixel. Hold Shift to move farther. The viewer announces the selected original
-and the source position.
 
 **Open project…** also opens older settings saved as JSON. Use
 **Save project…** to save the opened bracket as a Pancake project.
@@ -198,7 +199,7 @@ magnitude, speed, and pivot. Wiggle exports support results up to about
 8.4 megapixels per frame. Use an image viewer with animated PNG support to play
 the export.
 
-A result with retained source inspection also offers **Source attribution**.
+When a result retains per-pixel source data, you can export **Source attribution**.
 Its 16-bit RGB data PNG records the dominant frame for each output pixel,
 Parfait's contribution weights when available, and the registration back to
 the ordered originals. Read the raw samples and embedded PNG metadata to use
@@ -228,16 +229,6 @@ preview estimates newly exposed background from visible parts of the photo.
 Use the export sheet to choose the fused image or one of its available
 diagnostics.
 
-For a selected **Parfait** stack, click **Inspect source**
-in the toolbar. Hover over the stack on the left to see the original
-frame and corresponding point on the right. Parfait shows the frame with
-the largest blend weight and its percentage. When you stack in slabs, Parfait
-adds the contributions of an original that appears in more than one slab.
-These percentages describe the underlying pixel blend. They exclude the
-final adjustments to soft detail and grain.
-Zoom in on the stack and drag to pan both views together. The inspector
-is available when its source-tracking data fits in the working memory budget.
-
 ## Browse sources and adjust the workspace
 
 The filmstrip shows source frames in processing order. Hover over a thumbnail
@@ -255,26 +246,21 @@ use the full originals.
 
 Point at a detail in a source, live preview or result and scroll to zoom in or out around
 that point. A wheel step changes zoom by about 4%. Scroll lightly on a trackpad
-for finer adjustments. Drag to pan. **Fit** recenters the image.
+for finer adjustments. Drag to pan. Use the controls in the lower-right corner
+of the viewer. **Fit** recenters the whole image, **1:1** shows actual pixels,
+and **−** and **+** change the magnification.
 
 Click to select one frame, Shift-click to select a range, or Ctrl-click
 (Command-click on macOS) to add or remove individual frames. Shift-click back
 toward the anchor to shorten a range. To deselect a block, toggle off one end
-and Shift-click the other. Use **Files** to see the full list and remove the
-selected frames.
-
-The filmstrip names excluded frames and shows how many of the loaded frames
-are included. In **Source files**, clear a frame’s checkbox to exclude it.
-Use **Include** or **Exclude** to change several frames at once.
+and Shift-click the other. To remove a frame from the project, right-click
+its thumbnail and choose **Remove source**. The filmstrip marks excluded
+frames and shows how many frames are included.
 
 **Start stack** uses all included frames by default. When two or more frames
 are highlighted, choose **Stack all frames** or the option showing the number
 of selected frames. The selection applies to this render and leaves the
 project’s inclusions and order intact.
-
-Move selected frames earlier or later as a group, or move them to either end
-of the focus sweep. Their relative order and selection carry over. Use
-**Reverse** to flip the whole sweep. These commands change processing order.
 
 **Align images** is checked by default. Pancake uses shared detail to choose a
 geometric model for each frame and refines the fit at high precision. **Crop to

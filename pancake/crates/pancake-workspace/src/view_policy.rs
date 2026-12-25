@@ -71,7 +71,6 @@ fn slab_overlap_error(args: &[Value]) -> Value {
 fn commands(args: &[Value]) -> Value {
     let [
         count,
-        selection,
         Value::Bool(result),
         Value::Bool(running),
         Value::Bool(live),
@@ -81,7 +80,6 @@ fn commands(args: &[Value]) -> Value {
     };
     let actions = pancake_ui::actions(
         usize::try_from(count.clone()).unwrap_or_default(),
-        usize::try_from(selection.clone()).unwrap_or_default(),
         *result,
         *running,
         *live,
@@ -91,8 +89,6 @@ fn commands(args: &[Value]) -> Value {
             ("edit", actions.edit),
             ("start", actions.start),
             ("export", actions.export),
-            ("select-all", actions.select_all),
-            ("remove", actions.remove),
             ("result-views", actions.result_views),
         ]
         .map(|(name, enabled)| (name.to_owned(), enabled.into())),

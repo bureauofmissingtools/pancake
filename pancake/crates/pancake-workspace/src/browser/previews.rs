@@ -18,8 +18,6 @@ pub(super) enum Target {
     Selected,
     /// Temporary thumbnail hover.
     Hover,
-    /// The actual original behind the current cursor, keyed by its file handle.
-    Inspect(u32),
     /// Independently replaceable source crop for the current pan and zoom.
     Detail,
 }
@@ -30,7 +28,6 @@ impl Target {
         match self {
             Self::Hover => "hover",
             Self::Selected => "source",
-            Self::Inspect(_) => "inspect",
             Self::Detail => "detail",
         }
     }
@@ -138,7 +135,7 @@ struct Requested {
     view: [u32; 2],
 }
 
-/// Bounded selection, hover, inspection, and neighboring requests.
+/// Bounded selection, hover, and neighboring requests.
 #[derive(Debug, Default)]
 pub(super) struct Previews {
     /// Stable keys prevent stale selections from changing the canvas.
@@ -160,15 +157,11 @@ impl Previews {
         file: u32,
         view: [u32; 2],
     ) -> UiResult<Option<Picture>> {
-        let inspect = matches!(target, Target::Inspect(_));
-        if let Some(index) = self.recent.iter().position(|(id, picture)| {
-            *id == file
-                && if inspect {
-                    picture.covers(view)
-                } else {
-                    picture.fits(view)
-                }
-        }) && let Some(entry) = self.recent.remove(index)
+        if let Some(index) = self
+            .recent
+            .iter()
+            .position(|(id, picture)| *id == file && picture.fits(view))
+            && let Some(entry) = self.recent.remove(index)
         {
             let picture = entry.1.clone();
             self.recent.push_back(entry);
@@ -182,11 +175,10 @@ impl Previews {
         }
         self.release(target);
         // Keep the worker token when a prepared neighbor becomes demand.
-        let request = if !inspect
-            && let Some(entry) = self
-                .waiting
-                .iter_mut()
-                .find(|entry| entry.target.is_none() && entry.file == file && entry.view == view)
+        let request = if let Some(entry) = self
+            .waiting
+            .iter_mut()
+            .find(|entry| entry.target.is_none() && entry.file == file && entry.view == view)
         {
             entry.target = Some(target);
             entry.id

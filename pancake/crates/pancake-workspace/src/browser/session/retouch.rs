@@ -256,7 +256,6 @@ impl Retouch {
         window.set_property("retouch-standalone", false.into())?;
         window.set_property("retouch-active", true.into())?;
         window.set_property("retouch-ready", false.into())?;
-        window.set_property("inspecting-source", false.into())?;
         text(window, "retouch-status", "Opening Retouch…")?;
         send(
             host,

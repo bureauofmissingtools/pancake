@@ -33,7 +33,7 @@ See the [desktop guide](pancake/docs/desktop.md) for capture tips, alignment set
 
 - **Focus stacking and exposure fusion.** Stack different focus planes with Parfait or blend an exposure bracket.
 - **Frame alignment and cropping.** Correct for camera shifts and focus breathing, then trim the edges introduced by alignment.
-- **Source inspection.** See which frame contributed most to the pixel under the cursor in a Parfait result.
+- **Stack quality.** Review sharpness and brightness across frames and open problem areas in Retouch.
 - **Local processing.** Stack on your CPU or a compatible GPU. Your photos stay on your computer.
 - **Lightroom Classic on macOS.** Send originals or 16-bit TIFFs with your Lightroom edits straight to Pancake. [Lightroom Classic setup](pancake/docs/desktop.md#lightroom-classic-on-macos)
 

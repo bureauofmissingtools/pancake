@@ -18,6 +18,55 @@ const contentTypes = {
     ".wasm": "application/wasm", ".png": "image/png", ".ttf": "font/ttf", ".json": "application/json",
 };
 
+test("Ctrl+Tab cycles projects in strip order in both directions", { timeout: 40_000 }, async t => {
+    const { evaluate, page, failures } = await openFixture(t);
+    const selected = id => evaluate(`until(() => control("project.tab.${id}")?.getAttribute("aria-selected") === "true")`);
+    await selected(1);
+    for (const id of [2, 3]) {
+        await evaluate('activate("project.new")');
+        await selected(id);
+    }
+    for (const [modifiers, target] of [[2, 1], [2, 2], [10, 1], [10, 3]]) {
+        await pressKey(page, "Tab", "Tab", 9, modifiers);
+        await selected(target);
+    }
+    assert.deepEqual(failures, []);
+});
+
+test("tab hover spans title and close, with distinct close feedback even when selected", { timeout: 40_000 }, async t => {
+    const { evaluate, page } = await openFixture(t);
+    await evaluate('activate("project.new").then(() => until(() => control("project.tab.2")))');
+    const rect = name => evaluate(`control("${name}").getBoundingClientRect().toJSON()`);
+    const hover = async ({ x, y, width, height }) => {
+        await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + width / 2, y: y + height / 2 });
+        await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    };
+    const snapshot = async ({ x, y, width, height }) => (await page("Page.captureScreenshot", {
+        clip: { x: x + 4, y: y + 4, width: width - 8, height: height - 8, scale: 1 },
+    })).data;
+    const checkTab = async (titleId, closeId, selected) => {
+        const title = await rect(titleId);
+        const close = await rect(closeId);
+        await hover(await rect("viewer"));
+        const idle = await snapshot(close);
+        await hover(title);
+        const highlighted = await snapshot(close);
+        if (!selected) assert.notEqual(highlighted, idle);
+        const titleHighlight = await snapshot(title);
+        await hover(close);
+        assert.equal(await snapshot(title), titleHighlight);
+        assert.notEqual(await snapshot(close), highlighted);
+    };
+    await checkTab("project.tab.1", "project.close.1", false);
+    await checkTab("project.tab.2", "project.close.2", true);
+    await evaluate('loadFixtureFrames().then(stack).then(complete).then(stack).then(complete)');
+    await evaluate('until(() => control("result.1.delete"))');
+    for (const id of ["result.0", "result.1"]) {
+        const selected = await evaluate(`control("${id}").getAttribute("aria-pressed") === "true"`);
+        await checkTab(id, id + ".delete", selected);
+    }
+});
+
 test("project tabs put close on each tab and keep the active project when closing another", { timeout: 40_000 }, async (t) => {
     const { evaluate, page, failures } = await openFixture(t);
     await evaluate('until(() => control("project.tab.1")?.getAttribute("aria-selected") === "true")');
@@ -1151,8 +1200,7 @@ test("the packaged worker qualifies software WebGPU, reports provenance, and exp
                 const first = await frame("first.png", false);
                 const textured = await frame("textured.png", true);
                 const last = await frame("last.png", false);
-                const point = [16, 8];
-                const samples = [];
+                const attributionBytes = [];
                 for (const [id, settings, files] of [
                     [1, { method: "parfait" }, [first, last]],
                     [2, { method: "parfait" }, [first, textured]],
@@ -1164,9 +1212,7 @@ test("the packaged worker qualifies software WebGPU, reports provenance, and exp
                     worker.postMessage({ type: "stack", id, settings, files });
                     const computed = await result;
                     if (computed.type !== "result") throw new Error(computed.message);
-                    const inspected = wait("inspected-pixel");
-                    worker.postMessage({ type: "inspect-pixel", result: id, point });
-                    samples.push({ bytes: computed.geometry.inspectionBytes, sample: (await inspected).sample });
+                    attributionBytes.push(computed.geometry.inspectionBytes);
                 }
                 const artifacts = [];
                 for (const [name, artifact, result = 2] of [
@@ -1181,27 +1227,14 @@ test("the packaged worker qualifies software WebGPU, reports provenance, and exp
                     if (exported.type !== "export") throw new Error(exported.message);
                     artifacts.push(Array.from(exported.bytes));
                 }
-                return { samples, artifacts };
+                return { attributionBytes, artifacts };
             } finally {
                 worker.terminate();
             }
         })()
     `);
-    const { samples, artifacts } = result;
-    assert.equal(samples[0].bytes, 2048);
-    assert.equal(samples[0].sample.frame, 0);
-    assert.deepEqual(samples[0].sample.position, [16, 8]);
-    assert.deepEqual(samples[0].sample.transform, [[1, 0, 0], [0, 1, 0]]);
-    assert.ok(Math.abs(samples[0].sample.weight - 0.5) < 0.00002);
-    assert.equal(samples[1].bytes, 2048);
-    assert.equal(samples[1].sample.frame, 1);
-    assert.deepEqual(samples[1].sample.position, [32.5, 8.5]);
-    assert.deepEqual(samples[1].sample.transform, [[2, 0, 0.5], [0, 2, -7.5]]);
-    assert.ok(samples[1].sample.weight > 0.5);
-    assert.equal(samples[2].bytes, 2048);
-    assert.equal(samples[2].sample.frame, 1);
-    assert.ok(Math.abs(samples[2].sample.weight - 0.5) < 0.00002);
-    assert.deepEqual(samples[3], { bytes: 0, sample: null });
+    const { attributionBytes, artifacts } = result;
+    assert.deepEqual(attributionBytes, [2048, 2048, 2048, 0]);
     const [photo, depth, wiggle, attribution] = artifacts.map(bytes => Buffer.from(bytes));
     const { width, height } = tiff16Contents(photo);
     const pngHeader = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -1407,7 +1440,7 @@ test("the Wiggle worker renders the native-sized crop independently of WebGPU", 
 // Drive the same accessible actions exposed by the shared Slint tree.
 const controls = `
     window.control = name => {
-        const dynamic = /^(frame|source-list|result)[.]([0-9]+)([.].+)?$/.exec(name);
+        const dynamic = /^(frame|result)[.]([0-9]+)([.].+)?$/.exec(name);
         if (!dynamic) return document.querySelector('[data-slint-id="' + name + '"]');
         const [, group, position, suffix] = dynamic;
         const row = [...document.querySelectorAll('[data-slint-id^="' + group + '."]')]
@@ -1832,43 +1865,25 @@ async function phone(t, width, height) {
     return { ...browser, bounds, tap, rotate };
 }
 
-test("phone Inspect source keeps the tapped pixel while its preview loads", { timeout: 40_000 }, async t => {
-    const { evaluate, tap, bounds } = await phone(t, 390, 844);
-    await evaluate(`(async () => {
-        await loadFixtureFrames();
-        const id = await stack();
-        reply({ type: "result", id, ...await samplePixels(), geometry: { ...geometry, inspectionBytes: 98304 } });
-        await statusIs("Stack complete");
-    })()`);
-    await tap("mode.inspect-source");
-    await evaluate('until(() => control("viewer.inspected-source"))');
-    await bounds("viewer.inspected-source", 90);
-    await tap("viewer");
-    await evaluate(`(async () => {
-        await until(() => last("inspect-pixel"));
-        reply({ ...last("inspect-pixel"), type: "inspected-pixel",
-            sample: { frame: 1, position: [70, 57], weight: 0.68, transform: [[1, 0, 0], [0, 1, 0]] } });
-        await until(() => last("preview")?.target === "inspect");
-        await renderOriginal(last("preview"));
-        await until(() => control("viewer.inspected-source").getAttribute("aria-label").includes("68.0%"));
-    })()`);
-});
-
 test("phone portrait gives imports, zoom and stack commands room for touch", { timeout: 40_000 }, async t => {
     const { evaluate, bounds, tap, failures } = await phone(t, 320, 568);
     assert.deepEqual(await evaluate('[id("canvas").width, id("canvas").height]'), [640, 1136]);
     assert.equal(await evaluate("document.documentElement.scrollWidth"), 320);
-    for (const id of ["viewer.open_files", "viewer.open_folder", "import.files", "viewer.zoom_in", "export.start"]) {
+    for (const id of ["viewer.open_files", "viewer.open_folder", "import.files", "export.start"]) {
         await bounds(id, 38);
     }
     assert.ok((await bounds("viewer.open_folder")).bottom <= (await bounds("sample.status")).top);
     await evaluate("loadFixtureFrames()");
     await bounds("stack.start", 38);
-    await tap("layout.sidebar");
-    await evaluate('until(() => control("frames.close"))');
-    await tap("frames.include.0");
-    await evaluate('until(() => control("frames.count").textContent === "1 of 2 included")');
-    await tap("frames.close");
+    await evaluate('renderOriginal(last("preview")).then(() => until(viewerHasImage))');
+    await bounds("viewer.zoom_in", 38);
+    await tap("viewer.zoom_in");
+    await evaluate("until(() => !viewerFit())");
+    await tap("viewer.fit");
+    await evaluate("until(viewerFit)");
+    await evaluate('stack().then(id => reply({type:"stack-error", id, frame:0, message:"Invalid frame"}))');
+    await evaluate('until(() => control("stack.exclude-failed"))');
+    await tap("stack.exclude-failed");
     await evaluate('until(() => control("stack.admission"))');
     assert.ok((await bounds("stack.admission")).bottom <= (await bounds("stack.start")).top);
     assert.ok((await bounds("stack.start")).bottom <= (await bounds("frames")).top);
@@ -1893,6 +1908,12 @@ test("phone rotation keeps the stack, result and export actions reachable", { ti
     await tap("export.cancel");
     await evaluate('until(() => !control("export.sheet"))');
     await rotate(320, 568);
+    const image = await bounds("viewer");
+    for (const name of ["viewer.fit", "viewer.actual", "viewer.zoom_out", "viewer.zoom_in"]) {
+        const button = await bounds(name, 38);
+        assert.ok(button.top >= image.bottom && button.bottom <= (await bounds("stack.status")).top,
+            "Zoom should leave the small phone image unobstructed");
+    }
     assert.ok((await bounds("result.0")).bottom <= (await bounds("stack.status")).top);
     await rotate(915, 412);
     await bounds("stack.start");
@@ -2007,18 +2028,6 @@ test("phone stack preview pinches and returns to Fit", { timeout: 40_000 }, asyn
     await evaluate(`complete(${generation})`);
     await pinchAndFit();
     assert.deepEqual(failures, []);
-});
-
-test("phone source list has room for frames at the shortest landscape height", { timeout: 40_000 }, async t => {
-    const { evaluate, bounds, tap } = await phone(t, 568, 320);
-    await evaluate("loadFixtureFrames()");
-    await tap("layout.sidebar");
-    await evaluate('until(() => control("frames.close"))');
-    await bounds("frames.include.0", 36);
-    await tap("frames.include.1");
-    await tap("frames.close");
-    await evaluate('until(() => control("stack.admission"))');
-    assert.equal(await evaluate('control("frames.count").textContent'), "1 of 2 included");
 });
 
 test("phone can give the photo more room and return to the same result", { timeout: 40_000 }, async t => {
@@ -2184,23 +2193,14 @@ test("browser files follow native capture order and retain different files with 
         })()
     `);
     assert.deepEqual(await frames(), ["DSC_0001.png", "DSC_0002.png", "DSC_9998.png", "DSC_9998.png", "DSC_9999.png"]);
-    await evaluate('activate("layout.sidebar").then(() => until(() => control("source-list.2")))');
-    assert.equal(await evaluate(`(() => {
-        const include = [...document.querySelectorAll('input[type="checkbox"]')]
-            .find(box => box.getAttribute("aria-label") === "Include DSC_9998.png");
-        return !!include && !include.closest('[role="button"]');
-    })()`), true, "a source button and its Include checkbox are independent controls");
-    const { nodes } = await page("Accessibility.getFullAXTree");
-    assert.ok(nodes.some(node => node.role?.value === "checkbox" && node.name?.value === "Include DSC_9998.png"));
-    await evaluate('control("source-list.2").focus()');
-    await pressKey(page, "Enter", "Enter", 13);
-    await evaluate(`
-        (async () => {
-            await until(() => control("source-list.2")?.getAttribute("aria-pressed") === "true");
-            await activate("frames.remove_selected");
-            await until(() => framesReady(4));
-        })()
-    `);
+    const position = await evaluate(`(() => {
+        const { x, y, width, height } = control("frame.2").getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+        await page("Input.dispatchMouseEvent", { ...position, type, button: "right", clickCount: 1 });
+    }
+    await evaluate('activate("frames.remove_one").then(() => until(() => framesReady(4)))');
     assert.deepEqual(await frames(), ["DSC_9998.png", "DSC_9999.png", "DSC_0001.png", "DSC_0002.png"]);
     assert.deepEqual(failures, []);
 });
@@ -2230,50 +2230,6 @@ test("dropping one folder skips subfolders without opening a picker", { timeout:
     await evaluate('until(() => framesReady(2))');
     assert.deepEqual(await evaluate('names(\'[data-slint-id^="frame."]\')'), ["photo-0001.png", "photo-0003.png"]);
     assert.match(await evaluate('control("import.status")?.textContent || ""'), /subfolder skipped/);
-    assert.deepEqual(failures, []);
-});
-
-test("source membership and bulk edits stay clear and usable in a narrow window", { timeout: 40_000 }, async (t) => {
-    const { evaluate, page, failures } = await openFixture(t);
-    await evaluate('loadFixtureFrames()');
-    await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 640, deviceScaleFactor: 1, mobile: true });
-    await evaluate(`
-        (async () => {
-            await until(() => id("canvas").getBoundingClientRect().width === 390);
-            await activate("layout.sidebar");
-            await activate("frames.include.0");
-            await until(() => control("frames.count")?.textContent === "1 of 2 included");
-            const panel = control("frames.include.1").closest('[aria-label="Source files"]');
-            if (!panel || panel.getBoundingClientRect().width < 360) throw new Error("Source files did not get a full-width pane.");
-            control("frames.close").focus();
-        })()
-    `);
-    await pressKey(page, "Enter", "Enter", 13);
-    await evaluate('until(() => document.activeElement?.dataset.slintId === "layout.sidebar" && control("stack.admission"))');
-    assert.match(await evaluate('control("stack.admission").textContent'), /Include at least two/);
-    assert.equal(await evaluate('control("stack.start").disabled'), true);
-    assert.deepEqual(await evaluate('names(\'[data-slint-id^="frame."]\')'), ["focus-far.png, excluded", "focus-near.png"]);
-    await evaluate(`
-        (async () => {
-            await activate("layout.sidebar");
-            await activate("frames.select_all");
-            await activate("frames.exclude_selected");
-            await until(() => control("frames.count")?.textContent === "0 of 2 included");
-            control("frames.include_selected").focus();
-        })()
-    `);
-    await pressKey(page, "Enter", "Enter", 13);
-    await evaluate(`
-        (async () => {
-            await until(() => control("frames.count")?.textContent === "2 frames");
-            await activate("source-list.1");
-            await until(() => control("frames.move_first")?.matches(":enabled"));
-            control("frames.move_first").focus();
-        })()
-    `);
-    await pressKey(page, "Enter", "Enter", 13);
-    await evaluate('until(() => names(\'[data-slint-id^="frame."]\').join(",") === "focus-near.png,focus-far.png")');
-    assert.equal(await evaluate('control("source-list.0").getAttribute("aria-pressed")'), "true");
     assert.deepEqual(failures, []);
 });
 
@@ -2718,8 +2674,6 @@ test("advanced slabbing settings reach the browser worker only when enabled", { 
     `);
     assert.deepEqual(await evaluate("stackSettings"), [[0, 0], [2, 1]]);
     assert.deepEqual(await evaluate("[...slabSteps]"), ["1/2", "2/2"]);
-    assert.ok(await evaluate('control("mode.inspect-source")?.matches(":enabled")'),
-        "the finished multi-slab result has original-frame attribution");
     assert.deepEqual(failures, []);
 });
 
@@ -2923,6 +2877,18 @@ test("Quality findings stay on their result and open the exact Retouch region", 
                         regions: [{ bounds: [32, 48, 24, 20], issue: "weak_focus", related_frames: [1], donor: 1 }] } } });
             await statusIs("Stack complete");
             await until(() => control("quality.open"));
+            const bounds = id => control(id).getBoundingClientRect();
+            const viewer = bounds("viewer");
+            for (const id of ["viewer.fit", "viewer.actual", "viewer.zoom_out", "viewer.zoom_in"]) {
+                const button = bounds(id);
+                if (button.left < viewer.left || button.right > viewer.right
+                    || button.top < viewer.top || button.bottom > viewer.bottom) throw new Error(id + " outside viewer");
+            }
+            const quality = bounds("quality.open");
+            const above = quality.top - viewer.bottom;
+            const below = bounds("frames").top - quality.bottom;
+            if (above < 2 || Math.abs(above - below) > 1) throw new Error("Quality margins " + [above, below]);
+            if (control("viewer.live-caption")?.textContent) throw new Error("Unexpected stack caption");
             await activate("quality.open");
             await until(() => control("quality.repair.0"));
             await activate("quality.show-frames");
@@ -3187,99 +3153,6 @@ test("software WebGPU preserves sole coverage across focus slabs and exposure ba
         assert.ok(center[0] > 80, JSON.stringify(center));
         assert.deepEqual(reports, Array.from({ length: 4 }, () => ["different-framing", 512]));
     }
-});
-
-test("Inspect source follows the latest hover and previews the original behind the retained result", { timeout: 40_000 }, async (t) => {
-    const { page, evaluate, failures } = await openFixture(t);
-    const [x, y, modes] = await evaluate(`
-        (async () => {
-            await loadFixtureFrames();
-            const id = await stack();
-            reply({ type: "result", id, ...await samplePixels(), geometry: { ...geometry, inspectionBytes: 98304 } });
-            await statusIs("Stack complete");
-            await activate("mode.inspect-source");
-            await until(() => control("viewer.inspected-source"));
-            const viewer = control("viewer").getBoundingClientRect();
-            const modes = Array.from(document.querySelectorAll('[data-slint-id^="mode."]'),
-                control => control.dataset.slintId);
-            return [viewer.x + viewer.width / 2, viewer.y + viewer.height / 2, modes];
-        })()
-    `);
-    assert.deepEqual(modes, ["mode.inspect-source", "mode.retouch"]);
-    const hover = (x, y) => page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
-    await hover(x, y);
-    await evaluate(`until(() => last("inspect-pixel"))`);
-    await hover(x + 12, y);
-    await hover(x + 24, y);
-    const result = await evaluate(`
-        (async () => {
-            const first = last("inspect-pixel");
-            const requestsBeforeReply = requests.filter(r => r.type === "inspect-pixel").length;
-            reply({ ...first, type: "inspected-pixel",
-                sample: { frame: 0, position: [0, 0], weight: 0.75, transform: [[1, 0, 0], [0, 1, 0]] } });
-            await until(() => last("inspect-pixel") !== first);
-            const current = last("inspect-pixel");
-            reply({ ...current, type: "inspected-pixel",
-                sample: { frame: 1, position: [70, 57], weight: 0.68, transform: [[1, 0, 0], [0, 1, 0]] } });
-            await until(() => last("preview")?.target === "inspect");
-            const original = last("preview");
-            await renderOriginal(original);
-            await until(() => control("viewer.inspected-source").getAttribute("aria-label").includes("68.0%"));
-            return [requestsBeforeReply, current.point[0] - first.point[0], original.file.name,
-                control("viewer.inspected-source").getAttribute("aria-label"),
-                requests.filter(r => r.type === "preview" && r.target === "inspect").length];
-        })()
-    `);
-    assert.equal(result[0], 1);
-    assert.equal(result[1], 24);
-    assert.match(result[2], /focus-(near|far)\.png/u);
-    assert.equal(result[3], `Frame 2 · 68.0% blend weight · ${result[2]}`);
-    assert.equal(result[4], 1);
-    const [stackEnd, sourceStart] = await evaluate(`
-        [control("viewer").getBoundingClientRect().right,
-            control("viewer.inspected-source").getBoundingClientRect().left]
-    `);
-    assert.ok(Math.abs(sourceStart - stackEnd - 1) < 1, "the panes must meet at the divider");
-    await hover(x - 24, y);
-    await evaluate(`
-        (async () => {
-            await until(() => requests.filter(r => r.type === "inspect-pixel").length === 3);
-            const current = last("inspect-pixel");
-            reply({ ...current, type: "inspected-pixel",
-                sample: { frame: 0, position: [60, 57], weight: 0.75, transform: [[1, 0, 0], [0, 1, 0]] } });
-            await until(() => last("preview")?.file?.name !== ${JSON.stringify(result[2])});
-            await until(() => control("viewer.inspected-source").getAttribute("aria-label") === ${JSON.stringify(`Previous · Frame 2 · ${result[2]}`)});
-            await renderOriginal(last("preview"));
-            await until(() => control("viewer.inspected-source").getAttribute("aria-label").startsWith("Frame 1 · 75.0%"));
-        })()
-    `);
-    await evaluate(`activate("mode.inspect-source")`);
-    await evaluate(`until(() => !control("viewer.inspected-source"))`);
-    assert.match(await evaluate('control("result.0").getAttribute("aria-description")'), /Parfait/);
-    assert.deepEqual(failures, []);
-});
-
-test("source inspection moves the cursor on the canvas with the keyboard", { timeout: 40_000 }, async (t) => {
-    const { page, evaluate, failures } = await openFixture(t);
-    const point = await evaluate(`
-        (async () => {
-            await loadFixtureFrames();
-            const id = await stack();
-            reply({ type: "result", id, ...await samplePixels(), geometry: { ...geometry, inspectionBytes: 98304 } });
-            await statusIs("Stack complete");
-            await activate("mode.inspect-source");
-            const r = control("viewer").getBoundingClientRect();
-            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        })()
-    `);
-    await page("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", clickCount: 1 });
-    await page("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
-    await evaluate('control("viewer").click(); id("canvas").focus()');
-    await pressKey(page, "ArrowRight", "ArrowRight", 39);
-    await evaluate('until(() => last("inspect-pixel"))');
-    assert.ok(await evaluate('last("inspect-pixel").point.every(Number.isInteger)'));
-    assert.equal(await evaluate('Boolean(control("inspect.column") || control("inspect.row"))'), false);
-    assert.deepEqual(failures, []);
 });
 
 test("Open project restores an older settings file through the normal originals workflow", { timeout: 40_000 }, async (t) => {
@@ -5026,22 +4899,17 @@ test("Retouch keeps editing and saving in reach at phone width", { timeout: 40_0
 });
 
 test("Start stack waits for a choice even when every frame is highlighted", { timeout: 40_000 }, async (t) => {
-    const { evaluate, failures } = await openFixture(t);
-    await evaluate(`(async () => {
-        await loadFixtureFrames();
-        await activate("layout.sidebar");
-        await activate("frames.select_all");
-        await until(() => control("frames.select_all")?.getAttribute("aria-pressed") === "true");
-        await activate("stack.start");
-    })()`);
+    const { evaluate, page, failures } = await openFixture(t);
+    await evaluate('loadFixtureFrames().then(() => activate("frame.0")).then(() => id("canvas").focus())');
+    const shift = { code: "ShiftLeft", key: "Shift", windowsVirtualKeyCode: 16 };
+    await page("Input.dispatchKeyEvent", { type: "keyDown", ...shift, modifiers: 8 });
+    await pressKey(page, "ArrowRight", "ArrowRight", 39, 8);
+    await page("Input.dispatchKeyEvent", { type: "keyUp", ...shift });
+    await evaluate('activate("stack.start")');
     assert.equal(await evaluate('Boolean(last("stack"))'), false, "highlighted frames require a choice before starting");
     await evaluate('until(() => control("stack.confirm_selected"))');
     await evaluate(`(async () => {
-        await activate("dialog.cancel");
-        await activate("frames.include.0");
-        await until(() => control("frames.count")?.textContent === "1 of 2 included");
-        await activate("stack.start");
-        await until(() => control("stack.confirm_all")?.disabled);
+        await until(() => control("stack.confirm_all")?.matches(":enabled"));
         await activate("stack.confirm_selected");
     })()`);
     assert.deepEqual(await evaluate('last("stack").files.map(file => file.name)'), ["focus-far.png", "focus-near.png"]);
@@ -5782,7 +5650,6 @@ test("Retouch pairs source and result, isolates previews and targets the actual 
     const source = await box("retouch.reference");
     assert.ok(source && source.right <= view.left && Math.abs(view.width - source.width) <= 1);
     assert.ok(view.height > 400);
-    assert.ok(await evaluate('!control("mode.inspect-source") || control("mode.inspect-source").disabled'));
     assert.ok(await box("retouch.diameter"));
     const x = Math.floor(view.x + view.width / 2) - 40;
     const y = Math.floor(view.y + view.height / 2);
@@ -5989,7 +5856,7 @@ test("browser source preview fits the photo, and zoom requests only visible deta
         ctx.fillRect(0,0,1200,1800);
         const file = new File([await new Promise(resolve => canvas.toBlob(resolve))], "portrait.png");
         const image = await preview_file(file, false, 960, 540, true);
-        const detail = await preview_file(file, false, 640, 480, true, false, new Uint32Array([64,128,640,480]));
+        const detail = await preview_file(file, false, 640, 480, true, new Uint32Array([64,128,640,480]));
         try { return [[...image.raster_dimensions()], [...detail.raster_dimensions()], [...detail.take_bytes().slice(0,4)]]; }
         finally { image.free(); detail.free(); }
     })()`);

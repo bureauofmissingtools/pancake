@@ -319,11 +319,11 @@ fn exercise_result_views() -> Result<(), Box<dyn Error>> {
     if animated <= initial {
         return Err("Wiggle did not advance on the Slint animation clock.".into());
     }
-    workspace.set_property("inspecting-source", true.into())?;
+    workspace.set_property("selected-result", (-1_i32).into())?;
     clock.set(Duration::from_millis(160));
     slint::platform::update_timers_and_animations();
     if visible()? || frames.get() != animated {
-        return Err("Result modes remained active during source inspection.".into());
+        return Err("Result modes remained active without a selected result.".into());
     }
     workspace.hide()?;
     Ok(())
@@ -375,316 +375,6 @@ fn check_pixel(
         ));
     }
     Ok(())
-}
-
-/// Inspect source shows two complete views and reports cropped canvas coordinates.
-/// # Errors
-/// Returns a rendering, input dispatch, or coordinate error.
-#[test]
-fn source_inspector_tracks_hover_in_the_left_image() -> Result<(), Box<dyn Error>> {
-    run_offscreen_test(|| exercise_viewer(observe_source_inspection))
-}
-
-/// Move the pointer across the rendered result, the source pane, and the matte.
-/// # Errors
-/// Returns a workspace binding error or incorrect layout/hover behavior.
-fn observe_source_inspection(
-    workspace: &ComponentInstance,
-    adapter: &MinimalSoftwareWindow,
-) -> Result<(), Box<dyn Error>> {
-    let outside = [-1_i32, -1_i32];
-    let last = Rc::new(Cell::new(outside));
-    let received = Rc::clone(&last);
-    workspace.set_callback("inspect-pixel", move |args| {
-        if let [x, y] = args
-            && let (Ok(x), Ok(y)) = (i32::try_from(x.clone()), i32::try_from(y.clone()))
-        {
-            received.set([x, y]);
-        }
-        Value::Void
-    })?;
-    workspace.set_property("preview", solid(RESULT).into())?;
-    workspace.set_property("preview-width", 192_i32.into())?;
-    workspace.set_property("preview-height", 40_i32.into())?;
-    workspace.set_property("preview-x", 20_i32.into())?;
-    workspace.set_property("preview-y", 10_i32.into())?;
-    workspace.set_property("base-width", 232_i32.into())?;
-    workspace.set_property("base-height", 60_i32.into())?;
-    workspace.set_property("selected-result", 0_i32.into())?;
-    workspace.set_property("has-source-inspection", true.into())?;
-    workspace.set_property("inspecting-source", true.into())?;
-    workspace.set_property("inspect-frame", 1_i32.into())?;
-    workspace.set_property(
-        "inspect-preview",
-        pancake_workspace::presentation::photo(solid(SOURCE), 192, 40, 1, false),
-    )?;
-    let pixels = render(adapter)?;
-    let result = pixels
-        .iter()
-        .position(|&pixel| pixel == RESULT)
-        .ok_or("Left image is missing.")?;
-    let source = pixels
-        .iter()
-        .position(|&pixel| pixel == SOURCE)
-        .ok_or("Right image is missing.")?;
-    let result_left = result % WIDTH;
-    let source_left = source % WIDTH;
-    if result_left.saturating_add(192) > source_left {
-        return Err(
-            format!("Stack and source begin at x = {result_left} and {source_left}.").into(),
-        );
-    }
-    let move_to = |x: usize, y: usize| -> Result<(), Box<dyn Error>> {
-        let position = LogicalPosition::new(
-            f32::from(u16::try_from(x)?) + 0.25,
-            f32::from(u16::try_from(y)?) + 0.5,
-        );
-        let _moved = workspace
-            .window()
-            .dispatch_event_with_result(WindowEvent::PointerMoved { position })?;
-        slint::platform::update_timers_and_animations();
-        Ok(())
-    };
-    move_to(
-        result_left.saturating_add(41),
-        (result / WIDTH).saturating_add(9),
-    )?;
-    if last.get() != [61_i32, 19_i32] {
-        return Err(format!("Hover missed the crop offset: {:?}.", last.get()).into());
-    }
-    move_to(
-        source_left.saturating_add(25),
-        (source / WIDTH).saturating_add(9),
-    )?;
-    if last.get() != outside {
-        return Err("Hovering the source pane still inspected the stack.".into());
-    }
-    workspace.set_property("inspect-frame", 2_i32.into())?;
-    workspace.window().request_redraw();
-    if !render(adapter)?.contains(&SOURCE) {
-        return Err(
-            "A pending contributor replaced the confirmed source with a blank pane.".into(),
-        );
-    }
-    Ok(())
-}
-
-/// The fitted stack fills its pane, and both views pan together at 1:1.
-/// # Errors
-/// Returns a rendering error or an incorrect pan or hit test.
-#[test]
-fn source_inspector_fits_and_pans_a_large_stack() -> Result<(), Box<dyn Error>> {
-    run_offscreen_test(|| exercise_viewer(observe_large_stack_inspection))
-}
-
-/// Probe the full width of a larger-than-viewport result and drag across it.
-/// # Errors
-/// Returns a workspace, renderer, or pointer dispatch error.
-fn observe_large_stack_inspection(
-    workspace: &ComponentInstance,
-    adapter: &MinimalSoftwareWindow,
-) -> Result<(), Box<dyn Error>> {
-    let last = Rc::new(Cell::new([-1_i32, -1_i32]));
-    let received = Rc::clone(&last);
-    workspace.set_callback("inspect-pixel", move |args| {
-        if let [x, y] = args
-            && let (Ok(x), Ok(y)) = (i32::try_from(x.clone()), i32::try_from(y.clone()))
-        {
-            received.set([x, y]);
-        }
-        Value::Void
-    })?;
-    workspace.set_property(
-        "preview",
-        landmark_image([480, 320], RESULT, STACK_LANDMARK)?.into(),
-    )?;
-    workspace.set_property("preview-width", 960_i32.into())?;
-    workspace.set_property("preview-height", 640_i32.into())?;
-    workspace.set_property("selected-result", 0_i32.into())?;
-    workspace.set_property("has-source-inspection", true.into())?;
-    workspace.set_property("inspecting-source", true.into())?;
-    set_inspection_transform(workspace, 0, [24.0, -16.0])?;
-    pancake_workspace::presentation::show_inspect_preview(
-        workspace,
-        pancake_workspace::presentation::photo(
-            landmark_image([504, 304], Rgb8Pixel::new(42, 42, 42), SOURCE)?,
-            960,
-            640,
-            0,
-            false,
-        ),
-    )?;
-    slint::platform::update_timers_and_animations();
-    let pixels = render(adapter)?;
-    let [width, _] = crate::preview::viewport(workspace)?;
-    let row = pixels
-        .as_chunks::<WIDTH>()
-        .0
-        .get(HEIGHT / 2)
-        .ok_or("Missing stack row.")?;
-    let start = row.iter().position(|&pixel| pixel == RESULT);
-    let end = row.iter().rposition(|&pixel| pixel == RESULT);
-    let last_column = usize::try_from(width)?.saturating_sub(2);
-    if start.is_none_or(|start| start > 1) || end.is_none_or(|end| end < last_column) {
-        return Err(format!(
-            "The fitted stack missed the edges of its {width}px pane: {start:?} to {end:?}."
-        )
-        .into());
-    }
-    observe_shared_pan(workspace, adapter, &last, usize::try_from(width)?)
-}
-
-/// Probe aligned markers at 1:1 and pan with a new contributor still pending.
-/// # Errors
-/// Returns an input dispatch or incorrect camera mapping.
-fn observe_shared_pan(
-    workspace: &ComponentInstance,
-    adapter: &MinimalSoftwareWindow,
-    last: &Cell<[i32; 2]>,
-    pane_width: usize,
-) -> Result<(), Box<dyn Error>> {
-    let window = workspace.window();
-    let anchor = LogicalPosition::new(110.25, 300.25);
-    let destination = LogicalPosition::new(142.25, 320.25);
-    let button = PointerEventButton::Left;
-    for event in [
-        WindowEvent::PointerPressed {
-            position: anchor,
-            button,
-        },
-        WindowEvent::PointerReleased {
-            position: anchor,
-            button,
-        },
-        WindowEvent::KeyPressed { text: "1".into() },
-        WindowEvent::KeyReleased { text: "1".into() },
-        WindowEvent::PointerMoved { position: anchor },
-    ] {
-        let _dispatched = window.dispatch_event_with_result(event)?;
-    }
-    slint::platform::update_timers_and_animations();
-    let [before_x, before_y] = last.get();
-    let zoomed = render(adapter)?;
-    let [stack_x, stack_y] = observe_landmark(&zoomed, STACK_LANDMARK)?;
-    let [source_x, source_y] = observe_landmark(&zoomed, SOURCE)?;
-    if source_y.abs_diff(stack_y) > 1
-        || source_x
-            .abs_diff(stack_x)
-            .abs_diff(pane_width.saturating_add(1))
-            > 1
-    {
-        return Err("The magnified source and the stack did not align at the marker.".into());
-    }
-    set_inspection_transform(workspace, 1, [-20.0, 20.0])?;
-    for event in [
-        WindowEvent::PointerPressed {
-            position: anchor,
-            button,
-        },
-        WindowEvent::PointerMoved {
-            position: destination,
-        },
-        WindowEvent::PointerReleased {
-            position: destination,
-            button,
-        },
-        WindowEvent::PointerMoved { position: anchor },
-    ] {
-        let _dispatched = window.dispatch_event_with_result(event)?;
-    }
-    slint::platform::update_timers_and_animations();
-    let [after_x, after_y] = last.get();
-    if after_x.is_negative()
-        || after_x != before_x.saturating_sub(32)
-        || after_y != before_y.saturating_sub(20)
-    {
-        return Err(format!("Pan did not move the stack under the same pointer: {before_x},{before_y} to {after_x},{after_y}.").into());
-    }
-    let expected = [source_x.saturating_add(32), source_y.saturating_add(20)];
-    if observe_landmark(&render(adapter)?, SOURCE)? != expected {
-        return Err("Waiting for a new contributor displaced the panned source.".into());
-    }
-    pancake_workspace::presentation::show_inspect_preview(
-        workspace,
-        pancake_workspace::presentation::photo(
-            landmark_image([460, 340], Rgb8Pixel::new(42, 42, 42), SOURCE)?,
-            960,
-            640,
-            1,
-            false,
-        ),
-    )?;
-    if observe_landmark(&render(adapter)?, SOURCE)? != expected {
-        return Err("The next contributor did not inherit the same camera position.".into());
-    }
-    Ok(())
-}
-
-/// Color of the stack's matching landmark in the software renderer.
-const STACK_LANDMARK: Rgb8Pixel = Rgb8Pixel {
-    r: 38,
-    g: 123,
-    b: 214,
-};
-
-/// Request a translated original through the shared inspection presenter.
-/// # Errors
-/// Returns a workspace binding or transform error.
-fn set_inspection_transform(
-    workspace: &ComponentInstance,
-    frame: usize,
-    [dx, dy]: [f32; 2],
-) -> Result<(), Box<dyn Error>> {
-    let transform = pancake::registration::Affine::from_matrix([[1.0, 0.0, dx], [0.0, 1.0, dy]])?;
-    let _changed = pancake_workspace::presentation::inspect_sample(
-        workspace,
-        "original.png",
-        pancake::job::SourcePixel {
-            frame,
-            position: [0.0, 0.0],
-            weight: 0.5,
-        },
-        transform,
-    )?;
-    Ok(())
-}
-
-/// Place a 16 by 16 mark in the stack or in a translated original.
-/// # Errors
-/// Returns an out-of-bounds mark.
-fn landmark_image(
-    [x, y]: [usize; 2],
-    background: Rgb8Pixel,
-    landmark: Rgb8Pixel,
-) -> Result<Image, Box<dyn Error>> {
-    let mut raster = SharedPixelBuffer::new(960, 640);
-    let pixels = raster.make_mut_slice();
-    pixels.fill(background);
-    let (rows, _) = pixels.as_chunks_mut::<960>();
-    for row in rows.iter_mut().skip(y).take(16) {
-        row.get_mut(x..x.saturating_add(16))
-            .ok_or("The source mark is outside the raster.")?
-            .fill(landmark);
-    }
-    Ok(Image::from_rgb8(raster))
-}
-
-/// Find the fully magnified landmark in the actual desktop framebuffer.
-/// # Errors
-/// Returns a missing or incorrectly scaled landmark.
-fn observe_landmark(
-    pixels: &[Rgb8Pixel],
-    landmark: Rgb8Pixel,
-) -> Result<[usize; 2], Box<dyn Error>> {
-    let area = pixels.iter().filter(|&&pixel| pixel == landmark).count();
-    if area != 256 {
-        return Err(format!("Expected a 16 by 16 landmark at 1:1, got {area} pixels.").into());
-    }
-    let start = pixels
-        .iter()
-        .position(|&pixel| pixel == landmark)
-        .ok_or("The landmark is missing.")?;
-    Ok([start % WIDTH, start / WIDTH])
 }
 
 /// The stack inspector reserves space beside the viewer after a toolbar click.
@@ -799,6 +489,7 @@ fn closing_background_project_preserves_active_tab() -> Result<(), Box<dyn Error
     run_offscreen_test(|| {
         exercise_viewer(|workspace, _| {
             use pancake::project::{Batch, read_document};
+            use pancake_workspace::shortcuts::{Modifiers, pressed};
 
             let profile = tempfile::tempdir()?;
             let state = profile.path().join("stack-session.json");
@@ -820,6 +511,19 @@ fn closing_background_project_preserves_active_tab() -> Result<(), Box<dyn Error
                 .active()
                 .filter(|&id| id != original)
                 .ok_or("The new project was not selected.")?;
+            let ctrl = Modifiers::CONTROL;
+            for (modifiers, expected) in [(ctrl, original), (ctrl | Modifiers::SHIFT, active)] {
+                if !pressed(workspace, "Tab", modifiers, false, Some(true))
+                    || Batch::decode(&read_document(&state)?)?.active() != Some(expected)
+                {
+                    return Err("Control+Tab did not cycle the selected project.".into());
+                }
+            }
+            if pressed(workspace, "Tab", Modifiers::SHIFT, false, None)
+                || pressed(workspace, "Tab", ctrl | Modifiers::ALT, false, None)
+            {
+                return Err("Project shortcuts consumed unrelated focus navigation.".into());
+            }
             let _closed = workspace.invoke(
                 "project-command",
                 &[
@@ -1071,17 +775,17 @@ fn observe_fit_command(
         return Err("Scrolling did not change the real displayed photograph.".into());
     }
 
-    // Fit is the first outlined control in the right-hand toolbar group.
-    let toolbar_y = 22;
+    // Fit is the first outlined control at the lower right of the image.
+    let toolbar_y = bottom.saturating_sub(30);
     let field_edge = Rgb8Pixel::new(127, 127, 127);
-    let toolbar = rows.get(toolbar_y).ok_or("Missing workspace toolbar.")?;
+    let toolbar = rows.get(toolbar_y).ok_or("Missing viewer controls.")?;
     let first_field = toolbar
         .iter()
         .enumerate()
         .skip(WIDTH / 2)
         .find(|&(_, &pixel)| pixel == field_edge)
         .map(|(index, _)| index)
-        .ok_or("Missing the toolbar's first viewer control.")?;
+        .ok_or("Missing Fit in the viewer.")?;
     let fit = position(first_field.saturating_add(14), toolbar_y)?;
     let _hover = window.dispatch_event_with_result(WindowEvent::PointerMoved { position: fit })?;
     let _hovered = render(adapter).map_err(|error| format!("After Fit hover: {error}"))?;
@@ -1103,15 +807,8 @@ fn observe_fit_command(
         );
     }
 
-    // Fit returns focus to the canvas. Reverse tab order reaches its zoom toolbar.
-    for key in [
-        Key::Backtab,
-        Key::Backtab,
-        Key::Backtab,
-        Key::Backtab,
-        Key::Backtab,
-        Key::Return,
-    ] {
+    // Fit returns focus to the canvas. Tab through Fit to Actual pixels.
+    for key in [Key::Tab, Key::Tab, Key::Return] {
         let _pressed =
             window.dispatch_event_with_result(WindowEvent::KeyPressed { text: key.into() })?;
         let _released =

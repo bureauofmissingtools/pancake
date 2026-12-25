@@ -5,8 +5,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use pancake::config::{AlignmentMode, BitDepth, JobSettings, Method};
-use pancake::job::{RegistrationStatus, SourcePixel, StackReview};
-use pancake::registration::Transform;
+use pancake::job::{RegistrationStatus, StackReview};
 use pancake_ui::{Accent, LiveMode, follow_start, thumbnail_band};
 use serde::Deserialize;
 use slint::{Color, Image, ModelRc, SharedString, VecModel};
@@ -198,7 +197,7 @@ impl FolderSkips {
     }
 }
 
-/// Publish membership and mark evidence for the changed bracket stale.
+/// Publish the included count and filmstrip membership.
 /// # Errors
 /// Returns a Slint property binding failure.
 pub fn source_membership(window: &ComponentInstance, included: Vec<bool>) -> UiResult {
@@ -208,65 +207,7 @@ pub fn source_membership(window: &ComponentInstance, included: Vec<bool>) -> UiR
         "included-sources",
         ModelRc::new(VecModel::from(included)).into(),
     )?;
-    names(window, "review-labels", Vec::new())
-}
-
-/// Attach registration evidence to the actual visible originals.
-/// # Errors
-/// Returns an invalid Slint property binding.
-pub fn frame_review(
-    window: &ComponentInstance,
-    review: &StackReview,
-    indices: &[usize],
-) -> UiResult {
-    use pancake::job::RegistrationStatus;
-    let count = value::<i32>(window, "frame-count")?;
-    let mut rows = vec![SharedString::default(); usize::try_from(count)?];
-    for (&index, frame) in indices.iter().zip(&review.frames) {
-        let Some(label) = rows.get_mut(index) else {
-            continue;
-        };
-        if let Some(error) = &frame.error {
-            *label = format!("Unreadable · {error}").into();
-            continue;
-        }
-        *label = if frame.fallback_issue().is_some() {
-            "Alignment uncertain".into()
-        } else if frame.size != review.canvas {
-            "Different dimensions".into()
-        } else {
-            match frame.status {
-                RegistrationStatus::Reference => "Reference",
-                RegistrationStatus::Stationary => "Stationary",
-                RegistrationStatus::Aligned => "Aligned",
-                _ => "",
-            }
-            .into()
-        };
-    }
-    let warnings = review.frame_warning_count();
-    let resources = review
-        .resources
-        .filter(|estimate| estimate.full_resolution_bytes >= 128 * 1024 * 1024);
-    let memory = resources.map_or_else(String::new, |estimate| {
-        let mib = 1024 * 1024;
-        format!(
-            "Full-size render ~{} MiB · Fusion starts at ~{} MiB",
-            estimate.full_resolution_bytes.div_ceil(mib),
-            estimate.fusion_bytes.div_ceil(mib)
-        )
-    });
-    text(window, "review-resources", &memory)?;
-    text(
-        window,
-        "review-status",
-        &match warnings {
-            0 => String::from("Frames checked"),
-            1 => String::from("1 frame with warnings"),
-            _ => format!("{warnings} frames with warnings"),
-        },
-    )?;
-    names(window, "review-labels", rows)
+    Ok(())
 }
 
 /// Publish the selected result's alignment summary and quality findings.
@@ -414,99 +355,6 @@ pub fn preview_for_source(window: &ComponentInstance, index: i32) -> UiResult<Va
     }
 }
 
-/// Read the hovered canvas pixel. A negative pair clears the inspector.
-/// # Errors
-/// Returns a malformed coordinate.
-pub fn inspection_point(args: &[Value]) -> UiResult<Option<[usize; 2]>> {
-    if args == [Value::from(-1_i32), Value::from(-1_i32)] {
-        return Ok(None);
-    }
-    let [x, y] = args else {
-        return Err("Source inspection requires two canvas coordinates.".into());
-    };
-    Ok(Some([ordinal(Some(x))?, ordinal(Some(y))?]))
-}
-
-/// Show the contribution and original-space marker. Returns whether the frame changed.
-/// # Errors
-/// Returns an out-of-range frame or a workspace binding error.
-pub fn inspect_sample(
-    window: &ComponentInstance,
-    name: &str,
-    sample: SourcePixel,
-    transform: impl Into<Transform>,
-) -> UiResult<bool> {
-    let index = i32::try_from(sample.frame)?;
-    let changed = value::<i32>(window, "inspect-frame")? != index;
-    let number = sample.frame.saturating_add(1);
-    if changed {
-        text(
-            window,
-            "inspect-source-label",
-            &format!("Frame {number} · {name}"),
-        )?;
-        let [[xx, xy, tx], [yx, yy, ty], [wx, wy, _]] = transform.into().rows();
-        let fields = [
-            ("a", xx),
-            ("b", xy),
-            ("tx", tx),
-            ("c", yx),
-            ("d", yy),
-            ("ty", ty),
-            ("p", wx),
-            ("q", wy),
-        ];
-        let transform =
-            Struct::from_iter(fields.map(|(name, value)| (name.to_owned(), value.into())));
-        window.set_property("inspect-transform", transform.into())?;
-    }
-    let caption = format!(
-        "Frame {number} · {:.1}% blend weight · {name}",
-        sample.weight * 100.0
-    );
-    text(window, "inspect-caption", &caption)?;
-    let [x, y] = sample.position;
-    window.set_property("inspect-x", x.into())?;
-    window.set_property("inspect-y", y.into())?;
-    window.set_property("inspect-frame", index.into())?;
-    Ok(changed)
-}
-
-/// Publish a confirmed original with its own label and registration geometry.
-/// # Errors
-/// Returns a workspace binding error.
-pub fn show_inspect_preview(window: &ComponentInstance, raster: Value) -> UiResult {
-    window.set_property(
-        "inspect-preview-label",
-        window.get_property("inspect-source-label")?,
-    )?;
-    window.set_property(
-        "inspect-preview-transform",
-        window.get_property("inspect-transform")?,
-    )?;
-    window.set_property("inspect-preview", raster)?;
-    Ok(())
-}
-
-/// Clear the cursor sample, retaining the last original until the mode closes.
-/// # Errors
-/// Returns a workspace binding error.
-pub fn clear_inspect_sample(window: &ComponentInstance) -> UiResult {
-    window.set_property("inspect-frame", (-1_i32).into())?;
-    if !value::<bool>(window, "inspecting-source")? {
-        window.set_property("inspect-preview", photo(Image::default(), 0, 0, -1, false))?;
-    }
-    Ok(())
-}
-
-/// Leave the inspector and release the displayed original.
-/// # Errors
-/// Returns a workspace binding error.
-pub(crate) fn close_inspection(window: &ComponentInstance) -> UiResult {
-    window.set_property("inspecting-source", false.into())?;
-    clear_inspect_sample(window)
-}
-
 /// Geometry shared by stacked, cropped, and original preview layers.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -531,32 +379,21 @@ pub struct Geometry {
     pub inspection_bytes: u64,
 }
 
-/// Show the result's placement, depth capability, and method across both builds.
+/// Show the result's placement and depth capability across both builds.
 /// # Errors
 /// Returns a geometry or Slint binding error.
-pub fn result(
-    window: &ComponentInstance,
-    index: usize,
-    method: &str,
-    geometry: Geometry,
-) -> UiResult {
-    close_inspection(window)?;
+pub fn result(window: &ComponentInstance, index: usize, geometry: Geometry) -> UiResult {
     window.set_property("preview-width", geometry.width.into())?;
     window.set_property("preview-height", geometry.height.into())?;
     window.set_property("preview-x", geometry.x.into())?;
     window.set_property("preview-y", geometry.y.into())?;
     window.set_property("base-width", geometry.base_width.into())?;
     window.set_property("base-height", geometry.base_height.into())?;
-    text(window, "selected-result-method", method)?;
     window.set_property("selected-source", (-1_i32).into())?;
     window.set_property("selected-result", i32::try_from(index)?.into())?;
     window.set_property(
         "result-cropped",
         (geometry.width != geometry.base_width || geometry.height != geometry.base_height).into(),
-    )?;
-    window.set_property(
-        "has-source-inspection",
-        (geometry.inspection_bytes > 0).into(),
     )?;
     result_view(window, geometry.depth_bytes > 0)
 }
@@ -565,11 +402,8 @@ pub fn result(
 /// # Errors
 /// Returns an invalid binding.
 pub fn original(window: &ComponentInstance) -> UiResult {
-    close_inspection(window)?;
-    text(window, "selected-result-method", "")?;
     window.set_property("selected-result", (-1_i32).into())?;
     window.set_property("result-cropped", false.into())?;
-    window.set_property("has-source-inspection", false.into())?;
     result_view(window, false)
 }
 

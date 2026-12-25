@@ -53,7 +53,7 @@ const SOURCE_WIDTH: u32 = 384;
 /// Each source fits within the real test canvas at native resolution.
 const SOURCE_HEIGHT: u32 = 256;
 
-/// Dispatch actual modifier clicks, then remove exactly the resulting selection.
+/// Dispatch actual modifier clicks and verify selection membership.
 /// # Errors
 /// Returns a rendering, input, or source selection error.
 #[test]
@@ -266,7 +266,7 @@ fn check_hidden_strip(
     Ok(())
 }
 
-/// Exercise a stable range anchor, toggle off a range, and remove the remaining group.
+/// Exercise a stable range anchor, toggle off a range, and clear the remaining selection.
 /// # Errors
 /// Returns a filesystem, workspace, or input dispatch error.
 fn exercise_modifier_clicks() -> Result<(), Box<dyn Error>> {
@@ -304,14 +304,7 @@ fn exercise_modifier_clicks() -> Result<(), Box<dyn Error>> {
     click(&workspace, 2, &[Key::Control])?;
     click(&workspace, 1, &[Key::Shift])?;
     check_selection(&workspace, &[0, 3])?;
-    let _removed = workspace.invoke("remove-selected-sources", &[])?;
-    let Value::Model(frames) = workspace.get_property("frames")? else {
-        return Err("No source list was published.".into());
-    };
-    let names: Vec<_> = frames.iter().collect();
-    if names != [Value::String("1.png".into()), Value::String("2.png".into())] {
-        return Err(format!("Remove kept the wrong frames: {names:?}.").into());
-    }
+    click(&workspace, 3, &[Key::Control])?;
     click(&workspace, 0, &[Key::Control])?;
     check_selection(&workspace, &[])?;
     workspace.hide()?;
@@ -671,10 +664,7 @@ fn exercise_cpu_retry(
     {
         return Err("GPU initialization failure had no recovery action or diagnostics.".into());
     }
-    drop(workspace.invoke(
-        "edit-source-order",
-        &[Value::String("toggle".into()), 1_i32.into()],
-    )?);
+    drop(workspace.invoke("exclude-failed-source", &[1_i32.into()])?);
     drop(workspace.invoke("retry-cpu", &[])?);
     wait_for_stack_result(&workspace, receive, "Stack complete")?;
     if workspace.get_property("device-index")? != 2_i32.into()

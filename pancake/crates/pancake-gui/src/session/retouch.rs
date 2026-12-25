@@ -957,7 +957,6 @@ impl Jobs {
         window.set_property("retouch-active", true.into())?;
         window.set_property("retouch-active-result", (-1_i32).into())?;
         window.set_property("retouch-ready", false.into())?;
-        window.set_property("inspecting-source", false.into())?;
         text(window, "retouch-status", "Opening Retouch…")?;
         self.request(window, Work::Start(stack, recipe, area))
     }
