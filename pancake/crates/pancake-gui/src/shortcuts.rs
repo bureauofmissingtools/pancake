@@ -54,6 +54,7 @@ pub fn install(
             } if key.state == ElementState::Pressed => {
                 let name = match &key.logical_key {
                     Key::Character(text) => text.as_str(),
+                    Key::Named(NamedKey::Tab) => "Tab",
                     Key::Named(NamedKey::Enter) => "Enter",
                     Key::Named(NamedKey::Escape) => "Escape",
                     _ => return forward(window, event),

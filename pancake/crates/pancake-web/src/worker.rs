@@ -410,26 +410,6 @@ impl BrowserImage {
         .to_string()
     }
 
-    /// Read one retained attribution without transferring a full-resolution map.
-    #[must_use]
-    pub fn source_at(&self, x: usize, y: usize) -> String {
-        let Some(sample) = self.result.source_at([x, y]) else {
-            return "null".into();
-        };
-        let Some(transform) = self.result.source_mapping(sample.frame) else {
-            return "null".into();
-        };
-        let mut value = serde_json::json!({
-            "frame": sample.frame, "position": sample.position, "weight": sample.weight,
-            "transform": transform.linear_rows(),
-        });
-        if let (Some(rows), Some(fields)) = (transform.perspective_rows(), value.as_object_mut()) {
-            let _previous =
-                fields.insert("projective_transform".to_owned(), serde_json::json!(rows));
-        }
-        value.to_string()
-    }
-
     /// Prepare transferable color and depth for the separate animation worker.
     ///
     /// # Errors
@@ -704,7 +684,6 @@ pub async fn preview_file(
     width: u32,
     height: u32,
     rgba: Option<bool>,
-    inspect: Option<bool>,
     region: Option<Vec<u32>>,
 ) -> Result<BrowserPreview, JsValue> {
     let bytes = read_encoded_file(&file).await.map_err(js_error)?;
@@ -718,7 +697,7 @@ pub async fn preview_file(
         source.region(bounds, viewport)
     } else if thumbnail == Some(true) {
         source.sample(Quality::Thumbnail)
-    } else if inspect.unwrap_or(false) || viewport.contains(&0) {
+    } else if viewport.contains(&0) {
         source.sample(display_quality(viewport))
     } else {
         source.sample(Quality::Fit(viewport))

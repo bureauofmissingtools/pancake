@@ -18,7 +18,7 @@ component Rule inherits Rectangle {
 }
 
 enum Glyph {
-    none, folder, list, inspect, export, chevron, chevron-right, heart, plus, close, history,
+    none, folder, list, export, chevron, chevron-right, heart, plus, close, history,
     brush, detail, replace, blend, texture, lighten, darken, brightness, chroma, undo, redo,
 }
 
@@ -42,7 +42,6 @@ component ToolIcon inherits Rectangle {
     accessible-role: none;
     if root.glyph == Glyph.folder: IconLine { stroke: root.ink; commands: Desk.icon-folder; }
     if root.glyph == Glyph.list: IconLine { stroke: root.ink; commands: Desk.icon-list; }
-    if root.glyph == Glyph.inspect: IconLine { stroke: root.ink; commands: Desk.icon-inspect; }
     if root.glyph == Glyph.export: IconLine { stroke: root.ink; commands: Desk.icon-export; }
     if root.glyph == Glyph.chevron: IconLine { stroke: root.ink; commands: Desk.icon-chevron; }
     if root.glyph == Glyph.chevron-right: IconLine { stroke: root.ink; commands: "M9 6 L15 12 L9 18"; }
@@ -844,11 +843,34 @@ component Gallery inherits VerticalLayout {
 struct BatchCandidate { id: int, title: string, detail: string, checked: bool, enabled: bool }
 struct BatchJob { id: int, title: string, status: string, detail: string, running: bool, review: bool, retry: bool, relink: bool }
 
+// Both hit targets share the tab surface but retain distinct keyboard actions.
+component TabSurface inherits Rectangle {
+    in property <bool> selected;
+    in property <bool> hovered;
+    border-radius: 4px;
+    background: root.selected || root.hovered ? Desk.field : transparent;
+    @children
+    if root.selected: Rectangle {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: 2px;
+        background: Desk.accent;
+    }
+}
+
+component TabClose inherits ViewCommand {
+    glyph: Glyph.close;
+    flat: true;
+    side-padding: 4px;
+    background: root.hovered ? Desk.divider : transparent;
+}
+
 component TabTitle inherits ViewCommand {
     in property <string> title;
 
     min-width: 40px;
     flat: true;
+    background: transparent;
     accessible-label: root.title;
 
     DeskText {
@@ -868,6 +890,7 @@ component ProjectTabs inherits Rectangle {
     in property <int> selected-index: -1;
     in property <bool> enabled;
     callback command(string, int);
+    callback step-project(int);
 
     private property <length> gap: 4px;
     private property <length> add-width: 32px;
@@ -906,15 +929,15 @@ component ProjectTabs inherits Rectangle {
         accessible-label: "Projects";
         changed visible-width => { root.reveal-selected(); }
 
-        for tab[index] in root.tabs: Rectangle {
+        for tab[index] in root.tabs: TabSurface {
             x: index * root.stride;
             width: root.tab-width;
             height: 30px;
-            border-radius: 4px;
-            background: tab.selected ? Desk.field : transparent;
+            selected: tab.selected;
+            hovered: title.hovered || close.hovered;
 
             HorizontalLayout {
-                TabTitle {
+                title := TabTitle {
                     title: tab.title;
                     horizontal-stretch: 1;
                     accessible-id: "project.tab.\{tab.id}";
@@ -923,26 +946,17 @@ component ProjectTabs inherits Rectangle {
                     accessible-item-selected: tab.selected;
                     enabled: root.enabled;
                     horizontal-step(step) => {
-                        let next = mod(max(0, root.selected-index) + step + root.tabs.length, root.tabs.length);
-                        root.command("select", root.tabs[next].id);
+                        root.step-project(step);
                         return true;
                     }
                     clicked => { root.command("select", tab.id); }
                 }
-                ViewCommand {
-                    glyph: Glyph.close;
-                    flat: true;
+                close := TabClose {
                     accessible-id: "project.close.\{tab.id}";
                     accessible-label: "Close \{tab.title}";
                     enabled: root.enabled;
                     clicked => { root.command("close", tab.id); }
                 }
-            }
-            if tab.selected: Rectangle {
-                y: parent.height - self.height;
-                width: parent.width;
-                height: 2px;
-                background: Desk.accent;
             }
         }
     }
@@ -1908,35 +1922,16 @@ struct PreviewViewport {
     height: int,
 }
 
-struct CanvasPixel {
-    x: int,
-    y: int,
-}
-
-// The homogeneous map from stack pixel centers to original pixel centers.
-struct SourceTransform {
-    a: float,
-    b: float,
-    tx: float,
-    c: float,
-    d: float,
-    ty: float,
-    p: float,
-    q: float,
-}
-
 struct WorkspaceActions {
     edit: bool,
     start: bool,
     export: bool,
-    select-all: bool,
-    remove: bool,
     result-views: bool,
 }
 
 export global WorkspacePolicy {
     pure callback follow-start(int, int) -> int;
-    pure callback command-state(int, int, bool, bool, bool) -> WorkspaceActions;
+    pure callback command-state(int, bool, bool, bool) -> WorkspaceActions;
     pure callback covers-fit(int, int, int, int, int, int) -> bool;
     pure callback covers-raster(int, int, int, int, int, int) -> bool;
     pure callback fit(float, float, float, float, float, float) -> float;
@@ -2167,7 +2162,6 @@ component SourceStrip inherits Rectangle {
     in property <int> included-count;
     in property <int> working-index: -1;
     in property <bool> follow-working;
-    in property <bool> list-open;
     private property <length> tile-width: SharedUi.filmstrip-tile-width * 1px;
     private property <length> half-gap: SharedUi.filmstrip-half-gap * 1px;
     property <length> stride: root.tile-width + 2 * root.half-gap;
@@ -2189,7 +2183,6 @@ component SourceStrip inherits Rectangle {
     callback preview-frame(int, bool);
     callback frame-menu(int);
     callback move-selection(int, bool, bool);
-    callback toggle-list();
 
     background: Desk.film;
     height: !root.visible ? 0px : root.short ? 76px : root.compact ? 98px : 124px;
@@ -2226,10 +2219,6 @@ component SourceStrip inherits Rectangle {
         }
     }
 
-    public function focus-files() {
-        files-button.focus-command();
-    }
-
     Rule { width: parent.width; y: 0px; }
     HorizontalLayout {
         padding: root.compact ? 4px : 12px;
@@ -2237,18 +2226,7 @@ component SourceStrip inherits Rectangle {
         VerticalLayout {
             width: 104px;
             spacing: 2px;
-            alignment: start;
-            files-button := ViewCommand {
-                text: "Files";
-                glyph: Glyph.list;
-                flat: true;
-                left-aligned: true;
-                checkable: true;
-                checked: root.list-open;
-                accessible-id: "layout.sidebar";
-                accessible-label: "Source files";
-                clicked => { root.toggle-list(); }
-            }
+            alignment: center;
             DeskText {
                 text: root.included-count >= 0 && root.included-count < root.frames.length
                     ? "\{root.included-count} of \{root.frames.length} included"
@@ -2346,104 +2324,6 @@ component SourceStrip inherits Rectangle {
     }
 }
 
-// Fit the original at overview scale and follow the stack in detail view.
-component InspectedSource inherits Rectangle {
-    in property <bool> compact;
-    in property <SourcePhoto> photo;
-    in property <int> frame: -1;
-    in property <string> caption;
-    in property <string> preview-label;
-    in property <float> source-x;
-    in property <float> source-y;
-    in property <bool> follow-stack;
-    in property <float> stack-zoom;
-    in property <float> stack-center-x;
-    in property <float> stack-center-y;
-    in property <SourceTransform> preview-transform;
-    // The viewer center is measured from the raster edges. Registration uses pixel centers.
-    private property <float> stack-column: root.stack-center-x - 0.5;
-    private property <float> stack-row: root.stack-center-y - 0.5;
-    private property <float> denominator: max(0.000001, 1 + root.preview-transform.p * root.stack-column
-        + root.preview-transform.q * root.stack-row);
-    private property <float> center-x: (root.preview-transform.a * root.stack-column
-        + root.preview-transform.b * root.stack-row + root.preview-transform.tx) / root.denominator + 0.5;
-    private property <float> center-y: (root.preview-transform.c * root.stack-column
-        + root.preview-transform.d * root.stack-row + root.preview-transform.ty) / root.denominator + 0.5;
-    private property <bool> has-photo: root.photo.width > 0;
-    private property <bool> matching: root.frame >= 0 && root.photo.index == root.frame;
-    private property <string> heading: root.has-photo && !root.matching ? "Previous · \{root.preview-label}"
-        : root.frame >= 0 ? root.caption : "Source";
-
-    background: Desk.matte;
-    accessible-role: groupbox;
-    accessible-id: "viewer.inspected-source";
-    accessible-label: root.has-photo || root.frame >= 0 ? root.heading : "Source inspector";
-
-    VerticalLayout {
-        Rectangle {
-            height: 28px;
-            background: Desk.pane;
-            DeskText {
-                x: 10px;
-                width: parent.width - 20px;
-                height: parent.height;
-                overflow: elide;
-                text: root.heading;
-                accessible-role: none;
-            }
-        }
-        Rule {}
-        Rectangle {
-            clip: true;
-            vertical-stretch: 1;
-            property <float> zoom: root.follow-stack ? root.stack-zoom : WorkspacePolicy.fit(self.width / 1px, self.height / 1px,
-                root.photo.width, root.photo.height, 1phx / 1px, 1phx / 1px);
-            property <length> photo-width: root.photo.width * self.zoom * 1px;
-            property <length> photo-height: root.photo.height * self.zoom * 1px;
-            property <length> photo-x: root.follow-stack
-                ? self.width / 2 - root.center-x * self.zoom * 1px : (self.width - self.photo-width) / 2;
-            // Align both camera centers in the workspace, including the source header offset.
-            property <length> photo-y: root.follow-stack
-                ? root.height / 2 - self.y - root.center-y * self.zoom * 1px : (self.height - self.photo-height) / 2;
-            if root.has-photo: Image {
-                x: parent.photo-x;
-                y: parent.photo-y;
-                width: parent.photo-width;
-                height: parent.photo-height;
-                image-fit: fill;
-                source: root.photo.picture;
-                accessible-role: none;
-            }
-            if root.has-photo && root.matching: Rectangle {
-                x: parent.photo-x + (clamp(root.source-x, 0, root.photo.width - 1) + 0.5) * parent.zoom * 1px - self.width / 2;
-                y: parent.photo-y + (clamp(root.source-y, 0, root.photo.height - 1) + 0.5) * parent.zoom * 1px - self.height / 2;
-                width: 15px;
-                height: 15px;
-                Rectangle {
-                    y: 6px; width: 15px; height: 3px; background: Desk.keyline;
-                    Rectangle { y: 1px; width: parent.width; height: 1px; background: #ffffff; }
-                }
-                Rectangle {
-                    x: 6px; width: 3px; height: 15px; background: Desk.keyline;
-                    Rectangle { x: 1px; width: 1px; height: parent.height; background: #ffffff; }
-                }
-            }
-            if !root.has-photo: Text {
-                width: parent.width;
-                height: parent.height;
-                text: root.frame < 0 ? (root.compact ? "Tap the stack" : "Hover over the stack")
-                    : root.matching && root.photo.failed
-                    ? "Source preview unavailable" : SharedUi.text-loading-source;
-                font-family: Desk.action-face;
-                color: #c2c2c2;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                wrap: word-wrap;
-            }
-        }
-    }
-}
-
 // Read-only native state and rendered geometry share the same bindings.
 struct SourceDetail { index: int, x: int, y: int, width: int, height: int, columns: int, rows: int, base: image }
 struct RepairRegion { x: int, y: int, width: int, height: int }
@@ -2464,6 +2344,60 @@ component BrushOutline inherits Rectangle {
     }
 }
 
+component ZoomControls inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> fit-only;
+    in property <int> percentage;
+    callback activate(string);
+
+    width: controls.preferred-width;
+    height: root.compact ? 44px : 38px;
+    background: Desk.pane;
+    border-radius: 6px;
+    accessible-role: groupbox;
+    accessible-label: "Zoom";
+    controls := HorizontalLayout {
+        padding: root.compact ? 2px : 4px;
+        spacing: 4px;
+        if root.percentage > 0: DeskText {
+            text: "\{root.percentage}%";
+            accessible-label: "Current zoom";
+        }
+        ViewCommand {
+            text: SharedUi.text-fit;
+            accessible-id: "viewer.fit";
+            accessible-description: ShortcutBindings.description("fit");
+            clicked => { root.activate("fit"); }
+        }
+        ViewCommand {
+            text: "1:1";
+            accessible-id: "viewer.actual";
+            accessible-label: "Actual pixels (1:1)";
+            accessible-description: ShortcutBindings.description("actual");
+            enabled: !root.fit-only;
+            clicked => { root.activate("actual"); }
+        }
+        ViewCommand {
+            min-width: root.compact ? 40px : 30px;
+            text: "−";
+            accessible-id: "viewer.zoom_out";
+            accessible-label: "Zoom out";
+            accessible-description: ShortcutBindings.description("zoom-out");
+            enabled: !root.fit-only;
+            clicked => { root.activate("zoom-out"); }
+        }
+        ViewCommand {
+            min-width: root.compact ? 40px : 30px;
+            text: "+";
+            accessible-id: "viewer.zoom_in";
+            accessible-label: "Zoom in";
+            accessible-description: ShortcutBindings.description("zoom-in");
+            enabled: !root.fit-only;
+            clicked => { root.activate("zoom-in"); }
+        }
+    }
+}
+
 component ViewCanvas inherits Rectangle {
     in property <bool> compact;
     in property <bool> shortcuts-enabled: true;
@@ -2480,7 +2414,6 @@ component ViewCanvas inherits Rectangle {
     in property <int> frame-width: image-width;
     in property <int> frame-height: image-height;
     in property <int> selected-source: -1;
-    in property <bool> inspect;
     in property <bool> retouch;
     in property <bool> retouch-ready;
     out property <length> pane-width: root.retouch ? floor((root.width - 1px) / 2px) * 1px : root.width;
@@ -2523,7 +2456,6 @@ component ViewCanvas inherits Rectangle {
     in property <bool> cropped;
     callback next-source(int);
     callback dismiss-quality-region() -> bool;
-    callback inspect-pixel(int, int);
 
     property <length> physical-pixel: 1phx;
     private property <bool> navigation-held: root.space-pan || root.modifier-pan;
@@ -2590,19 +2522,6 @@ component ViewCanvas inherits Rectangle {
     out property <bool> cursor-over: gestures.has-hover && !gestures.pressed;
     out property <length> cursor-x: gestures.mouse-x;
     out property <length> cursor-y: gestures.mouse-y;
-    private property <bool> over-stack: root.inspect && root.has-image && gestures.has-hover
-        && gestures.mouse-x >= 0px && gestures.mouse-x < root.pane-width
-        && gestures.mouse-y >= 0px && gestures.mouse-y < root.height
-        && root.mouse-column >= root.image-x && root.mouse-column < root.image-x + root.image-width
-        && root.mouse-row >= root.image-y && root.mouse-row < root.image-y + root.image-height;
-    private property <CanvasPixel> inspected-pixel: root.over-stack
-        ? { x: floor(root.mouse-column), y: floor(root.mouse-row) } : { x: -1, y: -1 };
-    changed inspected-pixel => {
-        // Touch loses hover on release. Keep the last sample until the next tap or exit.
-        if !root.compact || root.over-stack || !root.has-image || !root.inspect {
-            root.inspect-pixel(root.inspected-pixel.x, root.inspected-pixel.y);
-        }
-    }
 
     clip: true;
     background: Desk.matte;
@@ -2614,7 +2533,16 @@ component ViewCanvas inherits Rectangle {
         if root.retouch-ready && root.shortcuts-enabled { root.focus-viewer(); }
     }
 
-    public function fit-image() {
+    public function zoom-command(action: string) -> bool {
+        if action == "fit" { root.fit-image(); }
+        else if action == "actual" { root.set-zoom(root.actual-scale); }
+        else if action == "zoom-in" { root.set-zoom(root.zoom * SharedUi.zoom-step); }
+        else if action == "zoom-out" { root.set-zoom(root.zoom / SharedUi.zoom-step); }
+        else { return false; }
+        return true;
+    }
+
+    function fit-image() {
         if !root.fit-only { root.detail-scale = 0; }
         root.focus-viewer();
     }
@@ -2623,7 +2551,7 @@ component ViewCanvas inherits Rectangle {
         viewer-keys.focus();
     }
 
-    public function set-zoom(scale: float) {
+    function set-zoom(scale: float) {
         if root.fit-only { return; }
         let bounded-scale = min(root.max-scale, scale);
         root.manual-x = root.center-x;
@@ -2806,7 +2734,7 @@ component ViewCanvas inherits Rectangle {
             color: #c2c2c2;
             horizontal-alignment: center;
         }
-        if root.link-cursor || (root.keyboard-cursor && root.inspect): BrushOutline {
+        if root.link-cursor: BrushOutline {
             x: root.brush-x - self.width / 2;
             y: root.brush-y - self.height / 2;
             width: root.brush-outline;
@@ -2820,15 +2748,6 @@ component ViewCanvas inherits Rectangle {
                         root.space-pan = true;
                         if root.retouch-ready { root.refresh-cursor(); }
                     }
-                    return accept;
-                }
-                if root.inspect && root.shortcuts-enabled && !event.modifiers.control && !event.modifiers.alt
-                    && !event.modifiers.meta && (event.text == Key.LeftArrow || event.text == Key.RightArrow
-                        || event.text == Key.UpArrow || event.text == Key.DownArrow) {
-                    let step = event.modifiers.shift ? 8 : 1;
-                    root.move-keyboard-cursor(event.text == Key.LeftArrow ? -step : event.text == Key.RightArrow ? step : 0,
-                        event.text == Key.UpArrow ? -step : event.text == Key.DownArrow ? step : 0);
-                    root.inspect-pixel(round(root.keyboard-column), round(root.keyboard-row));
                     return accept;
                 }
                 if root.retouch-ready && root.shortcuts-enabled {
@@ -2903,12 +2822,7 @@ component ViewCanvas inherits Rectangle {
                 let action = ShortcutBindings.viewer-action(key, event.modifiers.shift);
                 if action == "previous-source" { root.next-source(-1); }
                 else if action == "next-source" { root.next-source(1); }
-                else if !root.has-image { return reject; }
-                else if action == "fit" { root.fit-image(); }
-                else if action == "actual" { root.set-zoom(root.actual-scale); }
-                else if action == "zoom-in" { root.set-zoom(root.zoom * SharedUi.zoom-step); }
-                else if action == "zoom-out" { root.set-zoom(root.zoom / SharedUi.zoom-step); }
-                else { return reject; }
+                else if !root.has-image || !root.zoom-command(action) { return reject; }
                 accept
             }
             changed has-focus => {
@@ -3453,7 +3367,7 @@ export component Workspace inherits Window {
     private property <bool> stacked-panes: root.compact && !root.landscape;
     // Only the photo view can hide the inspector. Never hide job controls or recovery.
     private property <bool> panel-hidden;
-    private property <bool> can-hide-panel: root.stacked-panes && root.has-preview && !root.sidebar-visible
+    private property <bool> can-hide-panel: root.stacked-panes && root.has-preview
         && !root.retouch-active && !root.running && !root.batch-visible && !root.batch-busy
         && !root.retry-device-available && root.error-message == "";
     changed can-hide-panel => { if !root.can-hide-panel { root.panel-hidden = false; } }
@@ -3478,16 +3392,10 @@ export component Workspace inherits Window {
     in-out property <bool> alignment-enabled: SharedUi.default-alignment-enabled;
     in property <[bool]> included-sources;
     in property <int> included-count: -1;
-    in property <bool> selection-can-move-earlier;
-    in property <bool> selection-can-move-later;
     in-out property <string> source-import-status;
     private property <string> source-admission-hint: root.compute-ready && !root.running && root.included-count < 2
         && root.selection-count < 2
         ? (root.frames.length >= 2 ? "Include at least two source frames." : "Open two or more photos to start a stack.") : "";
-    out property <int> frame-count: root.frames.length;
-    in property <[string]> review-labels;
-    in property <string> review-status;
-    in property <string> review-resources;
     out property <string> focus-return-id;
     out property <int> focus-return-serial;
     private property <int> focus-return-consumed;
@@ -3589,7 +3497,6 @@ export component Workspace inherits Window {
     in property <bool> source-preview-failed;
     in property <int> hovered-source: -1;
     in property <SourcePhoto> hover-preview;
-    in property <string> selected-result-method;
     in property <int> selected-result: -1;
     in property <string> alignment-warning-label;
     in property <[QualityFrameRow]> quality-frames;
@@ -3602,23 +3509,12 @@ export component Workspace inherits Window {
         && !root.showing-source && root.result-view == 0;
     callback retouch-quality-area(int, int);
     in property <bool> has-result-depth;
-    in property <bool> has-source-inspection;
-    in-out property <bool> inspecting-source;
-    in-out property <int> inspect-frame: -1;
-    in property <string> inspect-caption;
-    in property <string> inspect-source-label;
-    in property <string> inspect-preview-label;
-    in property <float> inspect-x;
-    in property <float> inspect-y;
-    in property <SourceTransform> inspect-transform;
-    in property <SourcePhoto> inspect-preview;
-    in property <SourceTransform> inspect-preview-transform;
     in property <int> result-view: 0;
     out property <PreviewViewport> preview-viewport;
     in-out property <float> wiggle-magnitude: SharedUi.wiggle-magnitude;
     in-out property <float> wiggle-speed: SharedUi.wiggle-speed;
     in-out property <float> wiggle-pivot: SharedUi.wiggle-pivot;
-    out property <bool> result-controls-visible: root.actions.result-views && !root.inspecting-source && !root.showing-hover;
+    out property <bool> result-controls-visible: root.actions.result-views && !root.showing-hover;
     private property <int> wiggle-frame: root.result-controls-visible && root.result-view == 2 && !root.delivery-visible
         ? floor(mod(animation-tick(), 3600s) / (SharedUi.wiggle-interval-ms * 1ms)) : -1;
     changed wiggle-frame => { if root.wiggle-frame >= 0 { root.render-wiggle(); } }
@@ -3627,13 +3523,17 @@ export component Workspace inherits Window {
         !root.source-preview-failed
         && PreviewQuality.fits(root.source-preview.picture, root.source-preview.width, root.source-preview.height, root.preview-viewport)
             ? root.source-preview : root.empty-photo;
-    out property <bool> showing-hover: root.selected-result < 0 && root.live-mode == "" && !root.inspecting-source && root.hovered-source >= 0
+    out property <bool> showing-hover: root.selected-result < 0 && root.live-mode == "" && root.hovered-source >= 0
         && root.hover-preview.index >= 0
         && PreviewQuality.fits(root.hover-preview.picture, root.hover-preview.width, root.hover-preview.height, root.preview-viewport);
     private property <bool> showing-live: (root.live-mode == "follow" || root.live-mode == "hold")
         && root.live-picture.width > 0;
     private property <bool> fit-live: root.showing-live
         && (root.live-picture.width < root.live-width || root.live-picture.height < root.live-height);
+    // Keep small photographs clear when the viewer bar can hold the touch targets.
+    private property <bool> dock-zoom: root.compact && !root.retouch-active && root.live-mode == ""
+        && !(root.result-controls-visible && root.result-view == 2)
+        && !root.showing-quality-region && (root.showing-source || root.alignment-warning-label == "");
     private property <bool> showing-result: PreviewQuality.covers(root.preview, root.preview-width, root.preview-height, root.preview-viewport);
     private property <bool> showing-source: !root.showing-live && (root.showing-hover || root.selected-source >= 0);
     private property <SourcePhoto> viewed-photo: root.showing-hover ? root.hover-preview : root.selected-photo;
@@ -3669,7 +3569,6 @@ export component Workspace inherits Window {
     in property <image> source-detail-picture;
     callback select-source(int, bool, bool);
     callback hover-source(int);
-    callback inspect-pixel(int, int);
     callback select-result(int);
     callback stack-updated();
     callback live-view-action();
@@ -3717,11 +3616,9 @@ export component Workspace inherits Window {
     in-out property <bool> batch-visible;
     private property <bool> can-switch-project: !root.pending-edit && !root.running && !root.retouch-busy && !root.host-busy
         && !root.delivery-visible && root.prompt == "";
-    private property <bool> can-close-project-tab: root.projects-enabled && root.can-switch-project
+    private property <bool> can-act-on-project-tab: root.projects-enabled && root.can-switch-project
         && root.selected-project-tab >= 0 && root.selected-project-tab < root.project-tabs.length;
     callback remove-sources(int);
-    callback remove-selected-sources();
-    callback toggle-all-sources();
     callback pause();
     callback resume();
     callback cancel();
@@ -3734,7 +3631,7 @@ export component Workspace inherits Window {
     callback save-edits-before-transition();
     callback stack();
     callback stack-selected();
-    callback edit-source-order(string, int);
+    callback exclude-failed-source(int);
     callback export-save(int, int);
 
     // The host retains the exact result and publishes changes to this sheet.
@@ -3950,7 +3847,7 @@ export component Workspace inherits Window {
         { label: "Export…", identifier: "file.export", enabled: root.toolbar-export-available, divider: true },
         { label: root.retouch-target ? "Export all original stacks…" : "Export all results…", identifier: "file.export_all", enabled: !root.pending-edit && root.delivery-available && root.results.length > 1 },
         { label: "Close project tab", identifier: "project.close", shortcut-action: root.browser-host ? "" : "close-project-tab",
-            enabled: root.can-close-project-tab, hidden: !root.projects-enabled },
+            enabled: root.can-act-on-project-tab, hidden: !root.projects-enabled },
         { label: "Close window and all tabs", identifier: "window.close", shortcut-action: "close-all-request",
             enabled: root.can-switch-project, hidden: root.browser-host },
     ];
@@ -3967,7 +3864,6 @@ export component Workspace inherits Window {
         && !root.file-open && root.context-index < 0 && !root.delivery-visible;
     out property <bool> preferences-open: preferences-popup.is-open;
     private property <int> shortcut-help-request;
-    in-out property <bool> sidebar-visible: false;
     property <bool> advanced-visible: false;
     private property <bool> compact-results;
     changed selected-result => {
@@ -3993,9 +3889,8 @@ export component Workspace inherits Window {
     private property <bool> stack-export-next: root.delivery-enabled && root.selected-result >= 0
         && !root.live-finished && !root.running;
     private property <WorkspaceActions> actions: WorkspacePolicy.command-state(
-        root.frames.length, root.selection-count, root.selected-result >= 0,
+        root.frames.length, root.selected-result >= 0,
         root.running || root.host-busy, root.live-mode != "");
-    property <bool> all-selected: root.frames.length > 0 && root.selection-count == root.frames.length;
     property <int> export-format-index: SharedUi.default-format;
     property <int> export-depth-index: SharedUi.default-depth;
 
@@ -4082,8 +3977,17 @@ export component Workspace inherits Window {
         if root.actions.edit && !root.pending-edit { root.import-files(); }
     }
 
+    function step-project(step: int) {
+        if root.can-act-on-project-tab && root.project-tabs.length > 1 {
+            let next = mod(root.selected-project-tab + step + root.project-tabs.length, root.project-tabs.length);
+            root.project-command("select", root.project-tabs[next].id);
+        }
+    }
+    public function next-project-tab() { root.step-project(1); }
+    public function previous-project-tab() { root.step-project(-1); }
+
     public function close-project-tab() {
-        if root.can-close-project-tab {
+        if root.can-act-on-project-tab {
             root.project-command("close", root.project-tabs[root.selected-project-tab].id);
         }
     }
@@ -4181,18 +4085,6 @@ export component Workspace inherits Window {
         }
     }
 
-    function toggle-source-inspection() {
-        if root.retouch-active { return; }
-        if root.actions.result-views && root.has-source-inspection {
-            if root.inspecting-source {
-                root.inspecting-source = false;
-            } else {
-                if root.result-view != 0 { root.select-result-view(0); }
-                root.inspecting-source = true;
-            }
-        }
-    }
-
     public function dismiss-active() -> bool {
         if root.delivery-visible { root.delivery-dismiss(); return true; }
         if root.samples-visible || root.sample-downloading { root.close-samples(); return true; }
@@ -4281,12 +4173,6 @@ export component Workspace inherits Window {
     }
 
     changed preview-viewport => { root.resize-preview(); }
-    changed inspecting-source => {
-        if !root.inspecting-source {
-            root.inspect-frame = -1;
-            root.inspect-pixel(-1, -1);
-        }
-    }
 
     function change-source(step: int, shift: bool, toggle: bool) {
         let index = WorkspacePolicy.source-step(root.selected-source, step, root.frames.length);
@@ -4346,7 +4232,7 @@ export component Workspace inherits Window {
             }
             MenuItem {
                 title: "Close project tab";
-                enabled: root.can-close-project-tab && root.workspace-shortcuts-active && !root.preferences-open;
+                enabled: root.can-act-on-project-tab && root.workspace-shortcuts-active && !root.preferences-open;
                 activated => { root.close-project-tab(); }
             }
             MenuItem {
@@ -4430,18 +4316,6 @@ export component Workspace inherits Window {
                         clicked => { root.import-folder(); }
                     }
                     Rectangle { width: 1px; background: Desk.divider; }
-                    if !root.retouch-active: ViewCommand {
-                        side-padding: root.tight-commands ? 5px : 8px;
-                        text: root.width < 1130px ? "" : SharedUi.text-inspect-source;
-                        accessible-label: SharedUi.text-inspect-source;
-                        flat: true;
-                        glyph: Glyph.inspect;
-                        checkable: true;
-                        checked: root.inspecting-source;
-                        accessible-id: "mode.inspect-source";
-                        enabled: root.actions.result-views && root.has-source-inspection;
-                        clicked => { root.toggle-source-inspection(); }
-                    }
                     HorizontalLayout {
                         visible: root.retouch-active;
                         width: root.retouch-active ? self.preferred-width : 0px;
@@ -4505,48 +4379,6 @@ export component Workspace inherits Window {
                     padding-top: root.compact ? 2px : 7px;
                     padding-bottom: root.compact ? 4px : 8px;
                     spacing: root.tight-commands ? 1px : 4px;
-                    if root.retouch-active && (root.width >= 940px || root.two-rows): DeskText {
-                        text: "\{round(canvas.zoom * 100)}%";
-                        accessible-label: "Current zoom";
-                    }
-                    ViewCommand {
-                        side-padding: root.tight-commands ? 5px : 8px;
-                        text: SharedUi.text-fit;
-                        accessible-id: "viewer.fit";
-                        accessible-description: ShortcutBindings.description("fit");
-                        enabled: root.has-preview;
-                        clicked => { canvas.fit-image(); }
-                    }
-                    ViewCommand {
-                        side-padding: root.tight-commands ? 5px : 8px;
-                        text: "1:1";
-                        accessible-id: "viewer.actual";
-                        accessible-label: "Actual pixels (1:1)";
-                        accessible-description: ShortcutBindings.description("actual");
-                        enabled: root.has-preview && !root.fit-live;
-                        clicked => { canvas.set-zoom(canvas.actual-scale); }
-                    }
-                    ViewCommand {
-                        side-padding: root.tight-commands ? 5px : 8px;
-                        min-width: root.compact ? 40px : 30px;
-                        text: "−";
-                        accessible-id: "viewer.zoom_out";
-                        accessible-label: "Zoom out";
-                        accessible-description: ShortcutBindings.description("zoom-out");
-                        enabled: root.has-preview && !root.fit-live;
-                        clicked => { canvas.set-zoom(canvas.zoom / SharedUi.zoom-step); }
-                    }
-                    ViewCommand {
-                        side-padding: root.tight-commands ? 5px : 8px;
-                        min-width: root.compact ? 40px : 30px;
-                        text: "+";
-                        accessible-id: "viewer.zoom_in";
-                        accessible-label: "Zoom in";
-                        accessible-description: ShortcutBindings.description("zoom-in");
-                        enabled: root.has-preview && !root.fit-live;
-                        clicked => { canvas.set-zoom(canvas.zoom * SharedUi.zoom-step); }
-                    }
-                    Rectangle { width: 1px; background: Desk.divider; }
                     ViewCommand {
                         side-padding: root.tight-commands ? 5px : 8px;
                         text: root.landscape && root.tight-commands ? "Prefs" : SharedUi.text-settings;
@@ -4581,6 +4413,7 @@ export component Workspace inherits Window {
                     spacing: 4px;
                     ProjectTabs {
                         tabs: root.project-tabs;
+                        step-project(step) => { root.step-project(step); }
                         selected-index: root.selected-project-tab;
                         enabled: root.can-switch-project;
                         command(action, id) => { root.project-command(action, id); }
@@ -4843,210 +4676,16 @@ export component Workspace inherits Window {
                     }
                 }
                 vertical-stretch: 1;
-                property <bool> compact-files: root.compact && root.sidebar-visible && !root.retouch-active;
-                property <length> source-width: (root.sidebar-visible && !root.retouch-active)
-                    ? (self.compact-files ? self.width : SharedUi.source-panel-width * 1px) : 0px;
                 property <length> inspector-width: root.retouch-active ? 0px
                     : root.stacked-panes ? self.width : root.landscape ? 284px : SharedUi.inspector-width * 1px;
                 // Reserve space for the inspector tabs, a usable scroll area and the pinned actions.
                 property <length> panel-height: root.batch-visible ? self.height * 0.64
                     : root.retry-device-available ? (root.included-count < 2 ? 174px : 218px)
                     : root.compact-results ? 184px : clamp(self.height * 0.42, root.source-admission-hint == "" ? 188px : 210px, 260px);
-                property <length> viewer-height: root.retouch-active || !root.stacked-panes || self.compact-files || root.panel-hidden
+                property <length> viewer-height: root.retouch-active || !root.stacked-panes || root.panel-hidden
                     ? self.height : max(0px, self.height - self.panel-height);
-                if (root.sidebar-visible && !root.retouch-active): Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: work-area.source-width;
-                    height: work-area.viewer-height;
-                    background: Desk.pane;
-                    accessible-role: groupbox;
-                    accessible-label: "Source files";
-                    VerticalLayout {
-                        padding: root.landscape ? 4px : 12px;
-                        spacing: root.landscape ? 3px : 8px;
-                        HorizontalLayout {
-                            spacing: 4px;
-                            SectionLabel { text: "Source files"; horizontal-stretch: 1; }
-                            if work-area.compact-files: ViewCommand {
-                                text: "Done";
-                                accessible-id: "frames.close";
-                                accessible-label: "Close source files";
-                                clicked => {
-                                    root.sidebar-visible = false;
-                                    root.focus-return-id = "layout.sidebar";
-                                    root.focus-return-serial += 1;
-                                    source-strip.focus-files();
-                                }
-                            }
-                        }
-                        if root.review-status != "" && root.review-labels.length > 0: DeskText {
-                            text: root.review-status;
-                            wrap: word-wrap;
-                            accessible-id: "frames.review_summary";
-                            accessible-live-region: polite;
-                        }
-                        if root.review-resources != "" && root.review-labels.length > 0: DeskText {
-                            text: root.review-resources;
-                            wrap: word-wrap;
-                            color: Desk.secondary;
-                            accessible-id: "review.resources";
-                        }
-                        HorizontalLayout {
-                            spacing: 4px;
-                            ViewCommand {
-                                text: root.compact ? "First" : "⇈";
-                                accessible-id: "frames.move_first";
-                                accessible-label: "Move selected frames to the start";
-                                enabled: root.actions.edit && root.selection-can-move-earlier;
-                                clicked => { root.edit-source-order("first", max(0, root.selected-source)); }
-                            }
-                            ViewCommand {
-                                text: "↑";
-                                accessible-id: "frames.move_earlier";
-                                accessible-label: "Move selected frames earlier";
-                                enabled: root.actions.edit && root.selection-can-move-earlier;
-                                clicked => { root.edit-source-order("earlier", max(0, root.selected-source)); }
-                            }
-                            ViewCommand {
-                                text: "↓";
-                                accessible-id: "frames.move_later";
-                                accessible-label: "Move selected frames later";
-                                enabled: root.actions.edit && root.selection-can-move-later;
-                                clicked => { root.edit-source-order("later", max(0, root.selected-source)); }
-                            }
-                            ViewCommand {
-                                text: root.compact ? "Last" : "⇊";
-                                accessible-id: "frames.move_last";
-                                accessible-label: "Move selected frames to the end";
-                                enabled: root.actions.edit && root.selection-can-move-later;
-                                clicked => { root.edit-source-order("last", max(0, root.selected-source)); }
-                            }
-                            ViewCommand {
-                                text: "Reverse";
-                                accessible-id: "frames.reverse";
-                                enabled: root.actions.edit && root.frames.length > 1;
-                                clicked => { root.edit-source-order("reverse", max(0, root.selected-source)); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: root.landscape ? 3px : 8px;
-                            ViewCommand {
-                                text: "Select all";
-                                accessible-id: "frames.select_all";
-                                enabled: root.actions.select-all;
-                                checkable: true;
-                                checked: root.all-selected;
-                                clicked => { root.toggle-all-sources(); }
-                            }
-                            ViewCommand {
-                                text: "Remove";
-                                accessible-id: "frames.remove_selected";
-                                enabled: root.actions.remove;
-                                clicked => { root.remove-selected-sources(); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: root.landscape ? 3px : 8px;
-                            ViewCommand {
-                                text: "Include";
-                                accessible-id: "frames.include_selected";
-                                accessible-label: "Include selected frames in next stack";
-                                enabled: root.actions.edit && root.selection-count > 0;
-                                clicked => { root.edit-source-order("include-selected", max(0, root.selected-source)); }
-                            }
-                            ViewCommand {
-                                text: "Exclude";
-                                accessible-id: "frames.exclude_selected";
-                                accessible-label: "Exclude selected frames from next stack";
-                                enabled: root.actions.edit && root.selection-count > 0;
-                                clicked => { root.edit-source-order("exclude-selected", max(0, root.selected-source)); }
-                            }
-                        }
-                        ScrollView {
-                            horizontal-scrollbar-policy: always-off;
-                            VerticalLayout {
-                                alignment: start;
-                                spacing: 4px;
-                                for name[index] in root.frames: Rectangle {
-                                    property <string> review-note: index < root.review-labels.length ? root.review-labels[index] : "";
-                                    property <bool> included: index >= root.included-sources.length || root.included-sources[index];
-                                    height: self.review-note == "" ? (root.compact ? 40px : 32px) : 48px;
-                                    border-radius: 4px;
-                                    property <bool> chosen: index < root.selected-frames.length && root.selected-frames[index];
-                                    background: self.chosen ? Desk.accent : Desk.field;
-                                    border-width: source.has-focus ? 2px : 0px;
-                                    border-color: self.chosen ? Desk.on-accent : Desk.accent;
-                                    source := FocusScope {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        property <bool> chosen: parent.chosen;
-                                        property <bool> included: parent.included;
-                                        property <string> review-note: parent.review-note;
-                                        accessible-id: "source-list.\{index < root.frame-identities.length ? root.frame-identities[index] : "\{index}"}";
-                                        accessible-role: button;
-                                        accessible-label: (self.included ? name : "\{name}, excluded")
-                                            + (self.review-note == "" ? "" : ", \{self.review-note}");
-                                        accessible-checkable: true;
-                                        accessible-checked: self.chosen;
-                                        accessible-action-default => { root.select-source(index, false, false); }
-                                        key-pressed(event) => {
-                                            if event.text == Key.Return || event.text == Key.Space {
-                                                root.select-source(index, event.modifiers.shift, event.modifiers.control);
-                                                return accept;
-                                            }
-                                            return reject;
-                                        }
-                                        DeskText {
-                                            x: root.compact ? 46px : 34px;
-                                            width: parent.width - self.x - 8px;
-                                            height: root.compact && source.review-note == "" ? 40px : 30px;
-                                            color: source.chosen ? Desk.on-accent : Desk.foreground;
-                                            text: name;
-                                            overflow: elide;
-                                            accessible-role: none;
-                                        }
-                                        if source.review-note != "": DeskText {
-                                            x: root.compact ? 46px : 34px;
-                                            y: 25px;
-                                            width: parent.width - self.x - 8px;
-                                            height: 19px;
-                                            text: source.review-note;
-                                            color: source.chosen ? Desk.on-accent : Desk.secondary;
-                                            overflow: elide;
-                                            accessible-role: none;
-                                        }
-                                        SourcePointer {
-                                            activate(shift, toggle) => { source.focus(); root.select-source(index, shift, toggle); }
-                                            context => { root.source-menu(index); }
-                                        }
-                                        Tooltip { text: @markdown("\{source.accessible-label}"); }
-                                    }
-                                    DeskCheck {
-                                        x: 5px;
-                                        y: 0px;
-                                        width: root.compact ? 38px : 26px;
-                                        height: root.compact ? 40px : 32px;
-                                        checked: parent.included;
-                                        enabled: root.actions.edit;
-                                        accessible-id: "frames.include.\{index}";
-                                        accessible-label: "Include \{name}";
-                                        toggled => { root.edit-source-order("toggle", index); }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (root.sidebar-visible && !root.retouch-active): Rectangle {
-                    x: work-area.source-width - 1px;
-                    y: 0px;
-                    width: 1px;
-                    height: work-area.viewer-height;
-                    background: Desk.divider;
-                }
                 VerticalLayout {
-                    x: work-area.source-width;
+                    x: 0px;
                     y: work-area.dock-height;
                     width: max(0px, work-area.width - self.x - work-area.dock-width - (root.stacked-panes || root.retouch-active ? 0px : work-area.inspector-width + 1px));
                     height: work-area.viewer-height - self.y;
@@ -5060,7 +4699,7 @@ export component Workspace inherits Window {
                             compact: root.compact;
                             x: 0px;
                             y: 0px;
-                            width: root.inspecting-source && !root.retouch-active ? (parent.width - 1px) / 2 : parent.width;
+                            width: parent.width;
                             height: parent.height;
                             empty-hint: !root.show-samples-in-viewer;
                             shortcuts-enabled: root.workspace-shortcuts-active;
@@ -5093,7 +4732,6 @@ export component Workspace inherits Window {
                             image-y: root.retouch-active && root.retouch-ready ? root.retouch-y : root.showing-live || root.showing-source ? 0 : root.preview-y;
                             frame-width: root.retouch-active && root.retouch-ready ? max(root.base-width, root.retouch-x + root.retouch-width) : root.showing-live ? root.live-width : root.showing-source ? root.viewed-photo.width : root.base-width;
                             frame-height: root.retouch-active && root.retouch-ready ? max(root.base-height, root.retouch-y + root.retouch-height) : root.showing-live ? root.live-height : root.showing-source ? root.viewed-photo.height : root.base-height;
-                            inspect: root.inspecting-source && !root.retouch-active;
                             retouch: root.retouch-active;
                             retouch-ready: root.retouch-active && root.retouch-ready;
                             source-name: root.source-caption;
@@ -5127,7 +4765,6 @@ export component Workspace inherits Window {
                                 if root.quality-region >= 0 && !root.retouch-active { root.quality-region = -1; return true; }
                                 return false;
                             }
-                            inspect-pixel(x, y) => { root.inspect-pixel(x, y); }
                         }
                         if root.show-samples-in-viewer && !root.samples-visible: welcome := Rectangle {
                             background: Desk.frame;
@@ -5212,29 +4849,6 @@ export component Workspace inherits Window {
                             accessible-role: groupbox;
                             accessible-label: "\{root.quality-highlight.title}. \{root.quality-highlight.place}";
                         }
-                        if root.inspecting-source && !root.retouch-active: Rectangle {
-                            x: canvas.width;
-                            width: 1px;
-                            height: parent.height;
-                            background: Desk.divider;
-                        }
-                        if root.inspecting-source && !root.retouch-active: InspectedSource {
-                            compact: root.compact;
-                            x: canvas.width + 1px;
-                            width: parent.width - self.x;
-                            height: parent.height;
-                            photo: root.inspect-preview;
-                            frame: root.inspect-frame;
-                            caption: root.inspect-caption;
-                            preview-label: root.inspect-preview-label;
-                            source-x: root.inspect-x;
-                            source-y: root.inspect-y;
-                            follow-stack: !canvas.fit-mode;
-                            stack-zoom: canvas.zoom;
-                            stack-center-x: canvas.center-x;
-                            stack-center-y: canvas.center-y;
-                            preview-transform: root.inspect-preview-transform;
-                        }
                         Rectangle {
                             visible: root.retouch-active;
                             x: 0px;
@@ -5301,7 +4915,7 @@ export component Workspace inherits Window {
                         }
                         if root.retouch-active && root.retouch-dirty: Rectangle {
                             x: parent.width - self.width - 8px;
-                            y: canvas.pane-width < self.width + 90px ? parent.height - self.height - 8px : 8px;
+                            y: canvas.pane-width < self.width + 90px ? 36px : 8px;
                             width: unsaved.preferred-width + 14px;
                             height: unsaved.preferred-height + 8px;
                             background: Desk.pane;
@@ -5309,6 +4923,14 @@ export component Workspace inherits Window {
                                 text: "Unsaved edits";
                                 accessible-id: "retouch.dirty";
                             }
+                        }
+                        if root.has-preview && !root.dock-zoom: ZoomControls {
+                            x: parent.width - self.width - (root.compact ? 4px : 12px);
+                            y: parent.height - self.height - (root.compact ? 4px : 12px);
+                            compact: root.compact;
+                            fit-only: root.fit-live;
+                            percentage: root.retouch-active && canvas.width >= 300px ? round(canvas.zoom * 100) : 0;
+                            activate(action) => { canvas.zoom-command(action); }
                         }
                         if !root.compact && root.result-controls-visible && !root.retouch-active: ResultViews {
                             x: max(0px, parent.width - self.width - 12px);
@@ -5338,13 +4960,13 @@ export component Workspace inherits Window {
 
                     if !root.retouch-active && (root.frames.length > 0 || root.selected-result >= 0): Rectangle {
                         property <bool> wiggle: root.compact && root.result-controls-visible && root.result-view == 2;
-                        height: self.wiggle ? 46px : root.compact ? 34px : SharedUi.viewer-status-height * 1px;
+                        height: self.wiggle || root.dock-zoom ? 46px : root.compact ? 36px : SharedUi.viewer-status-height * 1px;
                         background: Desk.pane;
                         Rule { width: parent.width; y: 0px; }
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            spacing: 8px;
+                            padding-left: root.compact ? 4px : 12px;
+                            padding-right: root.compact ? 4px : 12px;
+                            spacing: root.compact ? 4px : 8px;
                             if parent.wiggle: HorizontalLayout {
                                 spacing: 10px;
                                 WiggleParameter {
@@ -5376,8 +4998,7 @@ export component Workspace inherits Window {
                                 color: Desk.secondary;
                                 text: root.showing-quality-region ? "\{root.quality-highlight.title} · \{root.quality-highlight.place}"
                                     : root.live-mode == "" ? (root.showing-hover ? "Hover preview · \{root.viewed-source-name}"
-                                    : root.selected-source >= 0 ? "Source · \{root.viewed-source-name}"
-                                    : root.selected-result-method != "" ? "\{root.selected-result-method} stack" : "")
+                                    : root.selected-source >= 0 ? "Source · \{root.viewed-source-name}" : "")
                                     : root.live-mode == "follow" && !root.showing-live ? SharedUi.text-waiting-preview
                                     : root.live-mode == "inspect" && root.showing-source ? "Pinned · \{root.viewed-source-name}"
                                     : root.fit-live ? "\{root.live-caption} · \{SharedUi.text-fit-only}" : root.live-caption;
@@ -5390,11 +5011,17 @@ export component Workspace inherits Window {
                                 accessible-label: self.text;
                                 color: Desk.secondary;
                             }
+                            if root.dock-zoom && root.has-preview: ZoomControls {
+                                compact: true;
+                                cross-axis-self-alignment: center;
+                                activate(action) => { canvas.zoom-command(action); }
+                            }
                             if !parent.wiggle && root.result-controls-visible && !root.showing-source && root.quality-frames.length > 0: QualityReview {
                                 property <int> return-focus: root.focus-return-serial;
                                 init => { if root.return-focus-to("quality.open") { self.focus-command(); } }
                                 changed return-focus => { if root.return-focus-to("quality.open") { self.focus-command(); } }
-                                height: 29px;
+                                height: 30px;
+                                cross-axis-self-alignment: center;
                                 frames: root.quality-frames;
                                 regions: root.quality-regions;
                                 findings: root.quality-count;
@@ -5422,6 +5049,7 @@ export component Workspace inherits Window {
                             }
                             if root.live-mode != "" && (root.live-mode != "follow" || root.showing-live): ViewCommand {
                                 height: 30px;
+                                cross-axis-self-alignment: center;
                                 text: root.live-action-label;
                                 primary: root.live-finished;
                                 accessible-id: "viewer.live-action";
@@ -5431,7 +5059,7 @@ export component Workspace inherits Window {
                     }
                 }
                 Rectangle {
-                    visible: !work-area.compact-files && !root.panel-hidden;
+                    visible: !root.panel-hidden;
                     x: root.stacked-panes ? 0px : parent.width - work-area.inspector-width - 1px;
                     y: root.stacked-panes ? work-area.viewer-height - 1px : 0px;
                     width: root.stacked-panes ? parent.width : 1px;
@@ -5439,7 +5067,7 @@ export component Workspace inherits Window {
                     background: Desk.divider;
                 }
                 Rectangle {
-                    visible: !root.retouch-active && !work-area.compact-files && !root.panel-hidden;
+                    visible: !root.retouch-active && !root.panel-hidden;
                     x: root.stacked-panes ? 0px : parent.width - work-area.inspector-width;
                     y: root.stacked-panes ? work-area.viewer-height : 0px;
                     width: work-area.inspector-width;
@@ -5683,16 +5311,15 @@ export component Workspace inherits Window {
                                         spacing: 2px;
                                         HorizontalLayout {
                                             spacing: 4px;
-                                            result-tab := Rectangle {
-                                                property <bool> selected: result.image >= 0 && root.selected-result == result.image;
+                                            result-tab := TabSurface {
+                                                selected: result.image >= 0 && root.selected-result == result.image;
                                                 accessible-role: groupbox;
                                                 accessible-id: "\{stable-id}.tab";
                                                 accessible-label: label;
-                                                border-radius: 4px;
-                                                background: self.selected ? Desk.field : transparent;
+                                                hovered: result-title.hovered || result-close.hovered;
                                                 horizontal-stretch: 1;
                                                 HorizontalLayout {
-                                                    TabTitle {
+                                                    result-title := TabTitle {
                                                         property <int> return-focus: root.focus-return-serial;
                                                         init => { if root.return-focus-to(stable-id) { self.focus-command(); } }
                                                         changed return-focus => { if root.return-focus-to(stable-id) { self.focus-command(); } }
@@ -5717,23 +5344,15 @@ export component Workspace inherits Window {
                                                         horizontal-stretch: 1;
                                                         clicked => { root.select-result(result.image); }
                                                     }
-                                                    ViewCommand {
+                                                    result-close := TabClose {
                                                         property <int> return-focus: root.focus-return-serial;
                                                         init => { if root.return-focus-to(self.accessible-id) { self.focus-command(); } }
                                                         changed return-focus => { if root.return-focus-to(self.accessible-id) { self.focus-command(); } }
-                                                        glyph: Glyph.close;
-                                                        flat: true;
                                                         accessible-id: "\{stable-id}.delete";
                                                         accessible-label: "Delete \{label}";
                                                         enabled: root.can-switch-project;
                                                         clicked => { root.request-result-action("delete-result", index, label); }
                                                     }
-                                                }
-                                                if result-tab.selected: Rectangle {
-                                                    y: parent.height - self.height;
-                                                    width: parent.width;
-                                                    height: 2px;
-                                                    background: Desk.accent;
                                                 }
                                             }
                                             ViewCommand {
@@ -6017,7 +5636,7 @@ export component Workspace inherits Window {
                                 let index = root.failed-source;
                                 let retry = root.included-count > 2;
                                 root.error-message = "";
-                                root.edit-source-order("toggle", index);
+                                root.exclude-failed-source(index);
                                 if retry && root.can-stack-all { root.stack(); }
                             }
                         }
@@ -6077,7 +5696,7 @@ export component Workspace inherits Window {
         // Keep the scroll position when Retouch or another page hides the rail.
         source-strip := SourceStrip {
             visible: root.show-source-strip && (!root.compact || root.frames.length > 0)
-                && !(root.landscape && (root.sidebar-visible || root.error-message != ""));
+                && !(root.landscape && root.error-message != "");
             compact: root.compact;
             short: root.landscape || (root.compact && root.browser-height < 620);
             frames: root.frames;
@@ -6089,14 +5708,12 @@ export component Workspace inherits Window {
             included-count: root.included-count;
             working-index: root.working-frame;
             follow-working: root.live-mode == "follow";
-            list-open: root.sidebar-visible;
             select-frame(index, shift, toggle) => { root.select-source(index, shift, toggle); }
             preview-frame(index, inside) => {
                 root.preview-frame(index, inside);
             }
             frame-menu(index) => { root.source-menu(index); }
             move-selection(step, shift, toggle) => { root.change-source(step, shift, toggle); }
-            toggle-list => { root.sidebar-visible = !root.sidebar-visible; }
         }
         repair-rail := RetouchSourceRail {
             visible: root.retouch-active && root.page == "workspace";

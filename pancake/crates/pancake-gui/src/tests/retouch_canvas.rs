@@ -25,7 +25,7 @@ struct Pair {
     row: usize,
 }
 
-/// Find matching probes from actual image bounds, independent of toolbar and sidebar sizes.
+/// Find matching probes from actual image bounds, independent of workspace layout.
 ///
 /// # Errors
 /// Returns a missing binding or a missing photo.

@@ -16,10 +16,10 @@ identity.
   for unfamiliar symbols and expose names and shortcuts to assistive
   technology.
 - In Pancake Stacker, place the stack inspector beside the preview and put
-  the stack action at its bottom. Keep retained results and the source list
-  accessible. Open export options close to the named result, with the
-  preview still visible. Show the artifact, resolved filename, destination,
-  and effective precision before the export confirmation. Use the same
+  the stack action at its bottom. Keep retained results and the filmstrip
+  accessible. Group zoom controls in the viewer. Open export options close
+  to the named result, with the preview still visible. Show the artifact, resolved
+  filename, destination, and effective precision before the export confirmation. Use the same
   control styles for Preferences, About, and export options.
 - In Stackroom, align the selected source image and stacker output on the
   same matte. Put the reference first in the filmstrip and let reviewers hold
@@ -109,7 +109,7 @@ accent for actions and states.
   controls with spacing and alignment. Avoid applying a heavy border to each
   section.
 - Draw small consistent line icons for open, source frames, stack,
-  source inspection, crop, zoom, and export. A stack of offset outlines is the
+  crop, zoom, and export. A stack of offset outlines is the
   workspace motif. Use existing platform icons when a control is host owned.
 - Give focus a visible outline distinct from a selection fill. Give the
   current frame a clear border and its index. Keep thumbnails in capture

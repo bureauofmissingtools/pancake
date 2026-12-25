@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use pancake_workspace::presentation::{thumbnail_bands, thumbnail_rows};
@@ -118,17 +118,6 @@ impl Filmstrip {
         index: i32,
     ) -> Result<(), Box<dyn Error>> {
         self.viewer.hover(window, index, &self.paths, self.viewport)
-    }
-
-    /// Decode the currently inspected original, coalescing superseded hover requests.
-    /// # Errors
-    /// Returns a preview queue error.
-    pub(super) fn inspect(
-        &self,
-        result: i32,
-        frame: Option<(i32, &Path)>,
-    ) -> Result<(), &'static str> {
-        self.viewer.inspect(result, frame, self.viewport)
     }
 
     /// Physical canvas size shared by source and result previews.

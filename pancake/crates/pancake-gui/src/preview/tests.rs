@@ -146,11 +146,7 @@ fn prepared_frame_keeps_physical_fit_and_original_geometry() -> Result<(), Strin
     let viewport = [1826, 960];
     let prepared =
         super::PreviewRaster::new(&frame, pancake::preview::Quality::Fit(viewport))?.prepare(None);
-    if !prepared.fits(viewport)
-        || prepared.fits([1826, 961])
-        || prepared.covers(viewport)
-        || prepared.pixels() != 1_382_400
-    {
+    if !prepared.fits(viewport) || prepared.fits([1826, 961]) || prepared.pixels() != 1_382_400 {
         return Err("Prepared preview used the wrong physical extent".into());
     }
     let photo = prepared.into_preview()?;

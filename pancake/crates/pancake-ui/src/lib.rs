@@ -11,7 +11,7 @@ mod tests;
 pub use appearance::{Accent, contrast};
 pub use selection::{
     PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_PIXELS, SourceSelection, THUMBNAIL_GROUP, follow_start,
-    move_sources, neighboring_sources, prefetch_sources, source_step, thumbnail_band,
+    neighboring_sources, prefetch_sources, source_step, thumbnail_band,
 };
 pub use viewer::{covers_fit, covers_viewport, fit_scale, live_preview_ready};
 pub use workflow::{

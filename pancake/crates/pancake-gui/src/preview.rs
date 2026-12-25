@@ -249,12 +249,6 @@ impl Prepared {
         pancake_ui::covers_fit(w, h, columns, rows, width, height)
     }
 
-    /// Linked inspection requires full pane coverage.
-    pub(super) fn covers(&self, viewport: [u32; 2]) -> bool {
-        let (size, native) = self.sizes();
-        covers(size, native, viewport)
-    }
-
     /// Both storage types consume four bytes per physical pixel.
     pub(super) fn pixels(&self) -> u64 {
         let ([width, height], _) = self.sizes();

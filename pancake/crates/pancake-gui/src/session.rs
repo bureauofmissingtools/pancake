@@ -74,7 +74,7 @@ struct Session {
     previews: Cache,
     /// Bounded indexed filmstrip, decoded independently of the result viewer.
     filmstrip: Filmstrip,
-    /// Source selection shared by the filmstrip and the source list.
+    /// Filmstrip selection used for stacking a subset.
     source_selection: Selection,
     /// User transition awaiting an explicit confirmation.
     pending: Option<Transition>,
@@ -288,9 +288,6 @@ impl Session {
         let result = self.results.get(index).ok_or("Result no longer exists.")?;
         let canvas = result.stack.canvas();
         let crop = result.stack.crop();
-        let method = &contract::load()?
-            .method(result.stack.settings().method)?
-            .label;
         let geometry = Geometry {
             width: u32::try_from(crop.width())?,
             height: u32::try_from(crop.height())?,
@@ -301,7 +298,7 @@ impl Session {
             depth_bytes: u64::from(result.stack.has_depth()),
             inspection_bytes: u64::try_from(result.stack.source_inspection_bytes())?,
         };
-        view::result(window, index, method, geometry)?;
+        view::result(window, index, geometry)?;
         view::alignment(window, Some(result.stack.frame_review()), |frame| {
             result.stack.sources().get(frame).map(|path| {
                 path.file_name()
@@ -391,7 +388,6 @@ impl Session {
                 Err(error) => return self.stack_failed(window, Box::new(error)),
             };
             self.cpu_retry = None;
-            let review = result.frame_review();
             let index = match projects::retain(self, result) {
                 Ok(index) => index,
                 Err(error) => {
@@ -399,7 +395,6 @@ impl Session {
                 }
             };
             self.refresh_lists(window)?;
-            view::frame_review(window, &review, &self.processing_indices)?;
             if !self
                 .live
                 .as_mut()
@@ -866,18 +861,15 @@ fn register_workspace_actions(
         ("request-recents", gallery::request),
         ("import-folder", import_folder),
         ("remove-sources", remove_sources),
-        ("remove-selected-sources", remove_selected_sources),
-        ("toggle-all-sources", toggle_all_sources),
         ("stack", start),
         ("stack-selected", projects::stack_selected),
-        ("edit-source-order", edit_source_order),
+        ("exclude-failed-source", exclude_failed_source),
         ("retry-cpu", retry_cpu),
         ("live-view-action", live_view_action),
         ("desktop-action-ready", Session::receive_desktop_action),
         ("pause", pause),
         ("resume", resume),
         ("cancel", cancel),
-        ("inspect-pixel", inspect_pixel),
         ("close-request", close),
         ("close-all-request", close_all),
         ("preview-sponsor", preview_sponsor),
@@ -1030,26 +1022,13 @@ fn resize_previews(session: &mut Session, window: &ComponentInstance) -> UiResul
         return Ok(());
     }
     let viewport = session.filmstrip.viewport();
-    if let Some(index) = session.selected {
-        if !result_preview_covers(window, viewport)? {
-            if value::<i32>(window, "result-view")? == 1_i32 {
-                session.show_depth_preview(window, index)?;
-            } else {
-                session.show_stacked_preview(window, index)?;
-            }
-        }
-        if value::<bool>(window, "inspecting-source")? {
-            let frame: i32 = value(window, "inspect-frame")?;
-            if let Ok(source) = usize::try_from(frame)
-                && let Some(path) = session
-                    .results
-                    .get(index)
-                    .and_then(|entry| entry.stack.sources().get(source))
-            {
-                session
-                    .filmstrip
-                    .inspect(i32::try_from(index)?, Some((frame, path)))?;
-            }
+    if let Some(index) = session.selected
+        && !result_preview_covers(window, viewport)?
+    {
+        if value::<i32>(window, "result-view")? == 1_i32 {
+            session.show_depth_preview(window, index)?;
+        } else {
+            session.show_stacked_preview(window, index)?;
         }
     }
     Ok(())
@@ -1236,30 +1215,6 @@ fn remove_sources(session: &mut Session, window: &ComponentInstance, args: &[Val
     after_source_removal(session, window, before)
 }
 
-/// Remove exactly the frames in the shared selection.
-/// # Errors
-/// Returns a stale selection or preview binding error.
-fn remove_selected_sources(
-    session: &mut Session,
-    window: &ComponentInstance,
-    _: &[Value],
-) -> UiResult {
-    let indices = session.source_selection.indices();
-    if indices.is_empty() {
-        return Ok(());
-    }
-    let before = projects::source_edit_before(session)?;
-    session.sources.remove_selected(indices)?;
-    after_source_removal(session, window, before)
-}
-
-/// Toggle all sources without changing the viewed frame.
-/// # Errors
-/// Returns a selection count or workspace binding error.
-fn toggle_all_sources(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
-    session.source_selection.toggle_all(window)
-}
-
 /// Rebind shifted ordinals and show the first remaining source, if any.
 /// # Errors
 /// Returns a decoder coordination or workspace binding error.
@@ -1303,36 +1258,16 @@ fn start(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiRe
     projects::start(session, window)
 }
 
-/// Rebind order and inclusion together so the same path keeps its membership.
+/// Keep a failed original in the filmstrip while excluding it from the retry.
 /// # Errors
 /// Returns a stale frame or failed display binding.
-fn edit_source_order(
+fn exclude_failed_source(
     session: &mut Session,
     window: &ComponentInstance,
     args: &[Value],
 ) -> UiResult {
-    let [action, index] = args else {
-        return Err("Invalid frame command.".into());
-    };
-    let action = SharedString::try_from(action.clone()).map_err(|_| "Invalid frame action.")?;
-    let index = ordinal(Some(index))?;
     let before = projects::source_edit_before(session)?;
-    let selected = session.source_selection.indices();
-    match action.as_str() {
-        "toggle" => session.sources.toggle(index)?,
-        "include-selected" | "exclude-selected" => {
-            session
-                .sources
-                .set_included(selected, action == "include-selected")?;
-        }
-        _ => {
-            let (focus, selected) = session.sources.reorder(&action, index, selected)?;
-            session.refresh_lists(window)?;
-            session.source_selection.replace(window, selected)?;
-            session.filmstrip.focus(window, focus)?;
-            session.show_focused_source(window)?;
-        }
-    }
+    session.sources.exclude(ordinal(args.first())?)?;
     view::source_membership(window, session.sources.membership())?;
     projects::commit_source_edit(session, window, before)
 }
@@ -1445,52 +1380,6 @@ fn resume(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult
 fn cancel(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult {
     if let Some(generation) = session.generation {
         let _accepted = session.worker.cancel(generation)?;
-    }
-    Ok(())
-}
-
-/// Resolve one canvas pixel and decode its original only when the winning frame changes.
-/// # Errors
-/// Returns an invalid coordinate, source ordinal, or workspace binding.
-fn inspect_pixel(session: &mut Session, window: &ComponentInstance, args: &[Value]) -> UiResult {
-    let point = view::inspection_point(args)?;
-    let Some(index) = session.selected else {
-        return view::clear_inspect_sample(window);
-    };
-    let result = session.results.get(index).ok_or("No result is selected.")?;
-    let inspected = if value::<bool>(window, "inspecting-source")?
-        && let Some(point) = point
-    {
-        let stack = result.stack.load()?;
-        let sample = stack.source_at(point);
-        session.resident_result = Some(stack);
-        sample
-    } else {
-        None
-    };
-    let Some(sample) = inspected else {
-        session.filmstrip.inspect(i32::try_from(index)?, None)?;
-        return view::clear_inspect_sample(window);
-    };
-    let path = result
-        .stack
-        .sources()
-        .get(sample.frame)
-        .ok_or("The source frame is unavailable.")?;
-    let name = path
-        .file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy();
-    let transform = result
-        .stack
-        .load()?
-        .source_mapping(sample.frame)
-        .ok_or("The source transform is unavailable.")?;
-    if view::inspect_sample(window, &name, sample, transform)? {
-        session.filmstrip.inspect(
-            i32::try_from(index)?,
-            Some((i32::try_from(sample.frame)?, path)),
-        )?;
     }
     Ok(())
 }

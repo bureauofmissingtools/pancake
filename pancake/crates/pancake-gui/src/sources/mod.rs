@@ -6,7 +6,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use pancake::config::order_source_paths;
-use pancake_ui::move_sources;
 use pancake_workspace::presentation::FolderSkips;
 
 mod exports;
@@ -46,7 +45,7 @@ impl Sources {
         }
     }
 
-    /// Source order visible in the sidebar and chosen for a stack.
+    /// Source order shown in the filmstrip and chosen for a stack.
     #[must_use]
     pub fn paths(&self) -> &[PathBuf] {
         &self.files
@@ -123,31 +122,6 @@ impl Sources {
         Ok(())
     }
 
-    /// Remove a set of visible ordinals in a single pass.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a stale ordinal before changing any source.
-    pub fn remove_selected(&mut self, indices: &BTreeSet<usize>) -> Result<(), String> {
-        if indices
-            .last()
-            .is_some_and(|&index| index >= self.files.len())
-        {
-            return Err("The source selection changed.".into());
-        }
-        let mut index = 0_usize;
-        self.files.retain(|_| {
-            let keep = !indices.contains(&index);
-            index = index.saturating_add(1);
-            keep
-        });
-        self.excluded.retain(|path| self.files.contains(path));
-        if !self.manual_order {
-            order_source_paths(&mut self.files);
-        }
-        Ok(())
-    }
-
     /// Return which visible originals are admitted to the next job.
     #[must_use]
     pub fn membership(&self) -> Vec<bool> {
@@ -157,52 +131,16 @@ impl Sources {
             .collect()
     }
 
-    /// Toggle an original's inclusion in the next stack.
+    /// Exclude a failed original from the next stack.
     /// # Errors
     /// Returns a stale source.
-    pub fn toggle(&mut self, index: usize) -> Result<(), String> {
+    pub fn exclude(&mut self, index: usize) -> Result<(), String> {
         let path = self
             .files
             .get(index)
             .ok_or("The source selection changed.")?;
-        if !self.excluded.remove(path) {
-            let _new = self.excluded.insert(path.clone());
-        }
+        let _new = self.excluded.insert(path.clone());
         Ok(())
-    }
-
-    /// Include or exclude all selected originals without changing their order.
-    /// # Errors
-    /// Returns a stale source before changing any inclusion flags.
-    pub fn set_included(&mut self, indices: &BTreeSet<usize>, include: bool) -> Result<(), String> {
-        if indices
-            .last()
-            .is_some_and(|&index| index >= self.files.len())
-        {
-            return Err("The source selection changed.".into());
-        }
-        for path in indices.iter().filter_map(|&index| self.files.get(index)) {
-            if include {
-                let _removed = self.excluded.remove(path);
-            } else {
-                let _inserted = self.excluded.insert(path.clone());
-            }
-        }
-        Ok(())
-    }
-
-    /// Change the processing order while preserving the viewed source and selection.
-    /// # Errors
-    /// Returns an invalid command or stale source.
-    pub fn reorder(
-        &mut self,
-        action: &str,
-        index: usize,
-        selected: &BTreeSet<usize>,
-    ) -> Result<(usize, BTreeSet<usize>), String> {
-        let adjusted = move_sources(&mut self.files, action, index, selected)?;
-        self.manual_order = true;
-        Ok(adjusted)
     }
 }
 
