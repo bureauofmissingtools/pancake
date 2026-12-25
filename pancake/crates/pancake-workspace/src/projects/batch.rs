@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use pancake::project::{Batch, Phase, SkippedBracket, Tab};
 use serde_json::Value as Json;
 use slint::{ModelRc, SharedString, VecModel};
-use slint_interpreter::ComponentInstance;
+use slint_interpreter::{ComponentInstance, Value};
 
 use super::row;
 use crate::{
@@ -61,10 +61,7 @@ impl BatchView {
     pub fn toggle(&mut self, batch: &Batch, id: u32) {
         if let Some(draft) = &mut self.draft
             && draft.candidates.contains(&id)
-            && batch
-                .tabs()
-                .iter()
-                .any(|tab| tab.id == id && available(tab, batch))
+            && batch.ready_tabs().any(|tab| tab.id == id)
             && !draft.selected.remove(&id)
         {
             let _selected = draft.selected.insert(id);
@@ -83,14 +80,9 @@ impl BatchView {
         let draft = self.draft.as_ref().ok_or("Choose the projects to stack.")?;
         let mut staged = batch.clone();
         let mut count = 0_usize;
-        for id in &draft.candidates {
-            if draft.selected.contains(id)
-                && batch
-                    .tabs()
-                    .iter()
-                    .any(|tab| tab.id == *id && available(tab, batch))
-            {
-                let _job = staged.enqueue(*id)?;
+        for tab in batch.ready_tabs() {
+            if draft.selected.contains(&tab.id) {
+                let _job = staged.enqueue(tab.id)?;
                 count = count.saturating_add(1);
             }
         }
@@ -117,45 +109,33 @@ impl BatchView {
         let mut candidates = Vec::new();
         let mut skipped = Vec::new();
         let mut selected = 0_i32;
+        let mut ready = 0_i32;
         if let Some(draft) = &self.draft {
-            let contract = contract::load()?;
             for id in &draft.candidates {
                 let Some(tab) = batch.tabs().iter().find(|tab| tab.id == *id) else {
                     continue;
                 };
-                let pending = batch.pending(*id);
-                let recipe = &tab.document.recipe;
-                let error = recipe.validate_stack().err();
-                let enabled = !pending && error.is_none();
-                let checked = enabled && draft.selected.contains(id);
-                selected = selected.saturating_add(i32::from(checked));
-                let method = contract.method(recipe.settings.method)?;
-                let label = if pending {
-                    "Already waiting or running".to_owned()
+                let error = if batch.pending(*id) {
+                    Some("Already waiting or running".to_owned())
                 } else {
-                    error.unwrap_or_else(|| {
-                        format!(
-                            "{} frames · {}",
-                            recipe.included_paths().count(),
-                            method.label
-                        )
-                    })
+                    tab.document.recipe.validate_stack().err()
                 };
-                candidates.push(row([
-                    ("id", i32::try_from(*id)?.into()),
-                    (
-                        "title",
-                        SharedString::from(tab.document.name.as_str()).into(),
-                    ),
-                    ("detail", SharedString::from(label).into()),
-                    ("checked", checked.into()),
-                    ("enabled", enabled.into()),
-                ]));
+                let checked = error.is_none() && draft.selected.contains(id);
+                selected = selected.saturating_add(i32::from(checked));
+                candidates.push(candidate(tab, checked, error)?);
             }
             skipped.extend(draft.skipped.iter().map(|entry| {
                 SharedString::from(format!("{} · {}", entry.folder.display(), entry.reason))
             }));
+        } else {
+            for tab in batch.ready_tabs() {
+                ready = ready.saturating_add(1);
+                if batch.jobs().is_empty() {
+                    candidates.push(candidate(tab, false, None)?);
+                }
+            }
         }
+        window.set_property("batch-ready-tabs", ready.into())?;
         window.set_property("batch-choosing", self.draft.is_some().into())?;
         window.set_property("batch-selected", selected.into())?;
         window.set_property(
@@ -258,6 +238,34 @@ impl BatchView {
     }
 }
 
+/// Describe the same bracket in the quick preview and manual selection.
+/// # Errors
+/// Returns an unknown method or an unrepresentable project identity.
+fn candidate(tab: &Tab, checked: bool, error: Option<String>) -> UiResult<Value> {
+    let recipe = &tab.document.recipe;
+    let enabled = error.is_none();
+    let detail = if let Some(message) = error {
+        message
+    } else {
+        let method = contract::load()?.method(recipe.settings.method)?;
+        format!(
+            "{} frames · {}",
+            recipe.included_paths().count(),
+            method.label
+        )
+    };
+    Ok(row([
+        ("id", i32::try_from(tab.id)?.into()),
+        (
+            "title",
+            SharedString::from(tab.document.name.as_str()).into(),
+        ),
+        ("detail", SharedString::from(detail).into()),
+        ("checked", checked.into()),
+        ("enabled", enabled.into()),
+    ]))
+}
+
 /// Clear the previous job's meter before a new background job begins.
 /// # Errors
 /// Returns a workspace binding error.
@@ -294,9 +302,4 @@ fn findings(count: usize) -> String {
         1 => "1 frame with warnings".into(),
         _ => format!("{count} frames with warnings"),
     }
-}
-
-/// Admit only a valid project without another waiting or running stack.
-fn available(tab: &Tab, batch: &Batch) -> bool {
-    !batch.pending(tab.id) && tab.document.recipe.validate_stack().is_ok()
 }

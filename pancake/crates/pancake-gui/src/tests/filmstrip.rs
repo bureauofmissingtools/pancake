@@ -1892,3 +1892,67 @@ fn retouch_native_pointer_selection_tracks_the_latest_click() -> Result<(), Box<
         Ok(())
     })
 }
+
+/// Start all ready tabs directly while an empty tab stays selected.
+/// # Errors
+/// Returns a workspace, persistence or background admission failure.
+#[test]
+fn batch_stacks_open_tabs_without_switching_projects() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        use pancake::project::{Batch, Phase, Project, Recipe, read_document};
+
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let _events = preview_events(Offscreen(Rc::downgrade(&adapter), None))?;
+        let profile = tempfile::tempdir()?;
+        let state = profile.path().join("stack-session.json");
+        let mut batch = Batch::default();
+        let recipe = Recipe::new(
+            fixtures(profile.path())?,
+            pancake::config::JobSettings::default(),
+        );
+        let first = batch.open(Project::new("Fern", recipe))?;
+        std::fs::write(&state, batch.encode()?)?;
+        let workspace = open(&adapter, profile.path())?;
+        let command = |action: &str| {
+            workspace.invoke(
+                "project-command",
+                &[Value::String(action.into()), 0_i32.into()],
+            )
+        };
+        drop(command("new")?);
+        let before = Batch::decode(&read_document(&state)?)?;
+        workspace.set_property("batch-visible", true.into())?;
+        let _painted = render(&adapter)?;
+        if workspace.get_property("batch-ready-tabs")? != Value::from(2_i32) {
+            return Err("The empty tab should not count as a ready stack.".into());
+        }
+        let Value::Model(preview) = workspace.get_property("batch-candidates")? else {
+            return Err("Missing open tab preview.".into());
+        };
+        if preview.row_count() != 2
+            || workspace.get_property("batch-choosing")? != Value::Bool(false)
+        {
+            return Err("Preview only ready stacks without entering manual selection.".into());
+        }
+        drop(command("batch-stack-open")?);
+        let current = Batch::decode(&read_document(&state)?)?;
+        let [running, waiting] = current.jobs() else {
+            return Err("Expected a separate submission for each ready tab.".into());
+        };
+        if running.project != first
+            || !running.interrupted
+            || waiting.interrupted
+            || waiting.phase != Phase::Waiting
+            || Some(waiting.project) != before.tabs().get(1).map(|tab| tab.id)
+            || current.active() != before.active()
+            || workspace.get_property("batch-busy")? != Value::Bool(true)
+        {
+            return Err(
+                "Stacking open tabs must start in tab order and preserve selection.".into(),
+            );
+        }
+        drop(command("batch-stop")?);
+        workspace.hide()?;
+        Ok(())
+    })
+}

@@ -46,16 +46,20 @@ pub(super) fn command(
             .desk
             .toggle(&session.projects.profile.batch, id),
         "batch-back" => session.projects.desk.dismiss(),
-        "batch-start" | "batch-stage" => {
+        "batch-start" | "batch-stage" | "batch-stack-open" => {
             if session.projects.background.is_some() {
                 return Ok(());
             }
             sync(session, window)?;
-            session
-                .projects
-                .desk
-                .submit(&mut session.projects.profile.batch)?;
-            if action == "batch-start" {
+            if action == "batch-stack-open" {
+                session.projects.profile.batch.enqueue_open_tabs()?;
+            } else {
+                session
+                    .projects
+                    .desk
+                    .submit(&mut session.projects.profile.batch)?;
+            }
+            if action != "batch-stage" {
                 return resume(session, window);
             }
             session.projects.stage_write = Some(next_write(session)?);

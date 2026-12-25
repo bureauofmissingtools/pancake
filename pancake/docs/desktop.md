@@ -58,10 +58,19 @@ the underlying error and copy it for a bug report.
 
 Choose **File → New stack** or **+** beside the tabs to open a blank bracket. Each tab keeps its own photos, settings, and results. Use **×** to close a tab.
 
-Choose **File → Import bracket folders…** and pick a parent folder with one
+To stack your open tabs, open **Batch** and click **Stack all 3 tabs** (the
+count follows your tabs). Each tab becomes a separate stack with its own
+included frames and settings. You can stay on the tab you're viewing.
+
+**Stack 2 of 3 tabs** means one tab isn't ready. Use **Choose projects…**
+to review the brackets or select a subset. Empty tabs are skipped. If jobs
+are waiting, **Add 2 tabs and resume** runs the waiting jobs first, then the
+new stacks in tab order. A waiting tab won't be queued twice.
+
+To start from folders, choose **File → Import bracket folders…** and pick a parent folder with one
 subfolder per focus sweep. The **Batch** inspector opens with the imported
 stacks selected and explains which folders were skipped. Uncheck any stacks
-you want to leave out. To use existing tabs, open **Batch → Choose projects…**.
+you want to leave out.
 
 Click **Stack 3 projects** (or the count shown) to start, or **Save for later**
 to stage the selection. Batch checks the included photos as it processes each

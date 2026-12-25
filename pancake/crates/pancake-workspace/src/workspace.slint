@@ -1630,6 +1630,8 @@ component BatchInspector inherits VerticalLayout {
     in property <string> save-status;
     in property <int> selected;
     in property <int> waiting;
+    in property <int> ready-tabs;
+    in property <int> open-tabs;
     in property <int> deliverable;
     in property <int> focus-return-serial;
     in property <string> focus-return-id;
@@ -1663,19 +1665,27 @@ component BatchInspector inherits VerticalLayout {
             padding-right: 12px;
             spacing: 6px;
             alignment: start;
-            if root.choosing: SectionLabel { text: "Choose stacks"; }
-            if root.choosing: DeskText {
-                text: root.candidates.length > 0
-                    ? "Each project is one stack. Pancake processes them in order."
-                    : "No brackets are available. Import bracket folders to begin.";
-                wrap: word-wrap;
-                color: Desk.secondary;
-            }
-            if root.choosing: VerticalLayout {
+            if root.choosing || root.jobs.length == 0: VerticalLayout {
                 spacing: 6px;
+                SectionLabel {
+                    text: root.choosing ? "Choose stacks" : root.ready-tabs > 0 ? "Ready to stack" : "Stack several projects";
+                }
+                DeskText {
+                    text: root.candidates.length > 0
+                        ? "Each tab runs in order with its own settings."
+                        : "Open at least two frames per tab, or import a folder with one subfolder per stack.";
+                    wrap: word-wrap;
+                    color: Desk.secondary;
+                }
                 for candidate in root.candidates: VerticalLayout {
                     spacing: 2px;
-                    DeskCheck {
+                    if !root.choosing: DeskText {
+                        text: candidate.title;
+                        font-weight: 600;
+                        overflow: elide;
+                        accessible-id: "batch.preview.\{candidate.id}";
+                    }
+                    if root.choosing: DeskCheck {
                         text: candidate.title;
                         checked: candidate.checked;
                         enabled: candidate.enabled && root.editable;
@@ -1698,24 +1708,9 @@ component BatchInspector inherits VerticalLayout {
                     color: Desk.secondary;
                     accessible-id: "batch.skipped.\{index}";
                 }
-                if root.candidates.length == 0: ViewCommand {
+                if !root.choosing || root.candidates.length == 0: ViewCommand {
                     text: "Import bracket folders…";
-                    enabled: root.editable;
-                    accessible-id: "batch.import";
-                    clicked => { root.command("import", 0); }
-                }
-            }
-            if !root.choosing && root.jobs.length == 0: VerticalLayout {
-                spacing: 6px;
-                SectionLabel { text: "Stack several projects"; }
-                DeskText {
-                    text: "Import a folder with one subfolder per stack, or choose from your open projects.";
-                    wrap: word-wrap;
-                    color: Desk.secondary;
-                }
-                ViewCommand {
-                    text: "Import bracket folders…";
-                    primary: true;
+                    primary: !root.choosing && root.ready-tabs == 0;
                     enabled: root.editable;
                     accessible-id: "batch.import";
                     clicked => { root.command("import", 0); }
@@ -1842,6 +1837,19 @@ component BatchInspector inherits VerticalLayout {
                 primary: true;
                 enabled: root.can-start;
                 clicked => { root.command("batch-resume", 0); }
+            }
+            if !root.busy && root.ready-tabs > 0: ViewCommand {
+                text: root.waiting > 0
+                    ? (root.ready-tabs == 1 ? "Add 1 tab and resume" : "Add \{root.ready-tabs} tabs and resume")
+                    : root.ready-tabs < root.open-tabs ? "Stack \{root.ready-tabs} of \{root.open-tabs} tabs"
+                    : root.ready-tabs == 1 ? "Stack 1 open tab" : "Stack all \{root.ready-tabs} tabs";
+                accessible-id: "batch.stack_open";
+                accessible-description: root.waiting > 0
+                    ? "Resume waiting stacks first, then stack the remaining ready tabs in order."
+                    : "Stack each ready tab in order with its own settings.";
+                primary: root.waiting == 0 && root.deliverable == 0;
+                enabled: root.can-start;
+                clicked => { root.command("batch-stack-open", 0); }
             }
             if !root.busy: ViewCommand {
                 text: "Choose projects…";
@@ -3705,6 +3713,7 @@ export component Workspace inherits Window {
     in property <[BatchJob]> batch-jobs;
     in property <[string]> batch-skipped;
     in property <int> batch-waiting;
+    in property <int> batch-ready-tabs;
     in property <int> batch-deliverable;
     in property <int> batch-selected;
     in property <bool> batch-choosing;
@@ -5497,6 +5506,8 @@ export component Workspace inherits Window {
                             progress-value: root.batch-progress-value;
                             selected: root.batch-selected;
                             waiting: root.batch-waiting;
+                            ready-tabs: root.batch-ready-tabs;
+                            open-tabs: root.project-tabs.length;
                             deliverable: root.batch-deliverable;
                             focus-return-id: root.focus-return-id;
                             focus-return-serial: root.focus-return-serial;
