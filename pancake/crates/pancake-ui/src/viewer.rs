@@ -62,7 +62,7 @@ pub fn live_preview_ready(
     canvas_width: u32,
     canvas_height: u32,
 ) -> bool {
-    // A larger window can letterbox usable live samples. A small transport
+    // Zoom is independent of the sample size. A small transport
     // placeholder must never replace the source or last good composite.
     let longest = canvas_width.max(canvas_height);
     let minimum = u64::from(longest.min(512));
