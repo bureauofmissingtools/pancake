@@ -222,7 +222,7 @@
     "crates/pancake-workspace/src/lib.rs": {
       "cfg(target_family=\"wasm\")": 2
     },
-    "crates/pancake-workspace/src/live.rs": {
+    "crates/pancake-workspace/src/projects/stacks.rs": {
       "cfg(not(target_family=\"wasm\"))": 1,
       "cfg(target_family=\"wasm\")": 1
     },
