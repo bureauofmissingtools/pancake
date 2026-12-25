@@ -101,19 +101,7 @@ impl Alignment {
                         confidence > 0.0 && bounded_bridge(self.canvas, map, map)
                     })
                 {
-                    self.anchor = index;
-                    self.trusted = None;
-                    self.fixed = None;
-                    let resident = candidate.resident.take();
-                    *candidate = Candidate::original(RegistrationStatus::Reference);
-                    candidate.resident = resident;
-                    candidate.next = Some(Reference {
-                        index,
-                        thumbnail: Arc::new(source),
-                        common: Transform::IDENTITY,
-                        detail: native_detail(self.canvas, image, self.sampling),
-                        same_aspect: true,
-                    });
+                    self.restart(index, source, image, candidate);
                 }
                 break;
             }
@@ -149,5 +137,28 @@ impl Alignment {
             }
         }
         Ok(())
+    }
+
+    /// Rebase before the first committed map. Retain the upload for fusion.
+    fn restart(
+        &mut self,
+        index: usize,
+        source: Thumbnail,
+        image: &RgbImage,
+        candidate: &mut Candidate,
+    ) {
+        self.anchor = index;
+        self.trusted = None;
+        self.fixed = None;
+        let resident = candidate.resident.take();
+        *candidate = Candidate::original(RegistrationStatus::Reference);
+        candidate.resident = resident;
+        candidate.next = Some(Reference {
+            index,
+            thumbnail: Arc::new(source),
+            common: Transform::IDENTITY,
+            detail: native_detail(self.canvas, image, self.sampling),
+            same_aspect: true,
+        });
     }
 }
