@@ -6,10 +6,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
-import { test } from "node:test";
+import { test as register } from "node:test";
+import { shardTest } from "./browser-shards.mjs";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+const test = shardTest(register, process.env.PANCAKE_BROWSER_SHARD);
 const workspace = fileURLToPath(new URL("../", import.meta.url));
 const distribution = join(workspace, "target", "web");
 const fixtureFrames = join(workspace, "..", "assets", "quickstart");

@@ -1,0 +1,85 @@
+name: Pancake CI dependencies
+description: Restore or save only Cargo dependencies for one check profile and host
+inputs:
+  kind:
+    description: headless, web or desktop
+    required: true
+  save-key:
+    description: Save a cold build using the key from the restore step
+    required: false
+    default: ''
+outputs:
+  key:
+    description: Key to save on a cache miss
+    value: ${{ steps.cache.outputs.cache-hit != 'true' && steps.inputs.outputs.key || '' }}
+runs:
+  using: composite
+  steps:
+    - id: inputs
+      shell: bash
+      working-directory: pancake
+      env:
+        KIND: ${{ inputs.kind }}
+        SAVE_KEY: ${{ inputs.save-key }}
+      run: |
+        case "$KIND" in
+          headless) paths=pancake/target/debug ;;
+          desktop) paths=pancake/target/release ;;
+          web) paths=$'pancake/target/wasm-release\npancake/target/wasm32-unknown-unknown/wasm-release' ;;
+          *) exit 1 ;;
+        esac
+        llvm=
+        if [[ "$KIND" != web ]]; then
+          case "$RUNNER_OS" in
+            Linux) llvm="${XDG_DATA_HOME:-$HOME/.local/share}/tracel" ;;
+            macOS) llvm="$HOME/Library/Application Support/tracel" ;;
+            Windows) llvm="$(cygpath -m "$LOCALAPPDATA")/tracel" ;;
+          esac
+        fi
+        printf 'paths<<END\n%s\n%s\nEND\nllvm=%s\n' "$paths" "$llvm" "$llvm" >> "$GITHUB_OUTPUT"
+        if [[ -z "$SAVE_KEY" ]]; then
+          rustc_info=$(rustc -vV)
+          host=$(printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$GITHUB_WORKSPACE" \
+            "${CARGO_HOME:-$HOME/.cargo}" "$rustc_info" "$llvm" "${CARGO_PROFILE_RELEASE_LTO:-}" \
+            "${CARGO_PROFILE_DEV_DEBUG:-}" "${CARGO_INCREMENTAL:-}" | git hash-object --stdin)
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          graph=$("$python_cmd" -B scripts/release_cache.py graph "$GITHUB_SHA")
+          echo "python=$python_cmd" >> "$GITHUB_OUTPUT"
+          echo "key=pancake-ci-v1-$KIND-$host-$graph" >> "$GITHUB_OUTPUT"
+        fi
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      if: inputs.save-key == ''
+      with:
+        path: ${{ steps.inputs.outputs.paths }}
+        key: ${{ steps.inputs.outputs.key }}
+    - name: Restore only graph-verified path dependencies
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      working-directory: pancake
+      env:
+        PYTHON_CMD: ${{ steps.inputs.outputs.python }}
+        LLVM_DATA: ${{ steps.inputs.outputs.llvm }}
+      run: |
+        args=()
+        if [[ -n "$LLVM_DATA" ]]; then args+=(--llvm-data "$LLVM_DATA"); fi
+        "$PYTHON_CMD" -B scripts/release_cache.py restore-mtimes "${args[@]}"
+    - name: Remove workspace binaries and test outputs before archiving
+      if: inputs.save-key != ''
+      shell: bash
+      working-directory: pancake
+      env:
+        KIND: ${{ inputs.kind }}
+      run: |
+        case "$KIND" in
+          headless) profile=(--profile dev) ;;
+          desktop) profile=(--release) ;;
+          web) profile=(--profile wasm-release --target wasm32-unknown-unknown) ;;
+        esac
+        cargo clean --locked --offline --workspace "${profile[@]}"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.save-key != ''
+      with:
+        path: ${{ steps.inputs.outputs.paths }}
+        key: ${{ inputs.save-key }}

@@ -157,8 +157,9 @@ class PublishFlowTests(unittest.TestCase):
         self.assertEqual([args[:3] for args, _ in self.calls if args[0] == "api"],
                          [("api", "--paginate", "--slurp"), ("api", "--method", "POST"),
                           ("api", "--method", "PATCH")])
-        self.assertEqual([args[1] for args, _ in self.calls if args[0] == "upload"],
-                         [*self.packages, "SHA256SUMS.txt"])
+        uploads = [args[1] for args, _ in self.calls if args[0] == "upload"]
+        self.assertCountEqual(uploads[:-1], self.packages)
+        self.assertEqual(uploads[-1], "SHA256SUMS.txt")
         self.git.assert_any_call("push", "origin", f"{self.source}:refs/tags/{self.tag}")
 
     def test_resume_checks_existing_assets_and_uploads_only_missing_files(self):
@@ -169,8 +170,9 @@ class PublishFlowTests(unittest.TestCase):
         with (patch("release_publish.upload_asset", self.verify_upload),
               contextlib.redirect_stdout(io.StringIO())):
             publish(self.dist, self.root, prerelease=True)
-        self.assertEqual([args[1] for args, _ in self.calls if args[0] == "upload"],
-                         [*self.packages[1:], "SHA256SUMS.txt"])
+        uploads = [args[1] for args, _ in self.calls if args[0] == "upload"]
+        self.assertCountEqual(uploads[:-1], self.packages[1:])
+        self.assertEqual(uploads[-1], "SHA256SUMS.txt")
         self.assertFalse(any(args[:3] == ("api", "--method", "POST") for args, _ in self.calls))
 
     def test_bad_upload_digest_leaves_release_unpublished(self):
@@ -179,3 +181,30 @@ class PublishFlowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "asset digest"):
                 publish(self.dist, self.root, prerelease=True)
         self.assertFalse(any(args[:3] == ("api", "--method", "PATCH") for args, _ in self.calls))
+
+    def test_concurrent_uploads_verify_each_response_before_checksums_and_publication(self):
+        from threading import Barrier
+        rendezvous = Barrier(2, timeout=3)
+        completed = set()
+
+        def upload(url, path):
+            if path.name in self.packages[:2]:
+                rendezvous.wait()
+            if path.name == "SHA256SUMS.txt":
+                self.assertEqual(completed, set(self.packages))
+            completed.add(path.name)
+            return self.verify_upload(url, path)
+
+        with patch("release_publish.upload_asset", upload), contextlib.redirect_stdout(io.StringIO()):
+            publish(self.dist, self.root, prerelease=True)
+        self.assertEqual(self.calls[-1][0][2], "PATCH")
+
+    def test_upload_exception_leaves_the_draft_resumable_without_checksums(self):
+        def upload(url, path):
+            if path.name == self.packages[2]:
+                raise OSError("interrupted")
+            return self.verify_upload(url, path)
+
+        with patch("release_publish.upload_asset", upload), self.assertRaisesRegex(OSError, "interrupted"):
+            publish(self.dist, self.root, prerelease=True)
+        self.assertFalse(any(args[1] == "SHA256SUMS.txt" or "PATCH" in args for args, _ in self.calls))
