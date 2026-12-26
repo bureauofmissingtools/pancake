@@ -316,21 +316,27 @@ let wasm_bindgen = (function(exports) {
             return BrowserRetouch.__wrap(ret[0]);
         }
         /**
-         * Read one retained attribution without transferring a full-resolution map.
-         * @param {number} x
-         * @param {number} y
+         * Send just the crop sample grid when the user opens result review.
+         * # Errors
+         * Returns a serialization error.
          * @returns {string}
          */
-        source_at(x, y) {
-            let deferred1_0;
-            let deferred1_1;
+        review_samples() {
+            let deferred2_0;
+            let deferred2_1;
             try {
-                const ret = wasm.browserimage_source_at(this.__wbg_ptr, x, y);
-                deferred1_0 = ret[0];
-                deferred1_1 = ret[1];
-                return getStringFromWasm0(ret[0], ret[1]);
+                const ret = wasm.browserimage_review_samples(this.__wbg_ptr);
+                var ptr1 = ret[0];
+                var len1 = ret[1];
+                if (ret[3]) {
+                    ptr1 = 0; len1 = 0;
+                    throw takeFromExternrefTable0(ret[2]);
+                }
+                deferred2_0 = ptr1;
+                deferred2_1 = len1;
+                return getStringFromWasm0(ptr1, len1);
             } finally {
-                wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+                wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
             }
         }
         /**
@@ -1378,16 +1384,15 @@ let wasm_bindgen = (function(exports) {
      * @param {number} width
      * @param {number} height
      * @param {boolean | null} [rgba]
-     * @param {boolean | null} [inspect]
      * @param {Uint32Array | number[] | null} [region]
      * @returns {Promise<BrowserPreview>}
      */
-    function preview_file(file, thumbnail, width, height, rgba, inspect, region) {
+    function preview_file(file, thumbnail, width, height, rgba, region) {
         const val2 = +width;
         const val3 = +height;
         var ptr0 = isLikeNone(region) ? 0 : passArray32ToWasm0(region, wasm.__wbindgen_malloc);
         var len0 = WASM_VECTOR_LEN;
-        const ret = wasm.preview_file(file, isLikeNone(thumbnail) ? 0xFFFFFF : thumbnail ? 1 : 0, val2, val3, isLikeNone(rgba) ? 0xFFFFFF : rgba ? 1 : 0, isLikeNone(inspect) ? 0xFFFFFF : inspect ? 1 : 0, ptr0, len0);
+        const ret = wasm.preview_file(file, isLikeNone(thumbnail) ? 0xFFFFFF : thumbnail ? 1 : 0, val2, val3, isLikeNone(rgba) ? 0xFFFFFF : rgba ? 1 : 0, ptr0, len0);
         return ret;
     }
     exports.preview_file = preview_file;
@@ -2278,27 +2283,27 @@ let wasm_bindgen = (function(exports) {
                 return ret;
             },
             __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 24266, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 24269, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 24267, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 24270, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_);
                 return ret;
             },
             __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 24267, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 24270, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__81);
                 return ret;
             },
             __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 24266, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 24269, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__82);
                 return ret;
             },
             __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 24266, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 24269, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
                 const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ef21a608bbbc3ce4___convert__closures_____invoke___wasm_bindgen_ef21a608bbbc3ce4___sys__JsNullable_wgpu_10c668d2ab6cd71b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ef21a608bbbc3ce4___JsError___true__83);
                 return ret;
             },
@@ -2923,9 +2928,9 @@ let retouchTail = Promise.resolve();
 let retainedBytes = 0;
 let active = null;
 let previewing = null;
-let sourceInspector = null;
+let previewWorker = null;
 // Retain only the current thumbnail band and latest preview per target until answered.
-const inspecting = new Map();
+const offloaded = new Map();
 let viewport = [1, 1];
 const previews = new Map();
 let wiggle = null;
@@ -2933,11 +2938,11 @@ let fileDecoders = null;
 const thumbnails = new Map();
 const nearby = new Map();
 
-// Source inspection can decode on a separate worker while this one owns a stack.
+// Originals can decode on a separate worker while this one owns a stack.
 const workerMode = new URL(self.location.href).searchParams;
 const sourceOnly = workerMode.has("sources");
 const decodeOnly = workerMode.has("decode");
-let inspectLocally = sourceOnly;
+let decodeLocally = sourceOnly;
 const engineUrl = new URL("./engine_bg.wasm", self.location.href);
 const bindings = wasm_bindgen({
     // Let the workspace preload lead while both modules are downloading.
@@ -2947,7 +2952,7 @@ const bindings = wasm_bindgen({
 const wasm = bindings.then(() => {
     if (!sourceOnly && !decodeOnly) postMessage({ type: "version", version: app_version() });
 });
-if (sourceOnly) void wasm.catch(() => postMessage({ type: "inspector-unavailable" }));
+if (sourceOnly) void wasm.catch(() => postMessage({ type: "decoder-unavailable" }));
 let engine = (sourceOnly || decodeOnly) ? null : openDevice();
 
 function openDevice() {
@@ -2983,13 +2988,13 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "preview":
             nearby.delete(data.id);
-            if (inspecting.get("neighbor")?.id === data.id) {
+            if (offloaded.get("neighbor")?.id === data.id) {
                 // Promotion keeps the same token. The helper already owns its reply.
                 previews.delete(data.target);
                 break;
             }
-            if (active && !inspectLocally) {
-                inspectSource(data);
+            if (active && !decodeLocally) {
+                decodeOriginal(data);
                 break;
             }
             if (previewing?.request.type === "preview" && previewing.request.id === data.id) {
@@ -3002,7 +3007,7 @@ self.addEventListener("message", ({ data }) => {
         case "warm-previews":
             nearby.clear();
             for (const request of data.requests) {
-                if (inspecting.get("neighbor")?.id === request.id) continue;
+                if (offloaded.get("neighbor")?.id === request.id) continue;
                 if (previewing?.request.type !== "preview" || previewing.request.id !== request.id) {
                     nearby.set(request.id, request);
                 }
@@ -3011,13 +3016,13 @@ self.addEventListener("message", ({ data }) => {
             break;
         case "drop-preview":
             previews.delete(data.target);
-            inspecting.delete(data.target);
-            sourceInspector?.postMessage(data);
+            offloaded.delete(data.target);
+            previewWorker?.postMessage(data);
             decodeNextPreview();
             break;
         case "thumbnail":
-            if (!inspectLocally && (active || !paired(data.sourceId))) {
-                inspectSource(data);
+            if (!decodeLocally && (active || !paired(data.sourceId))) {
+                decodeOriginal(data);
                 break;
             }
             thumbnails.set(data.id, data);
@@ -3026,9 +3031,9 @@ self.addEventListener("message", ({ data }) => {
         case "drop-thumbnails":
             for (const id of data.ids) {
                 thumbnails.delete(id);
-                inspecting.delete(id);
+                offloaded.delete(id);
             }
-            sourceInspector?.postMessage(data);
+            previewWorker?.postMessage(data);
             break;
         case "retry-device":
             if (!sourceOnly && !active) engine = openDevice();
@@ -3053,11 +3058,11 @@ self.addEventListener("message", ({ data }) => {
         case "retouch-result-thumbnail":
             enqueueResult(() => deliver(data));
             break;
-        case "inspect-pixel":
+        case "review-samples":
             enqueueResult(async () => {
-                const { result, point } = data;
-                const sample = JSON.parse((await cachedResult(result))?.source_at(...point) ?? "null");
-                postMessage({ type: "inspected-pixel", result, point, sample });
+                const { result } = data;
+                const samples = JSON.parse((await cachedResult(result))?.review_samples() ?? "null");
+                postMessage({ type: "review-samples", result, samples });
             });
             break;
         case "restore-result":
@@ -3133,9 +3138,9 @@ self.addEventListener("message", ({ data }) => {
             });
             thumbnails.clear();
             previews.clear();
-            inspecting.clear();
-            sourceInspector?.terminate();
-            sourceInspector = null;
+            offloaded.clear();
+            previewWorker?.terminate();
+            previewWorker = null;
             nearby.clear();
             releaseEffect();
             break;
@@ -3161,36 +3166,36 @@ function sendRaster(message, raster) {
 
 // A sandbox can reject nested workers synchronously or fail their script load
 // later. Reuse this worker's Wasm and defer decoding until any stack has finished.
-function useLocalInspector() {
-    sourceInspector?.terminate();
-    sourceInspector = null;
-    inspectLocally = true;
-    for (const request of inspecting.values()) {
+function useLocalDecoder() {
+    previewWorker?.terminate();
+    previewWorker = null;
+    decodeLocally = true;
+    for (const request of offloaded.values()) {
         if (request.type === "thumbnail") thumbnails.set(request.id, request);
         else if (!previews.has(request.target)) previews.set(request.target, request);
     }
-    inspecting.clear();
+    offloaded.clear();
     decodeNextPreview();
 }
 
-function inspectSource(request) {
-    inspecting.set(request.type === "thumbnail" ? request.id : request.target, request);
+function decodeOriginal(request) {
+    offloaded.set(request.type === "thumbnail" ? request.id : request.target, request);
     try {
-        if (!sourceInspector) {
-            const inspector = new Worker(new URL("./worker.js?sources", self.location.href));
-            sourceInspector = inspector;
-            inspector.addEventListener("error", event => {
+        if (!previewWorker) {
+            const decoder = new Worker(new URL("./worker.js?sources", self.location.href));
+            previewWorker = decoder;
+            decoder.addEventListener("error", event => {
                 event.preventDefault();
-                if (sourceInspector === inspector) useLocalInspector();
+                if (previewWorker === decoder) useLocalDecoder();
             });
-            inspector.addEventListener("message", ({ data }) => {
-                if (sourceInspector !== inspector) return;
-                if (data.type === "inspector-unavailable") return useLocalInspector();
+            decoder.addEventListener("message", ({ data }) => {
+                if (previewWorker !== decoder) return;
+                if (data.type === "decoder-unavailable") return useLocalDecoder();
                 if (data.type === "thumbnail" || data.type === "thumbnail-error") {
-                    inspecting.delete(data.id);
+                    offloaded.delete(data.id);
                 } else {
-                    for (const [key, pending] of inspecting) {
-                        if (pending.type === "preview" && pending.id === data.id) inspecting.delete(key);
+                    for (const [key, pending] of offloaded) {
+                        if (pending.type === "preview" && pending.id === data.id) offloaded.delete(key);
                     }
                 }
                 if (data.bytes) publishPhoto(data);
@@ -3198,9 +3203,9 @@ function inspectSource(request) {
                 decodeNextPreview();
             });
         }
-        sourceInspector.postMessage(request);
+        previewWorker.postMessage(request);
     } catch {
-        useLocalInspector();
+        useLocalDecoder();
     }
 }
 
@@ -3216,13 +3221,13 @@ function sendLatestPreview(request) {
 // viewport and thumbnail requests. Names and timestamps need not be unique.
 function fitsSource(request) {
     return request?.type === "preview" && request.sourceId !== undefined
-        && request.target !== "inspect" && !request.region;
+        && !request.region;
 }
 
 function paired(sourceId) {
     if (sourceId === undefined) return false;
     const matches = request => fitsSource(request) && request.sourceId === sourceId;
-    return matches(previewing?.request) || matches(inspecting.get("neighbor"))
+    return matches(previewing?.request) || matches(offloaded.get("neighbor"))
         || [...previews.values()].some(matches) || [...nearby.values()].some(matches);
 }
 
@@ -3247,27 +3252,27 @@ function decodeNextPreview() {
     if (active) return;
     // Share the existing thumbnail worker. Keep at most one fitted neighbor
     // there so a direction change can discard the rest of the pending band.
-    if (!inspectLocally && !inspecting.has("neighbor")) {
+    if (!decodeLocally && !offloaded.has("neighbor")) {
         // Keep the closest neighbor on the direct delivery path.
         const [, next] = nearby.values();
         if (next) {
             nearby.delete(next.id);
-            inspectSource({ ...next, target: "neighbor" });
+            decodeOriginal({ ...next, target: "neighbor" });
         }
     }
     // A reversal or failed preview can orphan a paired tile. Restore it to
     // normal service as soon as its matching preview leaves the queue.
     for (const [id, tile] of thumbnails) {
-        if (inspectLocally) break;
+        if (decodeLocally) break;
         if (!paired(tile.sourceId)) {
             thumbnails.delete(id);
-            inspectSource(tile);
+            decodeOriginal(tile);
         }
     }
     if (previewing) return;
-    const request = previews.get("source") || previews.get("inspect") || previews.get("hover")
+    const request = previews.get("source") || previews.get("compare") || previews.get("hover")
         || previews.get("detail") || previews.get("neighbor")
-        || (inspectLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
+        || (decodeLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
         || nearby.values().next().value;
     if (!request) return;
     if (request.type === "preview") {
@@ -3283,7 +3288,7 @@ function decodeNextPreview() {
     const done = wasm.then(async () => {
         const withTile = fitsSource(request);
         const preview = await preview_file(file, withTile ? undefined : type === "thumbnail", ...(request.viewport ?? [1, 1]),
-            true, request.target === "inspect", request.region ? new Uint32Array(request.region) : undefined);
+            true, request.region ? new Uint32Array(request.region) : undefined);
         const [width, height] = preview.dimensions();
         const geometry = { width, height, baseWidth: width, baseHeight: height, x: 0, y: 0 };
         const companion = withTile && preview.take_thumbnail();
