@@ -9,6 +9,7 @@ import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
+from fractions import Fraction
 from hashlib import file_digest, sha256
 import json
 import os
@@ -31,7 +32,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
 
-# Share v17's cameras, inspection, locking, scorer and private selector store.
+# Share v17's cameras, inspection, locking and private selector store.
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from draw import draw as draw_prompts
@@ -41,10 +42,39 @@ sys.path.insert(0, str(HERE.parent / "splat-generation"))
 import review_batch as batch
 from review_batch import review as shared
 
-RUBRIC = "synth-blender-asset-realism-v3"
+RUBRIC = "synth-blender-asset-realism-v4"
 SAMPLES = {"overview": 16, "motion": 32, "probe": 64}
 PROBES = ("base", "relit", "chart1", "chart2")
 DEFAULT_RUN = HERE.parents[2] / "artifacts/blender-generalization"
+
+
+CRITERIA = (*batch.CRITERIA, "photographic_plausibility", "material_identity")
+
+
+def technical_score(points):
+    """Judge the whole object and its materials separately from local defects."""
+    if points.keys() != set(CRITERIA):
+        raise ValueError(f"Expected all eight {RUBRIC} criteria")
+    if any(type(value) is not int or value not in shared.ANCHORS for value in points.values()):
+        raise ValueError(f"Choose a valid {RUBRIC} anchor for every criterion")
+    weakest = min(points[key] for key in shared.REALISM)
+    return Fraction(35 * points["photographic_plausibility"] + 25 * points["material_identity"]
+                    + 20 * weakest + 10 * points["macro_detail"] + 10 * points["optical_behavior"], 100)
+
+
+def grade_ceiling(points, full_inspection):
+    # Matching the prompt can limit eligibility but cannot buy realism points.
+    return min(shared.grade_ceiling(points, full_inspection), points["faithfulness"],
+               points["photographic_plausibility"], points["material_identity"])
+
+
+def blind_deduction(technical, probability, rank):
+    """Chance or below is neutral. A unanimous first choice costs at most half."""
+    return technical * Fraction(max(0, probability - 10), 180) / rank
+
+
+SCORING = shared.Scoring(RUBRIC, CRITERIA, technical_score, grade_ceiling, blind_deduction,
+                         min_notes=4, max_notes=7)
 
 
 def surface_points(frame, depth, *, offset=2.5):
@@ -297,6 +327,7 @@ def prepare_packet(source, prompt, *, output=None):
     index = shared.packet_index(output, record)
     index["rubric"] = RUBRIC
     packet = index["packets"][0]
+    packet["rubric"] = RUBRIC
     if "error" not in packet:
         configure(packet, result)
     return index
@@ -344,7 +375,10 @@ def generate(folder, prompt, seed, *, pipeline=None, control=None):
 def trial_case(folder, output, case, future):
     checkpoint = folder / "packet.json"
     if checkpoint.exists():
-        return batch.read(checkpoint)
+        packet = batch.read(checkpoint)
+        if "error" not in packet and packet.get("rubric") != RUBRIC:
+            raise ValueError("Mismatched review protocol. Start a new study with --run.")
+        return packet
     prompt = case["prompt"]
     try:
         source = future.result()
@@ -466,6 +500,9 @@ def run_trial(root):
         if not location.exists():
             batch.publish(location, mkdtemp(prefix="batch-", dir=root))
         directory = Path(batch.read(location))
+        config = directory / "batch.json"
+        if config.exists() and batch.read(config)["rubric"] != RUBRIC:
+            raise ValueError("Mismatched review protocol. Start a new study with --run.")
         started = monotonic()
         summary = prepare_cases(folder, directory, cases, revision)
         batch.publish(folder / "timing.json", {"invocation_seconds": round(monotonic()-started, 3),

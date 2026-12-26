@@ -2,7 +2,9 @@
 """Build a Synth grading packet for one Gaussian PLY and its original generation prompt."""
 
 import argparse
+from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass
 from errno import EEXIST, ENOTEMPTY
 from fcntl import LOCK_EX, flock
 from fractions import Fraction
@@ -686,29 +688,45 @@ def rounded_grade(technical, deduction, ceiling):
     return int(min(ceiling, max(0, technical - deduction)) + Fraction(1, 2))
 
 
-def grade_bounds(points, *, full_inspection=False):
+@dataclass(frozen=True)
+class Scoring:
+    """Keep the same rules throughout evidence escalation, locking and blind scoring."""
+
+    rubric: str
+    criteria: tuple[str, ...]
+    technical_score: Callable[[dict], Fraction]
+    grade_ceiling: Callable[[dict, bool], int]
+    blind_deduction: Callable[[Fraction, int, Fraction], Fraction]
+    min_notes: int = 0
+    max_notes: int = 5
+
+
+SCORING = Scoring(RUBRIC, ("faithfulness", *REALISM), technical_score, grade_ceiling, blind_deduction)
+
+
+def grade_bounds(points, *, full_inspection=False, scoring=SCORING):
     """Exact attainable final integers for maximum and zero blind penalty."""
-    technical = technical_score(points)
-    ceiling = grade_ceiling(points, full_inspection)
-    return (rounded_grade(technical, blind_deduction(technical, 100, 1), ceiling),
+    technical = scoring.technical_score(points)
+    ceiling = scoring.grade_ceiling(points, full_inspection)
+    return (rounded_grade(technical, scoring.blind_deduction(technical, 100, 1), ceiling),
             rounded_grade(technical, 0, ceiling))
 
 
-def validate_assessment(points, defects, full_inspection):
-    technical_score(points)
+def validate_assessment(points, defects, full_inspection, *, scoring=SCORING):
+    scoring.technical_score(points)
     if type(full_inspection) is not bool:
         raise ValueError("Specify whether the full inspection was completed")
-    if (not isinstance(defects, (tuple, list)) or len(defects) > 5
+    if (not isinstance(defects, (tuple, list)) or not scoring.min_notes <= len(defects) <= scoring.max_notes
             or not all(isinstance(d, str) and d.strip() for d in defects)):
-        raise ValueError("Expected up to five short defect observations")
+        raise ValueError(f"Expected {scoring.min_notes} to {scoring.max_notes} short observations")
 
 
-def final_grade(packet, points, defects=(), *, full_inspection=False, exhaustive=False):
+def final_grade(packet, points, defects=(), *, full_inspection=False, exhaustive=False, scoring=SCORING):
     """An invariant grade needs neither a lineup nor access to a private trial."""
-    validate_assessment(points, defects, full_inspection)
-    technical = technical_score(points)
-    ceiling = grade_ceiling(points, full_inspection)
-    low, high = grade_bounds(points, full_inspection=full_inspection)
+    validate_assessment(points, defects, full_inspection, scoring=scoring)
+    technical = scoring.technical_score(points)
+    ceiling = scoring.grade_ceiling(points, full_inspection)
+    low, high = grade_bounds(points, full_inspection=full_inspection, scoring=scoring)
     record = dict(points=dict(points), defects=list(defects), full_inspection=full_inspection,
                   technical=float(technical), ceiling=ceiling, bounds=[low, high])
     if low == high and not exhaustive:
@@ -722,7 +740,7 @@ def final_grade(packet, points, defects=(), *, full_inspection=False, exhaustive
     p = dict(ranking)[label]
     positions = [i for i, (_, value) in enumerate(ranking, 1) if value == p]
     rank = Fraction(sum(positions), len(positions))
-    deduction = blind_deduction(technical, p, rank)
+    deduction = scoring.blind_deduction(technical, p, rank)
     return dict(record, blind="validated", ranking=ranking, probability=p, rank=float(rank),
                 deduction=float(deduction), final=rounded_grade(technical, deduction, ceiling))
 
