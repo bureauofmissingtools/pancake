@@ -87,6 +87,7 @@ def test_isolated_blender_job(tmp_path, monkeypatch):
     payload = dict(job=job)
     request = tmp_path / "request.json"
     atomic_json(request, payload)
+    atomic_json(tmp_path / "studio-job.json", job)  # Interrupted fixed-pass job.
     (tmp_path / "secret").write_text("private")
     monkeypatch.setenv("OPENAI_API_KEY", "never-in-blender")
     code = f"""

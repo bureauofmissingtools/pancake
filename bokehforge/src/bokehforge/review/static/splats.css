@@ -139,7 +139,7 @@
 #splat-advanced { min-width: 0; }
 #splat-advanced summary { cursor: pointer; }
 #splat-advanced .control { margin-block-start: .5rem; }
-#splat-endpoint-note { margin: .35rem 0 0; font-size: .75rem; line-height: 1.4; }
+#blender-job-note, #splat-endpoint-note { margin: .35rem 0 0; font-size: .75rem; line-height: 1.4; }
 #splat-missing summary { cursor: pointer; }
 #splat-form-message, #splat-batches-empty { margin: 0; overflow-wrap: anywhere; }
 #splat-missing-list { padding-inline-start: 1.1rem; overflow-wrap: anywhere; font-size: .75rem; }

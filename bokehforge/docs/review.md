@@ -220,30 +220,38 @@ systemd session with CPU, memory and PID controllers, unprivileged user
 namespaces, Bubblewrap, libseccomp and prlimit. These host isolation
 facilities must already work. On Ubuntu the relevant packages are
 `bubblewrap`, `libseccomp2` and `util-linux`. Stackroom installs the
-isolated API client on demand. Use an endpoint with Images, image edits
-and Responses. New Blender jobs need no local CUDA models.
+isolated API client on demand. Use an endpoint with Images and the
+Responses API that supports function calls, image inputs and encrypted
+reasoning. New Blender jobs need no local CUDA models.
 
-Stackroom requests a sheet of observations and sends it, the prompt and
-seed to `gpt-6.3-astra`. The agent writes native Blender Python and can
-use bpy, bmesh, mathutils and NumPy. It receives Cycles proofs, close-ups,
-scene inventory and its own code to revise the same asset. Further calls
-can include failed scripts and bounded diagnostics. A geometry-guided
-image edit supplies surface variation from four views. Stackroom projects
-this detail onto the mesh and adjusts color, roughness, bump and actual
-geometry where appropriate. Above four million mesh corners, it stores
-the projected detail at vertices to reduce memory use. Fine marks then
-depend on local vertex density. The agent inspects the result under
-different light and edits the same scene again before export. Check
-for alignment errors, repeated patterns and inaccurate relief.
+Stackroom sends the prompt, seed and a four-view reference sheet to
+`gpt-6.3-astra` with reasoning effort set to `high`. The artist can write
+and run Blender Python, measure the model, inspect renders at any scale,
+revise it or start over. It can ask another Astra agent for help. Helpers
+work one at a time in the same scene with their own conversation history.
+Only the lead can submit. All calls, including the reference sheet and
+helpers, share a **40-minute** budget. The artist can finish early.
+The number and cost of requests vary. Tool results, including scripts,
+renders and diagnostics, go back to the selected endpoint. For extra
+references, Stackroom can send the artist’s search terms to Wikipedia
+and retrieve text and thumbnails from Wikipedia and Wikimedia.
 
-Generated code runs in a fresh CPU-only sandbox without the SDK,
-credentials, network, project tree or host home directory. Each invocation
-has six CPU equivalents, 6 GiB of memory, 192 tasks, 1 GiB of scratch
-space, 384 MiB per file and a five-minute wall limit for artist code
-(eight minutes for inspection). A separate isolated Blender process
-evaluates geometry and rebuilds the scene before publication. If isolation
-fails, generation stops. Use trusted Blender builds and endpoints. OS
-isolation does not protect against all kernel or file parser defects.
+One disposable CPU-only sandbox keeps Blender, Python and a 1 GiB
+workspace alive between turns. If Blender crashes, it reopens the last
+local checkpoint when available. Python variables are lost on restart.
+The sandbox has six CPU equivalents, 6 GiB of memory, 192 tasks and a
+384 MiB limit per file. It has no general network access, API credentials,
+host home directory, project tree or asset library. Stackroom stops if
+isolation is unavailable. Use trusted Blender builds and endpoints.
+OS isolation cannot protect against every kernel or file parser defect.
+
+On submission Blender evaluates the geometry, packs textures and reopens
+the exported scene. Stackroom discards the sandbox, checks the file hashes
+and publishes `source.blend` with `generation.json`. The receipt includes
+the model, effort, tool counts, seed, dimensions, hashes and elapsed time.
+For research runs, the generator request JSON can also specify a top-level
+`"artifacts": ["build.py", "trial.json"]`. Only explicitly requested extras
+are saved. Review generated code before running it.
 
 Use **Open latest** to inspect the result under studio lighting. Choose
 **Save .blend**, then use Blender’s **File → Append → Collection** to bring
@@ -286,23 +294,22 @@ reuse those files. Set `HF_HOME` or `HF_HUB_CACHE` before starting Stackroom
 to change the cache location.
 
 Each prompt generates one asset. Up to three Blender jobs can be active
-together. They plan independently and take turns exporting in Blender.
-Each retains its own prompt, seed, files and progress.
+together. Each has a separate studio and shares no Blender state.
 Cancelling one leaves the others running. Gaussian splat jobs run alone.
 
-Stackroom tries setup and planning up to three times each, waiting
-one then two seconds between attempts. The same applies to the additional
-pose photos, surface fitting and calibration for splats. If a
-stage still fails, Stackroom retries the pipeline once. Open **Log** to see
-the attempts. If the job fails, select **Retry** beside it to queue the same
-asset type, prompt, seed, size and API endpoint again. Changes to the form apply only to
-new jobs.
+Open **Log** to see progress. A failed Blender run discards its
+unfinished studio. Stackroom can retry transient API requests within
+a run. Select **Retry** to start a fresh studio with the same prompt,
+seed, size and endpoint. For Gaussian splats Stackroom tries setup,
+planning, pose photos, surface fitting and calibration up to three times
+each, then retries the pipeline once if a stage still fails.
 
-When Stackroom restarts, it automatically resumes interrupted jobs in queue
-order. Retries and restarts reuse completed stages and saved photos. An image
-request interrupted before its result was saved may be billed again. Select
-**Cancel** to stop a job and discard its unfinished work. Cancelled jobs stay
-cancelled. Older jobs without saved generation settings cannot be resumed.
+When Stackroom restarts, it resumes interrupted jobs in queue order.
+A Blender job interrupted before export starts with an empty studio
+and can incur new charges. Completed exports, legacy checkpoints and
+saved splat stages can be reused. Select **Cancel** to stop a job and
+discard its unfinished work. Cancelled jobs stay cancelled. Older jobs
+without saved generation settings cannot be resumed.
 
 Completed objects and splats appear in **Saved assets**. The splat store
 keeps each `source.blend` or `source.ply` with its generation receipt under

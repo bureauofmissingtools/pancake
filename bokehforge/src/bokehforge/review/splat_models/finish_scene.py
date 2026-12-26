@@ -1,4 +1,4 @@
-"""Fresh isolated Blender process. Freeze evaluated geometry, inspect, pack and render."""
+"""Inside the isolated Blender process. Freeze evaluated geometry, inspect, pack and render."""
 
 import json
 from pathlib import Path
@@ -168,6 +168,10 @@ def render(center, extent, mode):
 def finish():
     bpy.ops.wm.open_mainfile(filepath="/input/raw.blend", load_ui=False, use_scripts=False)
     job = json.loads((SRC / "info.json").read_text())
+    finish_asset(job)
+
+
+def finish_asset(job):
     mode = job["mode"]
     if mode == "final":
         from transfer import project
@@ -179,7 +183,7 @@ def finish():
     center, size = bounds(collection)
     # Revisions use functions from the initial program in its original frame.
     # Move the assembled object only after registering all surface observations.
-    if mode in {"final", "polished"}:
+    if mode in {"final", "polished", "submit"}:
         delta = Vector((-center[0], -center[1], size[2]/2-center[2]))
         for obj in collection.objects:
             obj.location += delta
@@ -201,16 +205,21 @@ def finish():
                 space.region_3d.view_location = center
                 space.shading.color_type = "MATERIAL"
     bpy.ops.wm.save_as_mainfile(filepath="/tmp/clean.blend", compress=True, check_existing=False)
-    shutil.copyfile("/tmp/clean.blend", OUT / "clean.blend")
-    if mode in {"final", "polished"}:
-        # Read back the exact export in a clean process context before release.
+    if mode != "submit":
+        shutil.copyfile("/tmp/clean.blend", OUT / "clean.blend")
+    if mode in {"final", "polished", "submit"}:
+        # Read back the exact export before release.
         bpy.ops.wm.open_mainfile(filepath="/tmp/clean.blend", load_ui=False, use_scripts=False)
         if len(bpy.data.collections) != 1 or bpy.data.texts or bpy.data.libraries:
             raise ValueError("Unexpected dependencies in the final asset")
         if any(not im.packed_files for im in bpy.data.images if im.source != "VIEWER"):
             raise ValueError("Texture packing failed")
+    if mode == "submit":
+        shutil.copyfile("/tmp/clean.blend", "/out/source.blend")
+        return stats
     stats["frames"] = render(center, size, mode)
     (OUT / "inventory.json").write_text(json.dumps(stats, allow_nan=False))
 
 
-finish()
+if __name__ == "__main__":
+    finish()

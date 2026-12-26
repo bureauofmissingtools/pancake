@@ -100,7 +100,7 @@ image-driven bump and pigment stage. Preserve it. Prefer a precise, small correc
         context["repair"] = json.loads(feedback.read_text())
     content = [dict(type="input_text", text=json.dumps(context)), *images]
     response = client.responses.create(
-        model=MODEL, tools=[], store=False, reasoning={"effort": "medium"},
+        model=MODEL, tools=[], store=False, reasoning={"effort": "high"},
         instructions=BRIEF + (REVISION if mode != "build" else "") + extra +
         "\nIf the input includes a failed script, correct the reported error and return the entire "
         "corrected script for this step. The failed step was rolled back.",
