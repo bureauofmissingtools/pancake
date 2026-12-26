@@ -1,6 +1,6 @@
 # BokehForge Synth Blender asset-grading rubric
 
-Rubric version `synth-blender-asset-realism-v3`.
+Rubric version `synth-blender-asset-realism-v4`.
 
 Grade a single asset rendered in Blender Cycles against its original
 generation prompt. A perfect asset could pass for photographs of the same
@@ -8,11 +8,14 @@ physical subject from **any direction**, including macro close-ups and
 changes of lighting. One broken underside counts even if the front looks
 perfect. Use 0–100, or `-1` for incomplete evidence.
 
-This is a separate protocol for Blender assets. It keeps the six criteria,
-anchors, weights, ceilings and blind deduction of the
-[Gaussian PLY rubric v17](synth-asset-grading.md). The evidence differs.
-Do not merge results from the two protocols into the same trial. For a
-whole photograph use the [scene rubric](synth-scene-grading.md).
+**Could this be a photograph of the actual subject?** A recognizable replica
+can have perfect reflections and still fail. Judge the whole object and
+the identity of its materials before awarding credit for individual details.
+Each judgment places a hard upper bound on the grade.
+
+Use the separate [Gaussian PLY rubric](synth-asset-grading.md) for splats
+and the [scene rubric](synth-scene-grading.md) for whole photographs.
+Keep scores from different protocols and versions separate.
 
 **Render performance has no effect on the grade.** Ignore time, memory,
 geometry budgets, file size, implementation and choice of representation.
@@ -108,9 +111,12 @@ orbit and macro sweeps. The studio uses AgX, a fixed seed, adaptive
 sampling and a dark gray background composited after rendering.
 Reflected and transmitted rays see the studio.
 
-V3 keeps the v2 evidence, blind protocol and score formula. It changes
-the macro-detail judgment and severity anchors. Keep results from each
-rubric version separate.
+V4 retains the v3 camera, evidence and one blind trial per asset. It adds
+two required judgments and changes the weights, ceilings and blind deduction.
+Leave old locks and reports intact. Start a fresh batch for v4 (a new
+`--run` directory for automatic trials). Never fill in the extra anchors
+from an old score. A new independent technical assessment of the original
+file must reuse any saved blind ranking for those bytes.
 
 | Standard sheet | Evidence in reading order |
 | --- | --- |
@@ -160,7 +166,11 @@ affect the estimate. Never infer size from frame coverage alone.
 
 ### Standard inspection
 
-1. Trace all 64 directions and inspect the three larger views. Reconcile
+1. Before zooming in, name the likely physical subject and its dominant
+   materials from the images. What is the most plausible competing reading
+   (for example, a cast, coated imitation, miniature or illustration)?
+   Record which visible cue best distinguishes them. Revisit that impression
+   after the native views and relighting. Trace all 64 directions and inspect the three larger views. Reconcile
    counts, anatomy, openings, patterns and reappearance after occlusion.
    Record the weakest direction, preferring the lower number on ties.
 2. Locate the four patches, inspect each native detail crop and follow
@@ -216,11 +226,61 @@ affect the estimate. Never infer size from frame coverage alone.
 
 ### Assign points
 
-Score prompt compliance separately from photographic plausibility. A
-convincing washer can be the wrong object. An accurate insert can look artificial.
-For each realism criterion use the worst substantiated consequence at any
-angle. Count a consequence once across the five realism criteria. Charge a
-prompt mismatch separately when it violates an explicit requirement.
+### Judge the whole object first
+
+Use the same anchors across subjects. For each of the following two
+judgments, inspect multiple directions and test the strongest competing
+interpretation at native resolution. A strong failure in one confirmed
+view counts. Do not extrapolate from a single pore or a preview artifact.
+
+- **`photographic_plausibility`** — Could a photograph of this kind of
+  object at this scale account for the overall impression? Look at the
+  silhouette, mass, transitions between parts and how fine structure
+  follows larger forms. Consider whether a common radius, uniform spacing,
+  repeated profile or identical finish across unrelated regions makes the
+  whole object read as a manufactured copy. Describe the visible pattern
+  and why it conflicts with this subject.
+- **`material_identity`** — What do the major surfaces appear to be made
+  of? Compare the body, exposed edges, openings and interfaces in the
+  overview, macro and relit views. Check how grain, roughness, colour,
+  depth, compression or transmission relate to the proposed material and
+  its formation. A glint that moves correctly establishes only part of
+  optical behavior. A convincing lacquer response on an apparently
+  lacquered imitation of raw wood still fails material identity.
+
+| Anchor | Whole object or material identity, assessed independently |
+| ---: | --- |
+| 0–10 | No credible physical reading, or the reading collapses from one direction. Use the general anchors below to distinguish these cases. |
+| 20 | A replica or a different material explains almost the entire subject better than the actual object or substance would. |
+| 35 | A major region clearly reads as a substitute, or repeated cues make the object look molded, machined or assembled in a way incompatible with the subject. |
+| 50 | A substantial region mixes convincing and conspicuously artificial cues. Neither interpretation fully accounts for it. |
+| 65–85 | The reading holds overall. Use the general anchors for a local overview defect, several native-scale cues or one subtle native-scale cue. |
+| 90–100 | The reading survives close inspection and relighting. Apply the general anchors for residual uncertainty. |
+
+**Smoothness is not a defect.** Ask what the subject, process and condition
+predict. Never require a quota of dirt, damage, asymmetry, pores or noise.
+Added scratches cannot compensate for the wrong structure. For a real but
+incorrect object, score the photographed object on its own merits and charge
+the mismatch to faithfulness. A molded copy standing in for the requested
+real thing is a failure of realism. A prompt explicitly requesting the
+molded copy changes the physical subject.
+
+| Compare | Evidence against realism | Credible alternative |
+| --- | --- | --- |
+| Fresh fruit and a wax display model | A cut face has the skin's continuous shell, opaque sheen and identical stamped pits. | An intact fruit can be glossy. A wax model can have a continuous opaque skin. |
+| Frayed yarn and extruded cable | Rigid cylinders with painted crossing lines remain solid through a frayed end. | A smooth polymer jacket can legitimately cover the conductors. |
+| Split timber and machined stock | Identical raised grain repeats across the break with no relation to end grain or fracture direction. | A milled, sealed face can be flat and polished. |
+| Clear glass and opaque ceramic | The view through a supposedly clear body behaves like an opaque silver coating across chart positions. | A pristine sphere can be perfectly regular. An opaque glazed vessel can have a bright moving reflection. |
+| Pressed metal and hand-formed clay | Unrelated folds all terminate in the same rounded bead despite visible compression. | Matched dies, molded products and turned metal can repeat precise radii. |
+
+### Diagnose individual failures
+
+Score the following six criteria separately. Use the worst substantiated
+consequence at any angle. Count each local consequence once across the
+five physical criteria. The two judgments above summarize what the visible
+evidence implies for the whole object and its materials. Do not lower
+both automatically for the same local defect. A wrong material can occur
+on a convincing shape, and a miniature can have convincing materials.
 
 | Criterion | What to judge |
 | --- | --- |
@@ -315,13 +375,25 @@ several visibly fused claws at native scale or 85 for one isolated fused tip.
 
 ## Technical score
 
-Submit one compact JSON object per asset. The point order is faithfulness,
-construction, geometry, macro detail, optical behavior, consistency.
-Use up to five short observations with view numbers or region IDs and
-angles. Keep one observation each on macro detail and optical behavior
-even if they pass. In the macro observation cite the strongest visible
-evidence for the underlying surface judgment. Include fine structures
-in that observation when they determine the grade. Use `checked` only for additional evidence actually
+Submit exactly eight integer anchors in this order. Named points also work.
+
+1. `faithfulness`
+2. `construction`
+3. `geometry`
+4. `macro_detail`
+5. `optical_behavior`
+6. `consistency`
+7. `photographic_plausibility`
+8. `material_identity`
+
+Provide four to seven short observations in `defects`, including positive
+evidence when a check passes. In order, cover the whole-object reading and
+weakest view, the material interpretation and its supporting comparison,
+the underlying macro surface and fine structures, and the optical response.
+Cite view numbers or region IDs and angles. Use additional observations
+for any remaining reasons for deductions.
+
+Use `checked` only for additional evidence actually
 inspected. It accepts three-digit views, `detail:A` through `detail:D`,
 `transition:A` through `transition:D`, `motion:A` through `motion:D`,
 `probe:035`, `probe:A` through `probe:D` or
@@ -330,7 +402,7 @@ ID covers all four native comparisons at that pose.
 
 ```sh
 "$grader" submit --next "$batch" 1 <<'JSON'
-{"points":[20,35,35,50,50,100],"defects":["035 shows parallel knurls.","B at 0° shows smeared ridges.","D −10° to +10° shows a glint fixed to one nick."],"checked":["transition:D"],"escalate":["061","probe:D"]}
+{"points":[100,75,65,50,50,100,35,20],"defects":["035 is weakest. The cut and peel form one molded shell.","A and D have the same opaque wax sheen across skin and pulp.","B at 0° shows identical ring pits across the cut.","D −10° to +10° shows a glint fixed to one nick."],"checked":["transition:D"],"escalate":["061","probe:D"]}
 JSON
 ```
 
@@ -344,12 +416,19 @@ is final. The helper records the exact fraction, observations, inspection
 status and final grade bounds. Never revise them after seeing a blind result.
 
 ```text
-technical = 0.25 × faithfulness
-          + 0.50 × min(construction, geometry, macro_detail, optical_behavior, consistency)
+weakest = min(construction, geometry, macro_detail, optical_behavior, consistency)
+technical = 0.35 × photographic_plausibility
+          + 0.25 × material_identity
+          + 0.20 × weakest
           + 0.10 × macro_detail
           + 0.10 × optical_behavior
-          + 0.05 × mean(construction, geometry, consistency)
 ```
+
+The whole and its materials account for 60% together. The weakest physical
+criterion keeps a single bad direction consequential. Macro and optical
+checks add independent close-range evidence. Faithfulness can lower the
+ceiling but earns no realism points. These weights are design choices,
+not estimates from human preference data.
 
 ## Blind comparison
 
@@ -415,34 +494,37 @@ its position starting at 1, averaged across ties. Two tied for first have
 rank 1.5. An even split gives 10% and rank 5.5.
 
 ```text
-quality_factor = clamp((technical - 50) / 50, 0, 1)
-deduction = 20 × quality_factor × max(0, p - 10) / (90 × rank)
+deduction = technical × max(0, p - 10) / (180 × rank)
 final = floor(min(ceiling, max(0, technical - deduction)) + 0.5)
 ```
 
-Round once, with halves rounded up. The smallest possible deduction
-is zero. The largest occurs at p = 100, rank = 1. Apply the ceiling and
-round at both endpoints using exact fractions. Equal integers prove
-every valid ranking has the same final grade. In that case the ranking,
-probability, rank and deduction remain null unless exhaustive statistics
-were requested. For example, technical 57 with a ceiling of 50 gives 50
-even with the maximum deduction of 2.8. At
-technical 80, p = 40 and rank 1 the deduction is 4, giving 76 if uncapped.
-At technical 100 and p = 100 the deduction is 20.
+An even split or less suspicion costs nothing. The deduction scales linearly
+above chance. Confident identification can cost up to half the technical
+score at any quality level. This limits the influence of a single random
+angle and one selector. Multiple candidates tied for first share an
+averaged rank. For example, at technical 80, 55% at rank 1 costs 20 points.
+A 40% tie at rank 1.5 costs 80/9, leaving 71 if uncapped.
 
-The helper applies the lowest applicable ceiling **after** the deduction.
+Round once with halves up. Evaluate both endpoints with exact fractions
+at p = 100, rank 1 and at p ≤ 10. If both rounded results agree, record
+`blind: invariant` and leave ranking, probability, rank and deduction null
+unless exhaustive statistics were requested.
+
+Apply the lowest applicable ceiling **after** deduction. Even with perfect
+local scores and no blind penalty, a major surface that clearly reads as
+a substitute (material identity 35) cannot score above 35.
 
 | Condition | Maximum final grade |
 | --- | ---: |
-| Wrong primary subject (faithfulness 0) | 50 |
-| Lowest realism anchor 0 or 10 | 20 |
-| Lowest realism anchor 20 | 35 |
-| Lowest realism anchor 35 | 50 |
-| Lowest realism anchor 50 | 74 |
-| Lowest realism anchor 65 | 75 |
-| Lowest realism anchor 75 or 85 | 89 |
-| Lowest realism anchor 90 or incomplete high-score inspection | 94 |
-| Any of the six anchors below 100 | 99 |
+| Every asset | Minimum of faithfulness, photographic plausibility and material identity |
+| Weakest physical anchor 0 or 10 | 20 |
+| Weakest physical anchor 20 | 35 |
+| Weakest physical anchor 35 | 50 |
+| Weakest physical anchor 50 | 74 |
+| Weakest physical anchor 65 | 75 |
+| Weakest physical anchor 75 or 85 | 89 |
+| Weakest physical anchor 90 or incomplete high-score inspection | 94 |
+| Any of the eight anchors below 100 | 99 |
 
 ## Report the result
 

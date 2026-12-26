@@ -1,5 +1,7 @@
 """Blender grading contracts. These tests do not launch Blender or a selector."""
 
+from fractions import Fraction
+from functools import partial
 from hashlib import sha256
 import importlib.util
 import json
@@ -14,6 +16,14 @@ spec = importlib.util.spec_from_file_location("blender_review", Path(__file__).w
 review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
 batch = review.batch
+submit = partial(batch.submit, scoring=review.SCORING)
+advance = partial(batch.advance, scoring=review.SCORING)
+NOTES = ["035 shows a continuous contour.", "A has a clear rim under both lights.",
+         "B 0° retains fine grain.", "D +20° reflects the strip."]
+
+
+def assessment(points, **kwargs):
+    return dict(points=points, defects=NOTES, **kwargs)
 
 
 def test_depth_unprojects_axial_z_and_ignores_misses():
@@ -62,25 +72,25 @@ def test_review_escalates_both_raw_detail_and_optical_evidence(tmp_path, packet)
     assert initial["prompt"] == "A 22 mm glass bead"
     assert [Path(f).name for f in initial["standard"]] == [
         "sphere.png", "packet.png", "details.png", "sweeps.png", "optics.png"]
-    draft = dict(points=[50, 35, 50, 85, 85, 50])
-    reply = batch.submit(tmp_path, 1, packet, draft, False)
+    draft = assessment([50, 35, 50, 85, 85, 50, 20, 75])
+    reply = submit(tmp_path, 1, packet, draft, False)
     assert set(reply["required"]) == {*batch.DETAIL, *batch.MOTION, "probe:035",
                                        *(f"probe:{k}" for k in "ABCD")}
     assert len(reply["additional"]) == 4*2 + 4*2 + 5*4
     assert str(tmp_path / "001/macro/C/raw.png") in reply["additional"]
     assert str(tmp_path / "001/relit.png") in reply["additional"]
     draft["checked"] = reply["required"]
-    assert batch.submit(tmp_path, 1, packet, draft, False) == {"locked": 1}
+    assert submit(tmp_path, 1, packet, draft, False) == {"locked": 1}
     settings = dict(rubric=review.RUBRIC, packets=[packet], reuse_only=True, exhaustive=False)
-    report = batch.advance(tmp_path, settings)
-    assert report["grades"] == [49]  # Technical 49.25, blind-invariant.
+    report = advance(tmp_path, settings)
+    assert report["grades"] == [20]  # The whole-object ceiling binds even at maximum deduction.
     assert json.loads(Path(report["report"]).read_text())[0]["rubric"] == review.RUBRIC
 
 
 def test_full_checks_actual_files(tmp_path, packet):
     (tmp_path / "001/macro/B/chart2.png").unlink()
     with pytest.raises(ValueError, match="Missing evidence"):
-        batch.submit(tmp_path, 1, packet, dict(points=[100]*6, checked=["full"]), False)
+        submit(tmp_path, 1, packet, assessment([100]*8, checked=["full"]), False)
 
 
 def test_failures_are_incomplete_without_partial_packets(tmp_path, monkeypatch):
@@ -208,8 +218,8 @@ Path('generation.json').write_text(json.dumps(job))
         assert item["position"] == i
         assert item["packet"] == result["packets"][i-1]
         assert all(Path(name).exists() for name in item["standard"])
-        assert batch.submit(directory, i, config["packets"][i-1], {"points": [50]*6}, False) == {"locked": i}
-    assert batch.advance(directory, config)["grades"] == [50]*10
+        assert submit(directory, i, config["packets"][i-1], assessment([50]*6 + [10, 50]), False) == {"locked": i}
+    assert advance(directory, config)["grades"] == [10]*10
 
 
 def test_trial_keeps_failures_and_moves_to_next_draw(tmp_path, monkeypatch):
@@ -227,7 +237,7 @@ def test_trial_keeps_failures_and_moves_to_next_draw(tmp_path, monkeypatch):
         assert summary["packets"] == [None]*10
         root = Path(summary["directory"])
         assert "private failure details" not in Path(summary["review"]).read_text()
-        assert batch.advance(root, batch.read(root / "batch.json"))["grades"] == [-1]*10
+        assert advance(root, batch.read(root / "batch.json"))["grades"] == [-1]*10
     assert len(set(seen)) == 20
 
 
@@ -257,13 +267,13 @@ def test_lazy_bundle_is_sticky_cached_and_private(tmp_path, packet, monkeypatch)
             path.write_bytes(b"native")
 
     monkeypatch.setattr(review, "materialize", render)
-    pending = dict(points=[50]*6, escalate=["061", "062", "detail:A"])
-    result = batch.submit(tmp_path, 1, packet, pending, False, ensure=review.ensure)
+    pending = assessment([50]*8, escalate=["061", "062", "detail:A"])
+    result = submit(tmp_path, 1, packet, pending, False, ensure=review.ensure)
     assert requested == [{"views/061.png", "views/062.png"}]
     assert not (tmp_path / "locked-1.json").exists()
-    repeated = batch.submit(tmp_path, 1, packet, {"points": [35]*6}, False, ensure=review.ensure)
+    repeated = submit(tmp_path, 1, packet, assessment([35]*8), False, ensure=review.ensure)
     assert result == repeated and len(requested) == 1
-    assert batch.submit(tmp_path, 1, packet, dict(points=[35]*6, checked=result["required"]), False) == {"locked": 1}
+    assert submit(tmp_path, 1, packet, assessment([35]*8, checked=result["required"]), False) == {"locked": 1}
     private = tmp_path / "anonymous"
     path = review.render_view(tmp_path / "001", "053", private)
     assert path.is_relative_to(private) and path.read_bytes() == b"native"
@@ -276,14 +286,14 @@ def test_transition_pairs_and_high_anchor_motion_are_separate(tmp_path, packet):
     indices = review.motion_indices({"diagnostics": packet["diagnostics"]["B"]})
     assert {0, 3, 4, 5, 48} <= set(indices)
     assert len(set(indices)) == len(indices)
-    reply = batch.submit(tmp_path, 1, packet, dict(points=[50, 50, 50, 50, 85, 50],
-                                                  checked=["transition:B"]), False)
+    draft = assessment([50, 50, 50, 50, 85, 50, 65, 65], checked=["transition:B"])
+    reply = submit(tmp_path, 1, packet, draft, False)
     assert set(batch.MOTION) <= set(reply["required"])
 
 
 def test_batch_cannot_advance_while_another_position_is_rendering(tmp_path):
     with pytest.raises(ValueError, match="Wait for all packets"):
-        batch.advance(tmp_path, {"packets": [], "preparing": True})
+        advance(tmp_path, {"packets": [], "preparing": True})
 
 
 def test_tampered_asset_cannot_supply_lazy_evidence(tmp_path, packet):
@@ -331,7 +341,7 @@ def test_submit_cli_returns_only_next_inspection(tmp_path, packet, monkeypatch, 
                   preparing=False, exhaustive=False)
     batch.publish(tmp_path / "batch.json", config)
     monkeypatch.setattr(review.sys, "argv", ["review.py", "submit", "--next", str(tmp_path), "1"])
-    monkeypatch.setattr(review.sys, "stdin", StringIO(json.dumps({"points": [50]*6})))
+    monkeypatch.setattr(review.sys, "stdin", StringIO(json.dumps(assessment([50]*8))))
     batch.main(review)
     result = json.loads(capsys.readouterr().out)
     assert result["locked"] == 1
@@ -339,9 +349,106 @@ def test_submit_cli_returns_only_next_inspection(tmp_path, packet, monkeypatch, 
     assert packet["prompt"] not in json.dumps(result)
 
 
-def test_surface_rubric_matches_instructions_and_rejects_v2(tmp_path):
+@pytest.mark.parametrize("old", ["v2", "v3"])
+def test_surface_rubric_matches_instructions_and_rejects_prior_versions(tmp_path, old):
     instructions = Path(__file__).resolve().parents[3] / "bokehforge/docs/research/synth-blender-asset-grading.md"
     assert f"Rubric version `{review.RUBRIC}`" in instructions.read_text()
-    batch.publish(tmp_path / "batch.json", dict(rubric="synth-blender-asset-realism-v2", packets=[]))
+    batch.publish(tmp_path / "batch.json", dict(rubric=f"synth-blender-asset-realism-{old}", packets=[]))
     with pytest.raises(ValueError, match="Mismatched review protocol"):
         review.next_inspection(tmp_path, 1)
+
+
+def scores(**changes):
+    return {**dict.fromkeys(review.CRITERIA, 100), **changes}
+
+
+@pytest.mark.parametrize("changes, maximum", [
+    (dict(photographic_plausibility=20), 20),  # Lifeless cast of soft fruit
+    (dict(material_identity=35), 35),           # Lacquer where fibrous wood is exposed
+    (dict(photographic_plausibility=50, material_identity=65), 50),
+    (dict(geometry=20), 35),
+    (dict(faithfulness=0), 0),
+    ({}, 100),  # Pristine machined, polished or molded products remain eligible.
+])
+def test_high_local_scores_cannot_rescue_a_replica(changes, maximum):
+    points = scores(**changes)
+    low, high = review.shared.grade_bounds(points, full_inspection=True, scoring=review.SCORING)
+    assert 0 <= low <= high == maximum
+    assert review.technical_score(points) == review.technical_score({**points, "faithfulness": 10})
+
+
+def test_exact_bounds_and_monotonic_grades():
+    for key in review.CRITERIA:
+        previous = (0, 0)
+        for anchor in review.shared.ANCHORS:
+            points = scores(**{key: anchor})
+            bounds = review.shared.grade_bounds(points, full_inspection=True, scoring=review.SCORING)
+            assert all(a <= b for a, b in zip(previous, bounds, strict=True))
+            previous = bounds
+            technical = review.technical_score(points)
+            ceiling = review.grade_ceiling(points, True)
+            assert review.blind_deduction(technical, 10, 1) == 0
+            assert review.blind_deduction(technical, 100, 1) == technical / 2
+            for p, rank in [(0, 10), (10, 1), (40, Fraction(3, 2)), (90, 1), (100, 1)]:
+                deduction = review.blind_deduction(technical, p, rank)
+                assert bounds[0] <= review.shared.rounded_grade(technical, deduction, ceiling) <= bounds[1]
+
+
+def test_v4_rejects_missing_judgments_and_notes(tmp_path, packet):
+    for invalid in ([100]*6, [100]*9, scores(material_identity=True),
+                    scores(photographic_plausibility=84), scores(extra=100)):
+        with pytest.raises(ValueError):
+            submit(tmp_path, 1, packet, assessment(invalid), False)
+    with pytest.raises(ValueError, match="observations"):
+        submit(tmp_path, 1, packet, dict(points=[100]*8, defects=NOTES[:3]), False)
+    with pytest.raises(ValueError, match="Mismatched"):
+        batch.submit(tmp_path, 1, packet, {"points": [100]*6}, False)
+    assert not (tmp_path / "locked-1.json").exists()
+
+
+@pytest.mark.parametrize("weights, rank, grade", [
+    ([10]*10, 5.5, 100), ([40, 40, 20] + [0]*7, 1.5, 89), ([100] + [0]*9, 1, 50),
+])
+def test_v4_cli_reuses_single_blind_ranking(tmp_path, packet, monkeypatch, capsys, weights, rank, grade):
+    from io import StringIO
+
+    shared = review.shared
+    monkeypatch.setattr(shared, "blind_root", lambda: tmp_path / "private")
+    private = shared.trial_dir("a"*64)
+    private.mkdir(parents=True)
+    batch.publish(private / "key.json", dict(zip(shared.LINEUP_IDS, [None, *range(9)], strict=True)))
+    batch.publish(private / "ranking.json", list(zip(shared.LINEUP_IDS, weights, strict=True)))
+    batch.publish(tmp_path / "batch.json", dict(rubric=review.RUBRIC, packets=[packet],
+                                                reuse_only=True, exhaustive=False))
+    monkeypatch.setattr(review.sys, "argv", ["review.py", "submit", str(tmp_path), "1"])
+    monkeypatch.setattr(review.sys, "stdin", StringIO(json.dumps(assessment([100]*8, checked=["full"]))))
+    batch.main(review)
+    assert json.loads(capsys.readouterr().out) == {"locked": 1}
+    locked = batch.read(tmp_path / "locked-1.json")
+    assert locked["bounds"] == [50, 100] and locked["technical_fraction"] == "100"
+    monkeypatch.setattr(review.sys, "argv", ["review.py", "advance", str(tmp_path)])
+    batch.main(review)
+    assert json.loads(capsys.readouterr().out)["grades"] == [grade]
+    result, = batch.read(tmp_path / "results.json")
+    assert result["rank"] == rank and result["blind"] == "validated"
+    assert result["points"] == scores() and result["rubric"] == review.RUBRIC
+
+
+def test_technical_weights_and_full_inspection_threshold(tmp_path, packet):
+    # Use the eight anchors in the submission example from the rubric.
+    points = scores(photographic_plausibility=35, material_identity=20, construction=75,
+                    geometry=65, macro_detail=50, optical_behavior=50)
+    assert review.technical_score(points) == Fraction(149, 4)
+    assert review.grade_ceiling(points, True) == 20
+    assert review.shared.grade_bounds(points, scoring=review.SCORING) == (19, 20)
+    # Fidelity does not suppress full inspection of a highly realistic wrong object.
+    realistic = scores(faithfulness=20, material_identity=75)
+    assert review.technical_score(realistic) == Fraction(375, 4)
+    response = submit(tmp_path, 1, packet, assessment(realistic), False)
+    assert response["required"] == ["full"]
+
+
+def test_reject_unversioned_checkpoint_before_resuming(tmp_path):
+    batch.publish(tmp_path / "packet.json", {"packet": "old.png"})
+    with pytest.raises(ValueError, match="Mismatched"):
+        review.trial_case(tmp_path, tmp_path / "output", {}, None)

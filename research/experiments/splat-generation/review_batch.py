@@ -11,7 +11,7 @@ import review
 from macro_views import REGIONS
 
 
-CRITERIA = ("faithfulness", *review.REALISM)
+CRITERIA = review.SCORING.criteria
 VIEWS = {f"{i:03d}": f"views/{i:03d}.png" for i in range(1, review.VIEW_COUNT + 1)}
 DETAIL = {f"detail:{k}": f"macro/{k}/+00.png" for k in REGIONS}
 MOTION = {f"motion:{k}": f"macro/{k}/motion.mp4" for k in REGIONS}
@@ -50,8 +50,8 @@ def prepare(inputs, *, exhaustive=False, reuse_only=False, protocol=review):
                 inspect=[i for i, p in enumerate(packets, 1) if "error" not in p])
 
 
-def required(packet, points, exhaustive):
-    if exhaustive or (points and review.technical_score(points) >= 90):
+def required(packet, points, exhaustive, *, scoring=review.SCORING):
+    if exhaustive or (points and scoring.technical_score(points) >= 90):
         return {"full"}
     check = packet.get("transition_check", "motion")
     needs = {f"{check}:{k}" for k, diag in packet["diagnostics"].items() if diag["transitions"]}
@@ -93,8 +93,10 @@ def inspect(packet, exhaustive):
                 required=sorted(needs), additional=evidence(packet, needs))
 
 
-def submit(root, i, packet, assessment, exhaustive, *, ensure=None):
+def submit(root, i, packet, assessment, exhaustive, *, ensure=None, scoring=review.SCORING):
     """A diagnostic request is provisional. Only a complete response can lock."""
+    if packet.get("rubric", review.RUBRIC) != scoring.rubric:
+        raise ValueError("Mismatched review protocol")
     lock = root / f"locked-{i}.json"
     if lock.exists():
         raise ValueError("Assessment already locked")
@@ -107,9 +109,9 @@ def submit(root, i, packet, assessment, exhaustive, *, ensure=None):
         return {"locked": i, "incomplete": True}
     points = assessment.get("points")
     if isinstance(points, list):
-        points = dict(zip(CRITERIA, points, strict=True))
+        points = dict(zip(scoring.criteria, points, strict=True))
     if not isinstance(points, dict):
-        raise ValueError("Expected six points in rubric order")
+        raise ValueError("Expected points in rubric order")
     defects = assessment.get("defects", [])
     checked = assessment.get("checked", [])
     requests = assessment.get("escalate", [])
@@ -120,9 +122,9 @@ def submit(root, i, packet, assessment, exhaustive, *, ensure=None):
         if not isinstance(ids, list) or not all(isinstance(k, str) and k in allowed for k in ids):
             raise ValueError("Unknown evidence ID")
     full = "full" in checked
-    review.validate_assessment(points, defects, full)
+    review.validate_assessment(points, defects, full, scoring=scoring)
     pending = root / f"required-{i}.json"
-    needs = required(packet, points, exhaustive) | set(requests)
+    needs = required(packet, points, exhaustive, scoring=scoring) | set(requests)
     if pending.exists():
         needs.update(read(pending))
     # A full pass includes all macro inspections, but not every numbered view.
@@ -140,8 +142,8 @@ def submit(root, i, packet, assessment, exhaustive, *, ensure=None):
     if any(not Path(path).is_file() or not Path(path).stat().st_size for path in paths):
         raise ValueError("Missing evidence. Restore it or submit an error")
     record = dict(points=points, defects=defects, full_inspection=full, checked=checked,
-                  technical_fraction=str(review.technical_score(points)),
-                  bounds=review.grade_bounds(points, full_inspection=full))
+                  technical_fraction=str(scoring.technical_score(points)),
+                  bounds=review.grade_bounds(points, full_inspection=full, scoring=scoring))
     publish(lock, record)
     return {"locked": i}
 
@@ -165,10 +167,12 @@ def reserve(packet, reuse_only, *, render_view=None):
     return None
 
 
-def advance(root, batch, reply=None, position=None, *, render_view=None):
+def advance(root, batch, reply=None, position=None, *, render_view=None, scoring=review.SCORING):
     """Return at most one new dispatch. Never expose a ranking before all locks."""
     if batch.get("preparing"):
         raise ValueError("Wait for all packets before advancing")
+    if batch.get("rubric", review.RUBRIC) != scoring.rubric:
+        raise ValueError("Mismatched review protocol")
     packets = batch["packets"]
     locks = [root / f"locked-{i}.json" for i in range(1, len(packets) + 1)]
     outstanding = [i for i, path in enumerate(locks, 1) if not path.exists()]
@@ -205,7 +209,7 @@ def advance(root, batch, reply=None, position=None, *, render_view=None):
                         return {"dispatch": lineup, "position": i}
                 result = review.final_grade(packet["packet"], assessment["points"], assessment["defects"],
                                             full_inspection=assessment["full_inspection"],
-                                            exhaustive=batch["exhaustive"])
+                                            exhaustive=batch["exhaustive"], scoring=scoring)
             except (OSError, ValueError, RuntimeError) as exc:
                 result = {"final": -1, "error": str(exc)}
             publish(result_path, result)
@@ -256,11 +260,11 @@ def main(protocol=review):
                         protocol.ensure(packet, set(result["required"]))
                 else:
                     result = submit(root, i, packet, json.load(sys.stdin), batch["exhaustive"],
-                                    ensure=getattr(protocol, "ensure", None))
+                                    ensure=getattr(protocol, "ensure", None), scoring=protocol.SCORING)
             else:
                 reply = sys.stdin.read() if args.command == "reply" else "" if args.command == "fail" else None
                 result = advance(root, batch, reply, getattr(args, "position", None),
-                                 render_view=getattr(protocol, "render_view", None))
+                                 render_view=getattr(protocol, "render_view", None), scoring=protocol.SCORING)
         if getattr(args, "next", False) and "locked" in result:
             result["next"] = protocol.next_inspection(root, args.position + 1)
     print(json.dumps(result))
