@@ -28,8 +28,11 @@ def source_run(runs, revision, branch, *, preparing=False):
         if run["status"] == "completed" and run["conclusion"] == "success":
             return run["html_url"]
         pending = run["status"] in {"queued", "in_progress", "pending", "waiting", "requested"}
-        if preparing and pending and run["conclusion"] is None:
-            return run["html_url"]
+        if pending and run["conclusion"] is None:
+            if preparing:
+                return run["html_url"]
+            raise ValueError(f'Pancake checks {run["status"]}. See {run["html_url"]}. '
+                             'After the source checks pass, choose Re-run failed jobs on this package run.')
         raise ValueError(f'Pancake checks {run["conclusion"] or run["status"]}. See {run["html_url"]}')
     raise ValueError(f'No Pancake push verification for {branch} at {revision}')
 

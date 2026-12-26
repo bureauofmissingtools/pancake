@@ -53,4 +53,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
             steps = job(CHECKS, name)
             self.assertEqual(steps.count("uses: ./.github/actions/ci-dependencies"), 2)
             self.assertIn("github.event_name == 'push'", steps)
-        self.assertIn("steps.build-cache.outputs.cache-matched-key == ''", job(RELEASE, "package"))
+        save = job(RELEASE, "package").split("- name: Save compiled release outputs")[1].split("uses:", 1)[0]
+        self.assertIn("steps.build-cache.outputs.cache-matched-key == ''", save)
+        self.assertIn("env.COLD_BUILD != 'true'", save)
+
+    def test_macos_uses_a_clean_pinned_toolchain_before_querying_rustc(self):
+        for workflow, name, first_rust in ((CHECKS, "desktop", "uses: ./.github/actions/ci-dependencies"),
+                                           (RELEASE, "package", "rustc_info=$(rustc")):
+            steps = job(workflow, name)
+            self.assertLess(steps.index('RUSTUP_HOME=$RUNNER_TEMP/pancake-rustup'), steps.index(first_rust))

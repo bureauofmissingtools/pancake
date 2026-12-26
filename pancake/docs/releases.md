@@ -17,11 +17,18 @@ When packaging repeatedly on an Apple Silicon Mac, pass `--target-dir "$PWD/targ
 ## Publish on GitHub
 
 Run `bash scripts/check.sh release-ready` from `pancake/` for a local preflight.
-Wait for the [Pancake workflow](https://github.com/bureauofmissingtools/pancake/actions/workflows/pancake.yml)
-to pass on the exact default-branch commit. Publishing checks the latest push
-run once before creating a candidate. If it is pending or failed, follow the
-run link and resolve the issue before dispatching again. Build-only runs can
-use other branches and still run the local preflight.
+Once the [Pancake workflow](https://github.com/bureauofmissingtools/pancake/actions/workflows/pancake.yml)
+has a push run for the exact default-branch commit, you can start packaging
+while that run is queued or running. A missing, cancelled or failed push blocks
+preparation. Build-only runs can use other branches and still run the local
+preflight and full candidate checks.
+
+Before signing, **Confirm source checks before publication** requires the
+latest push run for that commit to have passed, including the headless,
+browser and three desktop checks. If the packages finish first, the gate
+fails and links to the source run. After that run succeeds, choose **Re-run
+failed jobs** on the same package run. This preserves the candidate and
+completed packages. A new source commit needs a new run.
 
 Select **prerelease** or **stable**, then click **Run workflow**. Actions assigns the version and writes the changelog from Git history. For a stable release, you can set `stable_version` to a version such as `1.0.0` without the `v` prefix. It must be at least the automatically calculated version. Leave it empty for automatic numbering. The workflow checks the candidate's headless and browser builds and smoke-tests the desktop packages before publishing. Stable releases also run the dependency policy gate. Run the [Pancake assurance workflow](../../.github/workflows/pancake-assurance.yml) for platform, Miri, randomized-layout, and sanitizer checks. The tag points to the exact commit used for the builds, including the versioned Cargo manifests and lockfile.
 
@@ -29,7 +36,10 @@ Select **prerelease** or **stable**, then click **Run workflow**. Actions assign
 - **Stable** uses `v<version>` and describes all changes since the previous stable release, including changes in intervening prereleases. The first stable release uses the full history.
 - **Build-only** checks and stages the candidate packages as Actions artifacts for review.
 
-Package builds also upload the browser version of the candidate as the `pancake-browser` Actions artifact.
+The browser build uploads one `pancake-browser` artifact. All four Chromium jobs
+test that artifact by ID. A stable release sends the same artifact to Pages.
+If a runner is unavailable, use **Re-run failed jobs** on the same run once
+the remaining jobs finish.
 
 Release notes start with downloads, matching source, and checksums. The changelog links the complete set of included changes. Git history and conventional commit markers determine the version bump. The workflow reserves a new tag, continues an open release-candidate series, and uses a minor bump for breaking changes during initial `0.x` development. A failed release check stops publication.
 

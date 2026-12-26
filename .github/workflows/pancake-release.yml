@@ -201,6 +201,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Isolate the pinned toolchain from partial macOS runner installations
+        if: runner.os == 'macOS'
+        run: echo "RUSTUP_HOME=$RUNNER_TEMP/pancake-rustup" >> "$GITHUB_ENV"
       - name: Install Ubuntu packaging and native build dependencies
         if: runner.os == 'Linux'
         run: |

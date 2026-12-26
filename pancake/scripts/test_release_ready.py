@@ -27,7 +27,7 @@ class ReadinessTests(unittest.TestCase):
         for status in ("queued", "in_progress", "pending", "waiting", "requested"):
             pending = {**run, "status": status}
             self.assertEqual(source_run([pending], "abc", "main", preparing=True), run["html_url"])
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "Re-run failed jobs"):
                 source_run([pending], "abc", "main")
         for change in (dict(status="completed"), dict(status="unknown"), dict(head_sha="old"),
                        dict(event="pull_request"), dict(head_branch="evil"), dict(conclusion="cancelled"),
