@@ -3,12 +3,15 @@
 import base64
 import json
 import os
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
 
+from PIL import Image
 import pytest
 
 from bokehforge.review.splat_models import isolation, native_job, studio_loop, studio_references
@@ -72,8 +75,8 @@ def test_lead_reviews_renders_and_recovers_with_a_helper(monkeypatch):
 
 
 def test_no_arbitrary_paths_or_urls(tmp_path):
-    with pytest.raises(ValueError, match="thumbnail host"):
-        studio_references.thumbnail(None, "https://upload.wikimedia.org@localhost/asset")
+    with pytest.raises(ValueError, match="reference host"):
+        studio_references.thumbnail("https://upload.wikimedia.org@localhost/asset")
     with pytest.raises(ValueError, match="deliverables"):
         native_job.generate(None, tmp_path / "request.json",
                             {"job": {}, "artifacts": ["../other"]}, None, {})
@@ -84,6 +87,42 @@ def test_no_arbitrary_paths_or_urls(tmp_path):
     (tmp_path / "build.py").write_text("changed")
     with pytest.raises(ValueError, match="artifact changed"):
         native_job.publish(tmp_path, {"studio_digest": digest, "artifacts": ["build.py"]})
+
+
+def test_reference_tool_returns_images_and_degrades_on_redirect(monkeypatch):
+    requests = []
+    photo = BytesIO()
+    Image.new("RGB", (12, 8)).save(photo, "PNG")
+    page = dict(index=1, title="Stag beetle", pageid=4, extract="Description",
+                thumbnail={"source": "https://upload.wikimedia.org/test.png"})
+    article = json.dumps({"query": {"pages": {"4": page}}}).encode()
+
+    class Connection:
+        def __init__(self, host, timeout):
+            self.host = host
+
+        def request(self, method, path, headers):
+            assert method == "GET" and set(headers) == {"User-Agent"}
+            requests.append((self.host, path))
+
+        def getresponse(self):
+            wiki = self.host == "en.wikipedia.org"
+            reply = BytesIO(article if wiki else photo.getvalue())
+            reply.headers = Message()
+            reply.headers["Content-Type"] = "application/json" if wiki else "image/png"
+            reply.status = 200 if len(requests) < 3 else 302
+            return reply
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(studio_references, "HTTPSConnection", Connection)
+    text, image = studio_references.search("stag beetle")
+    assert "Description" in text["text"] and image["image_url"].startswith("data:image/jpeg;base64,")
+    assert "gsrsearch=stag+beetle" in requests[0][1]
+    assert requests[1] == ("upload.wikimedia.org", "/test.png")
+    assert "unavailable" in studio_references.search("redirect")
+    assert len(requests) == 3
 
 
 def test_failed_session_is_discarded_before_manual_retry(tmp_path, monkeypatch):
