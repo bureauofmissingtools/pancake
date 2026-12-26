@@ -211,37 +211,97 @@ component ViewCommand inherits Rectangle {
     }
 }
 
-struct QualityFrameRow { index: int, title: string, metrics: string, advisory: string }
+struct QualityFrameRow {
+    index: int, title: string, placement: string, reason: string, reference: int,
+    metrics: string, advisory: string,
+}
+struct PlacementGroup { first: int, title: string, reason: string, members: [QualityFrameRow] }
 struct QualityRegionRow {
     index: int, title: string, place: string, detail: string,
-    x: int, y: int, width: int, height: int,
+    donor: int, earlier: int, later: int, x: int, y: int, width: int, height: int,
 }
 
-component QualityReview inherits ViewCommand {
+component FrameEvidence inherits VerticalLayout {
+    in property <QualityFrameRow> frame;
+    in property <bool> grouped;
+    callback compare(int);
+    callback original(int);
+    spacing: 4px;
+    accessible-role: groupbox;
+    accessible-id: "quality.frame.\{frame.index}";
+    accessible-label: "\{frame.title}. \{frame.placement}. \{frame.reason} \{frame.metrics}. \{frame.advisory}";
+    DeskText { text: "\{frame.title} · \{frame.placement}"; font-weight: 600; wrap: word-wrap; }
+    if !root.grouped && frame.reason != "": DeskText { text: frame.reason; wrap: word-wrap; }
+    DeskText { text: frame.metrics; color: Desk.secondary; wrap: word-wrap; }
+    if frame.advisory != "": DeskText { text: frame.advisory; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        ViewCommand {
+            text: "Compare";
+            accessible-id: "quality.compare.\{frame.index}";
+            accessible-label: "Compare \{frame.title} with stack";
+            clicked => { root.compare(frame.index); }
+        }
+        if frame.reference >= 0: ViewCommand {
+            text: "Ref \{frame.reference + 1}";
+            accessible-id: "quality.ref.\{frame.index}";
+            accessible-label: "Compare reference frame \{frame.reference + 1} with stack";
+            clicked => { root.compare(frame.reference); }
+        }
+        ViewCommand {
+            text: "Source";
+            accessible-id: "quality.source.\{frame.index}";
+            accessible-label: "Show \{frame.title}";
+            clicked => { root.original(frame.index); }
+        }
+    }
+    Rule {}
+}
+
+enum ReviewTab { placements, areas, frames }
+
+component QualityReview inherits Rectangle {
     in property <[QualityFrameRow]> frames;
+    in property <[PlacementGroup]> groups;
     in property <[QualityRegionRow]> regions;
-    in property <int> findings;
+    in property <[int]> leaders;
+    in property <int> placements;
+    in property <int> brightness;
+    in property <string> warning;
+    in property <string> summary;
+    in property <string> guidance;
+    in property <string> definitions;
     in property <int> result-index;
     in property <length> available-width;
-    private property <bool> show-frames;
+    in property <length> available-height;
+    private property <ReviewTab> tab;
+    private property <bool> explain;
+    private property <int> expanded: -1;
+    callback opened();
     callback view-region(int);
     callback repair-region(int);
+    callback compare(int);
     callback show-source(int);
     callback restore-focus();
 
-    text: root.findings > 0 ? "Quality · \{root.findings}" : "Quality…";
-    accessible-id: "quality.open";
-    accessible-label: "Stack quality"
-        + (root.findings > 0 ? ". \{root.findings} advisory findings" : "");
+    out property <string> label: root.placements > 0 ? (root.placements == 1 ? "Review 1 placement" : "Review \{root.placements} placements")
+        : root.warning != "" ? "Review · \{root.warning}"
+        : root.regions.length + root.brightness > 0 ? "Quality (\{root.regions.length + root.brightness})…" : "Quality…";
+    out property <string> description: "Stack quality. " + root.label + ". " + root.warning + ". \{root.regions.length} areas. \{root.brightness} brightness changes";
     changed result-index => { details.close(); }
-    clicked => {
-        root.show-frames = root.regions.length == 0;
+
+    public function open() {
+        root.tab = root.placements > 0 ? ReviewTab.placements : root.regions.length > 0 ? ReviewTab.areas : ReviewTab.frames;
+        root.expanded = -1;
+        root.explain = root.available-width >= 490px && root.available-height >= 400px;
+        root.opened();
         details.show();
     }
 
     details := PopupWindow {
-        width: min(475px, max(180px, root.available-width - 24px));
-        height: min(365px, 94px + root.frames.length * 66px + root.regions.length * 116px);
+        width: min(490px, max(180px, root.available-width - 24px));
+        height: min(460px, max(200px, root.available-height - 12px));
         x: root.width - self.width;
         y: -self.height - 4px;
         close-policy: close-on-click-outside;
@@ -273,42 +333,95 @@ component QualityReview inherits ViewCommand {
                             font-weight: 600;
                         }
                         ViewCommand {
+                            text: "Guide";
+                            accessible-id: "quality.guide";
+                            accessible-label: "Explain the measurements and when to retouch, restack or export";
+                            checkable: true;
+                            checked: root.explain;
+                            clicked => { root.explain = !root.explain; scroll.content-y = 0px; }
+                        }
+                        ViewCommand {
                             text: "Close";
                             flat: true;
                             accessible-id: "quality.close";
                             clicked => { details.close(); root.restore-focus(); }
                         }
                     }
-                    if root.regions.length > 0: HorizontalLayout {
-                        spacing: 6px;
-                        ViewCommand {
-                            text: "Areas";
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: start;
+                        if root.placements > 0: ViewCommand {
+                            text: "Placements";
+                            accessible-id: "quality.show-placements";
+                            checkable: true;
+                            checked: root.tab == ReviewTab.placements;
+                            clicked => { root.tab = ReviewTab.placements; }
+                        }
+                        if root.regions.length > 0: ViewCommand {
+                            text: "Areas (\{root.regions.length})";
                             accessible-id: "quality.show-areas";
                             checkable: true;
-                            checked: !root.show-frames;
-                            clicked => { root.show-frames = false; }
+                            checked: root.tab == ReviewTab.areas;
+                            clicked => { root.tab = ReviewTab.areas; }
                         }
                         ViewCommand {
                             text: "Frames";
                             accessible-id: "quality.show-frames";
                             checkable: true;
-                            checked: root.show-frames;
-                            clicked => { root.show-frames = true; }
+                            checked: root.tab == ReviewTab.frames;
+                            clicked => { root.tab = ReviewTab.frames; }
                         }
                     }
-                    ScrollView {
+                    scroll := ScrollView {
+                        property <ReviewTab> page: root.tab;
+                        changed page => { self.content-y = 0px; }
                         horizontal-scrollbar-policy: always-off;
                         VerticalLayout {
                             spacing: 8px;
                             padding-right: 8px;
-                            for region in !root.show-frames ? root.regions : []: VerticalLayout {
+                            if root.summary != "": DeskText { text: root.summary; font-weight: 600; wrap: word-wrap; }
+                            if root.tab == ReviewTab.placements: DeskText {
+                                text: "Provisional placements are unverified. Frames kept in place used their original positions. Both can contribute.";
+                                wrap: word-wrap; font-family: Desk.action-face;
+                            }
+                            if root.explain: DeskText { text: root.guidance; wrap: word-wrap; font-family: Desk.action-face; }
+                            if root.tab == ReviewTab.areas && root.explain: DeskText {
+                                text: "Detail compares the sharpest sample. Leads compares the frame with the largest blend weight at the most points in this area.";
+                                wrap: word-wrap; font-family: Desk.action-face; color: Desk.secondary;
+                            }
+                            if root.tab == ReviewTab.frames || (root.explain && root.tab == ReviewTab.placements): DeskText {
+                                text: root.definitions;
+                                wrap: word-wrap; font-family: Desk.action-face; color: Desk.secondary;
+                            }
+                            for group in root.tab == ReviewTab.placements ? root.groups : []: VerticalLayout {
+                                spacing: 6px;
+                                DeskText { text: group.title; font-weight: 600; wrap: word-wrap; }
+                                DeskText { text: group.reason; wrap: word-wrap; }
+                                if group.members.length > 1: ViewCommand {
+                                    text: root.expanded == group.first ? "Hide frames" : "Show \{group.members.length} frames";
+                                    accessible-id: "quality.group.\{group.first}";
+                                    accessible-label: self.text + ". " + group.title;
+                                    accessible-expandable: true;
+                                    accessible-expanded: root.expanded == group.first;
+                                    clicked => { root.expanded = root.expanded == group.first ? -1 : group.first; }
+                                }
+                                for member in group.members.length == 1 || root.expanded == group.first ? group.members : []: FrameEvidence {
+                                    frame: member;
+                                    grouped: true;
+                                    compare(i) => { root.compare(i); details.close(); }
+                                    original(i) => { root.show-source(i); details.close(); }
+                                }
+                            }
+                            for region in root.tab == ReviewTab.areas ? root.regions : []: VerticalLayout {
                                 spacing: 4px;
+                                property <int> leader: region.index < root.leaders.length ? root.leaders[region.index] : -1;
                                 accessible-role: groupbox;
                                 accessible-label: "\{region.title}. \{region.place}. \{region.detail}";
                                 DeskText { text: "\{region.title} · \{region.place}"; font-weight: 600; wrap: word-wrap; }
                                 DeskText { text: region.detail; color: Desk.secondary; wrap: word-wrap; }
                                 HorizontalLayout {
                                     spacing: 6px;
+                                    alignment: start;
                                     ViewCommand {
                                         text: "Inspect";
                                         accessible-id: "quality.region.\{region.index}";
@@ -322,24 +435,39 @@ component QualityReview inherits ViewCommand {
                                         clicked => { root.repair-region(region.index); details.close(); }
                                     }
                                 }
-                            }
-                            for frame in root.show-frames ? root.frames : []: VerticalLayout {
-                                spacing: 2px;
-                                accessible-role: groupbox;
-                                accessible-id: "quality.frame.\{frame.index}";
-                                accessible-label: "\{frame.title}. \{frame.metrics}. \{frame.advisory}";
-                                DeskText { text: frame.title; font-weight: 600; wrap: word-wrap; }
-                                DeskText { text: frame.metrics; color: Desk.secondary; wrap: word-wrap; }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    DeskText { text: frame.advisory; wrap: word-wrap; horizontal-stretch: 1; }
+                                    alignment: start;
                                     ViewCommand {
-                                        text: "Show source";
-                                        accessible-id: "quality.source.\{frame.index}";
-                                        accessible-label: "Show \{frame.title}";
-                                        clicked => { root.show-source(frame.index); details.close(); }
+                                        text: "Detail \{region.donor + 1}";
+                                        accessible-id: "quality.detail.\{region.index}";
+                                        accessible-label: "Compare strongest detail in " + root.frames[region.donor].title;
+                                        clicked => { root.view-region(region.index); root.compare(region.donor); details.close(); }
+                                    }
+                                    if parent.leader >= 0: ViewCommand {
+                                        property <int> source-index: root.leaders[region.index];
+                                        text: "Leads \{self.source-index + 1}";
+                                        accessible-id: "quality.leader.\{region.index}";
+                                        accessible-label: "Compare most frequent local blend leader " + root.frames[self.source-index].title;
+                                        clicked => { root.view-region(region.index); root.compare(self.source-index); details.close(); }
                                     }
                                 }
+                                if region.later >= 0: HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    for n in [region.earlier, region.later]: ViewCommand {
+                                        text: "Frame \{n + 1}";
+                                        accessible-label: "Compare " + root.frames[n].title;
+                                        accessible-id: "quality.pair.\{region.index}.\{n}";
+                                        clicked => { root.view-region(region.index); root.compare(n); details.close(); }
+                                    }
+                                }
+                                Rule {}
+                            }
+                            for frame-row in root.tab == ReviewTab.frames ? root.frames : []: FrameEvidence {
+                                frame: frame-row;
+                                compare(i) => { root.compare(i); details.close(); }
+                                original(i) => { root.show-source(i); details.close(); }
                             }
                         }
                     }
@@ -1930,6 +2058,18 @@ struct PreviewViewport {
     height: int,
 }
 
+// The homogeneous map from stack pixel centers to original pixel centers.
+struct SourceTransform {
+    a: float,
+    b: float,
+    tx: float,
+    c: float,
+    d: float,
+    ty: float,
+    p: float,
+    q: float,
+}
+
 struct WorkspaceActions {
     edit: bool,
     start: bool,
@@ -2398,6 +2538,97 @@ component ZoomControls inherits Rectangle {
             accessible-label: "Zoom in";
             accessible-description: ShortcutBindings.description("zoom-in");
             clicked => { root.activate("zoom-in"); }
+        }
+    }
+}
+
+// Fit the original at overview scale and follow the stack in detail view.
+component ComparisonSource inherits Rectangle {
+    in property <SourcePhoto> photo;
+    in property <int> frame: -1;
+    in property <string> caption;
+    in property <bool> follow-stack;
+    in property <float> stack-zoom;
+    in property <float> stack-center-x;
+    in property <float> stack-center-y;
+    in property <SourceTransform> preview-transform;
+    // The viewer center is measured from the raster edges. Registration uses pixel centers.
+    private property <float> stack-column: root.stack-center-x - 0.5;
+    private property <float> stack-row: root.stack-center-y - 0.5;
+    private property <float> denominator: max(0.000001, 1 + root.preview-transform.p * root.stack-column
+        + root.preview-transform.q * root.stack-row);
+    private property <float> center-x: (root.preview-transform.a * root.stack-column
+        + root.preview-transform.b * root.stack-row + root.preview-transform.tx) / root.denominator + 0.5;
+    private property <float> center-y: (root.preview-transform.c * root.stack-column
+        + root.preview-transform.d * root.stack-row + root.preview-transform.ty) / root.denominator + 0.5;
+    private property <bool> matching: root.frame >= 0 && root.photo.index == root.frame;
+    private property <bool> has-photo: root.matching && root.photo.width > 0;
+
+    background: Desk.matte;
+    accessible-role: groupbox;
+    accessible-id: "viewer.comparison";
+    accessible-label: root.caption;
+
+    VerticalLayout {
+        Rectangle {
+            height: 28px;
+            background: Desk.pane;
+            DeskText {
+                x: 10px;
+                width: parent.width - 20px;
+                height: parent.height;
+                overflow: elide;
+                text: root.caption;
+                accessible-role: none;
+            }
+        }
+        Rule {}
+        Rectangle {
+            clip: true;
+            vertical-stretch: 1;
+            property <float> zoom: root.follow-stack ? root.stack-zoom : WorkspacePolicy.fit(self.width / 1px, self.height / 1px,
+                root.photo.width, root.photo.height, 1phx / 1px, 1phx / 1px);
+            property <length> photo-width: root.photo.width * self.zoom * 1px;
+            property <length> photo-height: root.photo.height * self.zoom * 1px;
+            property <length> photo-x: root.follow-stack
+                ? self.width / 2 - root.center-x * self.zoom * 1px : (self.width - self.photo-width) / 2;
+            // Align both camera centers in the workspace, including the source header offset.
+            property <length> photo-y: root.follow-stack
+                ? root.height / 2 - self.y - root.center-y * self.zoom * 1px : (self.height - self.photo-height) / 2;
+            if root.has-photo: Image {
+                x: parent.photo-x;
+                y: parent.photo-y;
+                width: parent.photo-width;
+                height: parent.photo-height;
+                image-fit: fill;
+                source: root.photo.picture;
+                accessible-role: none;
+            }
+            if root.has-photo && root.center-x >= 0 && root.center-y >= 0 && root.center-x < root.photo.width && root.center-y < root.photo.height: Rectangle {
+                x: parent.photo-x + root.center-x * parent.zoom * 1px - self.width / 2;
+                y: parent.photo-y + root.center-y * parent.zoom * 1px - self.height / 2;
+                width: 15px;
+                height: 15px;
+                Rectangle {
+                    y: 6px; width: 15px; height: 3px; background: Desk.keyline;
+                    Rectangle { y: 1px; width: parent.width; height: 1px; background: #ffffff; }
+                }
+                Rectangle {
+                    x: 6px; width: 3px; height: 15px; background: Desk.keyline;
+                    Rectangle { x: 1px; width: 1px; height: parent.height; background: #ffffff; }
+                }
+            }
+            if !root.has-photo: Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.matching && root.photo.failed
+                    ? "Source preview unavailable" : SharedUi.text-loading-source;
+                font-family: Desk.action-face;
+                color: #c2c2c2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
         }
     }
 }
@@ -3506,7 +3737,44 @@ export component Workspace inherits Window {
     in property <string> alignment-warning-label;
     in property <[QualityFrameRow]> quality-frames;
     in property <[QualityRegionRow]> quality-regions;
-    in property <int> quality-count;
+    in property <[PlacementGroup]> quality-groups;
+    in property <[int]> quality-leaders;
+    in property <string> quality-summary;
+    in property <string> quality-guidance;
+    in property <string> quality-definitions;
+    in property <int> placement-count;
+    in property <int> brightness-count;
+    in property <bool> has-review-samples;
+    in-out property <int> pinned-frame: -1;
+    private property <int> pin-reference: root.pinned-frame >= 0 ? root.quality-frames[root.pinned-frame].reference : -1;
+    private property <bool> show-footprint;
+    private property <image> footprint;
+    in property <bool> has-review-attribution;
+    in property <string> comparison-caption;
+    in-out property <SourcePhoto> comparison-preview;
+    in property <SourceTransform> comparison-transform;
+    changed pinned-frame => {
+        if root.pinned-frame < 0 {
+            root.show-footprint = false;
+            root.comparison-preview = root.empty-photo;
+        }
+    }
+    callback pin-original(int, int);
+    callback request-review-samples();
+    callback review-mask(int) -> image;
+    callback review-leader(int, int, int, int) -> int;
+    public function compare-frame(index: int) {
+        if index < 0 || index >= root.quality-frames.length || root.selected-result < 0 { return; }
+        if root.result-view != 0 { root.select-result-view(0); }
+        root.pinned-frame = index;
+        root.pin-original(root.selected-result, index);
+        if root.show-footprint { root.footprint = root.review-mask(index); }
+    }
+    function end-comparison() {
+        root.pinned-frame = -1;
+        root.focus-return-id = "quality.open";
+        root.focus-return-serial += 1;
+    }
     private property <int> quality-region: -1;
     private property <QualityRegionRow> quality-highlight: root.quality-regions[root.quality-region];
     private property <bool> showing-quality-region: root.quality-region >= 0 && root.quality-highlight.width > 0
@@ -3519,7 +3787,7 @@ export component Workspace inherits Window {
     in-out property <float> wiggle-magnitude: SharedUi.wiggle-magnitude;
     in-out property <float> wiggle-speed: SharedUi.wiggle-speed;
     in-out property <float> wiggle-pivot: SharedUi.wiggle-pivot;
-    out property <bool> result-controls-visible: root.actions.result-views && !root.showing-hover;
+    out property <bool> result-controls-visible: root.actions.result-views && root.pinned-frame < 0 && !root.showing-hover;
     private property <int> wiggle-frame: root.result-controls-visible && root.result-view == 2 && !root.delivery-visible
         ? floor(mod(animation-tick(), 3600s) / (SharedUi.wiggle-interval-ms * 1ms)) : -1;
     changed wiggle-frame => { if root.wiggle-frame >= 0 { root.render-wiggle(); } }
@@ -3534,7 +3802,7 @@ export component Workspace inherits Window {
     private property <bool> showing-live: (root.live-mode == "follow" || root.live-mode == "hold")
         && root.live-picture.width > 0;
     // Keep small photographs clear when the viewer bar can hold the touch targets.
-    private property <bool> dock-zoom: root.compact && !root.retouch-active && root.live-mode == ""
+    private property <bool> dock-zoom: root.compact && root.pinned-frame < 0 && !root.retouch-active && root.live-mode == ""
         && !(root.result-controls-visible && root.result-view == 2)
         && !root.showing-quality-region && (root.showing-source || root.alignment-warning-label == "");
     private property <bool> showing-result: PreviewQuality.covers(root.preview, root.preview-width, root.preview-height, root.preview-viewport);
@@ -4096,6 +4364,7 @@ export component Workspace inherits Window {
         if root.delivery-visible { root.delivery-dismiss(); return true; }
         if root.samples-visible || root.sample-downloading { root.close-samples(); return true; }
         if root.prompt != "" { root.cancel-confirmation(); return true; }
+        if root.pinned-frame >= 0 { root.end-comparison(); return true; }
         if root.quality-region >= 0 && !root.retouch-active { root.quality-region = -1; return true; }
         if root.batch-visible { root.batch-visible = false; return true; }
         if root.recent-panel != "" { root.close-recent-panel(); return true; }
@@ -4706,7 +4975,7 @@ export component Workspace inherits Window {
                             compact: root.compact;
                             x: 0px;
                             y: 0px;
-                            width: parent.width;
+                            width: root.pinned-frame >= 0 && !root.retouch-active ? (parent.width - 1px) / 2 : parent.width;
                             height: parent.height;
                             empty-hint: !root.show-samples-in-viewer;
                             shortcuts-enabled: root.workspace-shortcuts-active;
@@ -4770,8 +5039,52 @@ export component Workspace inherits Window {
                                 } else if !root.retouch-active { root.change-source(step, false, false); }
                             }
                             dismiss-quality-region => {
+                                if root.pinned-frame >= 0 { root.end-comparison(); return true; }
                                 if root.quality-region >= 0 && !root.retouch-active { root.quality-region = -1; return true; }
                                 return false;
+                            }
+                        }
+                        // Both warning buttons open the same popup at the viewer's lower edge.
+                        review := QualityReview {
+                            x: parent.width - 12px;
+                            y: parent.height;
+                            width: 0px;
+                            height: 0px;
+                            frames: root.quality-frames;
+                            regions: root.quality-regions;
+                            groups: root.quality-groups;
+                            placements: root.placement-count;
+                            brightness: root.brightness-count;
+                            warning: root.alignment-warning-label;
+                            summary: root.quality-summary;
+                            guidance: root.quality-guidance;
+                            definitions: root.quality-definitions;
+                            leaders: root.quality-leaders;
+                            available-height: canvas.height;
+                            opened => {
+                                if root.has-review-attribution && !root.has-review-samples { root.request-review-samples(); }
+                            }
+                            compare(i) => { root.compare-frame(i); }
+                            available-width: parent.width;
+                            result-index: root.selected-result;
+                            restore-focus => {
+                                root.focus-return-id = "quality.open";
+                                root.focus-return-serial += 1;
+                            }
+                            view-region(index) => {
+                                if root.result-view != 0 { root.select-result-view(0); }
+                                root.quality-region = index;
+                                canvas.center-quality-region(root.quality-highlight);
+                            }
+                            repair-region(index) => {
+                                root.quality-region = index;
+                                canvas.center-quality-region(root.quality-highlight);
+                                root.quality-region = -1;
+                                root.retouch-quality-area(root.selected-result, index);
+                            }
+                            show-source(index) => {
+                                root.quality-region = -1;
+                                root.show-alignment-source(index);
                             }
                         }
                         if root.show-samples-in-viewer && !root.samples-visible: welcome := Rectangle {
@@ -4845,17 +5158,59 @@ export component Workspace inherits Window {
                                 }
                             }
                         }
+                        if root.show-footprint && root.pinned-frame >= 0 && root.has-review-samples: Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: canvas.width;
+                            height: canvas.height;
+                            clip: true;
+                            Image {
+                                x: canvas.picture-x + root.preview-x * canvas.zoom * 1px;
+                                y: canvas.picture-y + root.preview-y * canvas.zoom * 1px;
+                                width: root.preview-width * canvas.zoom * 1px;
+                                height: root.preview-height * canvas.zoom * 1px;
+                                source: root.footprint;
+                                image-fit: fill;
+                                image-rendering: pixelated;
+                            }
+                        }
                         if root.showing-quality-region: Rectangle {
-                            x: canvas.picture-x + root.quality-highlight.x * canvas.zoom * 1px;
-                            y: canvas.picture-y + root.quality-highlight.y * canvas.zoom * 1px;
-                            width: root.quality-highlight.width * canvas.zoom * 1px;
-                            height: root.quality-highlight.height * canvas.zoom * 1px;
-                            background: transparent;
-                            border-color: Desk.accent;
-                            border-width: 2phx;
-                            accessible-id: "quality.highlight";
-                            accessible-role: groupbox;
-                            accessible-label: "\{root.quality-highlight.title}. \{root.quality-highlight.place}";
+                            x: 0px;
+                            y: 0px;
+                            width: canvas.width;
+                            height: canvas.height;
+                            clip: true;
+                            Rectangle {
+                                x: canvas.picture-x + root.quality-highlight.x * canvas.zoom * 1px;
+                                y: canvas.picture-y + root.quality-highlight.y * canvas.zoom * 1px;
+                                width: root.quality-highlight.width * canvas.zoom * 1px;
+                                height: root.quality-highlight.height * canvas.zoom * 1px;
+                                background: transparent;
+                                border-color: Desk.accent;
+                                border-width: 2phx;
+                                accessible-id: "quality.highlight";
+                                accessible-role: groupbox;
+                                accessible-label: "\{root.quality-highlight.title}. \{root.quality-highlight.place}";
+                            }
+                        }
+                        if root.pinned-frame >= 0 && !root.retouch-active: Rectangle {
+                            x: canvas.width;
+                            width: 1px;
+                            height: parent.height;
+                            background: Desk.divider;
+                        }
+                        if root.pinned-frame >= 0 && !root.retouch-active: ComparisonSource {
+                            x: canvas.width + 1px;
+                            width: parent.width - self.x;
+                            height: parent.height;
+                            photo: root.comparison-preview;
+                            frame: root.pinned-frame;
+                            caption: root.comparison-caption;
+                            follow-stack: !canvas.fit-mode;
+                            stack-zoom: canvas.zoom;
+                            stack-center-x: canvas.center-x;
+                            stack-center-y: canvas.center-y;
+                            preview-transform: root.comparison-transform;
                         }
                         Rectangle {
                             visible: root.retouch-active;
@@ -4965,7 +5320,73 @@ export component Workspace inherits Window {
                         }
                     }
 
-                    if !root.retouch-active && (root.frames.length > 0 || root.selected-result >= 0): Rectangle {
+                    if !root.retouch-active && root.pinned-frame >= 0: Rectangle {
+                        height: 36px;
+                        background: Desk.pane;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            spacing: 4px;
+                            DeskText {
+                                text: root.comparison-caption;
+                                accessible-label: self.text;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            ViewCommand {
+                                text: "‹";
+                                accessible-id: "quality.previous";
+                                accessible-label: "Compare previous frame";
+                                enabled: root.pinned-frame > 0;
+                                clicked => { root.compare-frame(root.pinned-frame - 1); }
+                            }
+                            ViewCommand {
+                                text: "›";
+                                accessible-id: "quality.next";
+                                accessible-label: "Compare next frame";
+                                enabled: root.pinned-frame + 1 < root.quality-frames.length;
+                                clicked => { root.compare-frame(root.pinned-frame + 1); }
+                            }
+                            if root.pin-reference >= 0: ViewCommand {
+                                text: "Ref \{root.pin-reference + 1}";
+                                accessible-id: "quality.reference";
+                                accessible-label: "Compare reference " + root.quality-frames[root.pin-reference].title;
+                                clicked => { root.compare-frame(root.pin-reference); }
+                            }
+                            if root.has-review-samples: ViewCommand {
+                                text: root.compact ? "Map" : "Show share";
+                                accessible-label: "Highlight samples where the pinned frame had the highest blend weight";
+                                accessible-id: "quality.map";
+                                checkable: true;
+                                checked: root.show-footprint;
+                                clicked => {
+                                    root.show-footprint = !root.show-footprint;
+                                    if root.show-footprint { root.footprint = root.review-mask(root.pinned-frame); }
+                                }
+                            }
+                            if root.has-review-samples: ViewCommand {
+                                text: root.compact ? "Here" : "Leads here";
+                                accessible-label: "Compare the most frequent blend leader in the visible area";
+                                accessible-id: "quality.here";
+                                clicked => {
+                                    let width = ceil(canvas.pane-width / (canvas.zoom * 1px));
+                                    let height = ceil(canvas.height / (canvas.zoom * 1px));
+                                    let left = floor(canvas.center-x - width / 2);
+                                    let top = floor(canvas.center-y - height / 2);
+                                    let index = root.review-leader(max(0, left), max(0, top), max(0, width + min(0, left)), max(0, height + min(0, top)));
+                                    if index >= 0 { root.compare-frame(index); }
+                                    else { root.error-message = "No covered samples in this view. Zoom out to compare a wider area."; }
+                                }
+                            }
+                            ViewCommand {
+                                text: "Done";
+                                accessible-id: "quality.done";
+                                accessible-label: "Finish comparison";
+                                clicked => { root.end-comparison(); }
+                            }
+                        }
+                    }
+                    if !root.retouch-active && root.pinned-frame < 0 && (root.frames.length > 0 || root.selected-result >= 0): Rectangle {
                         property <bool> wiggle: root.compact && root.result-controls-visible && root.result-view == 2;
                         height: self.wiggle || root.dock-zoom ? 46px : root.compact ? 36px : SharedUi.viewer-status-height * 1px;
                         background: Desk.pane;
@@ -5013,48 +5434,21 @@ export component Workspace inherits Window {
                                     : root.live-caption;
                                 accessible-label: self.text;
                             }
-                            if root.selected-result >= 0
-                                && root.live-mode == "" && root.alignment-warning-label != "": DeskText {
-                                text: root.alignment-warning-label;
-                                accessible-id: "alignment.warning";
-                                accessible-label: self.text;
-                                color: Desk.secondary;
-                            }
                             if root.dock-zoom && root.has-preview: ZoomControls {
                                 compact: true;
                                 cross-axis-self-alignment: center;
                                 activate(action) => { canvas.zoom-command(action); }
                             }
-                            if !parent.wiggle && root.result-controls-visible && !root.showing-source && root.quality-frames.length > 0: QualityReview {
+                            if !parent.wiggle && root.result-controls-visible && !root.showing-source && root.quality-frames.length > 0: ViewCommand {
                                 property <int> return-focus: root.focus-return-serial;
                                 init => { if root.return-focus-to("quality.open") { self.focus-command(); } }
                                 changed return-focus => { if root.return-focus-to("quality.open") { self.focus-command(); } }
                                 height: 30px;
                                 cross-axis-self-alignment: center;
-                                frames: root.quality-frames;
-                                regions: root.quality-regions;
-                                findings: root.quality-count;
-                                available-width: parent.width;
-                                result-index: root.selected-result;
-                                restore-focus => {
-                                    root.focus-return-id = "quality.open";
-                                    root.focus-return-serial += 1;
-                                }
-                                view-region(index) => {
-                                    if root.result-view != 0 { root.select-result-view(0); }
-                                    root.quality-region = index;
-                                    canvas.center-quality-region(root.quality-highlight);
-                                }
-                                repair-region(index) => {
-                                    root.quality-region = index;
-                                    canvas.center-quality-region(root.quality-highlight);
-                                    root.quality-region = -1;
-                                    root.retouch-quality-area(root.selected-result, index);
-                                }
-                                show-source(index) => {
-                                    root.quality-region = -1;
-                                    root.show-alignment-source(index);
-                                }
+                                text: review.label;
+                                accessible-id: "quality.open";
+                                accessible-label: review.description;
+                                clicked => { review.open(); }
                             }
                             if root.live-mode != "" && (root.live-mode != "follow" || root.showing-live): ViewCommand {
                                 height: 30px;
@@ -5447,9 +5841,11 @@ export component Workspace inherits Window {
                                 completed: root.stack-progress-value;
                                 accessible-description: root.blend-count;
                             }
-                            if root.stack-export-next && root.alignment-warning-label != "": DeskText {
-                                text: "Review suggested · \{root.alignment-warning-label}";
-                                wrap: word-wrap;
+                            if root.stack-export-next && root.alignment-warning-label != "" && root.result-controls-visible
+                                && root.quality-frames.length > 0 && root.result-view != 2 && !root.showing-source: ViewCommand {
+                                text: root.alignment-warning-label + "…";
+                                accessible-label: "Review stack quality. " + root.alignment-warning-label;
+                                clicked => { review.open(); }
                                 accessible-id: "stack.review-suggested";
                                 accessible-live-region: polite;
                             }

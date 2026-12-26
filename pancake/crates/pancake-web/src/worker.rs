@@ -410,6 +410,13 @@ impl BrowserImage {
         .to_string()
     }
 
+    /// Send just the crop sample grid when the user opens result review.
+    /// # Errors
+    /// Returns a serialization error.
+    pub fn review_samples(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.result.review_samples()).map_err(js_error)
+    }
+
     /// Prepare transferable color and depth for the separate animation worker.
     ///
     /// # Errors

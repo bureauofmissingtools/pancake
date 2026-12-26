@@ -213,6 +213,13 @@ enum Event {
         /// Diagnostic supplied by the adapter.
         message: String,
     },
+    /// Requested crop attribution for one immutable worker result.
+    ReviewSamples {
+        /// Worker generation.
+        result: u32,
+        /// Absent when the original backing has no attribution.
+        samples: Option<pancake::job::ReviewSamples>,
+    },
     /// The persisted number of stacks made this prompt due.
     ShowSponsor,
     /// Failure in a local platform operation outside file selection.
@@ -400,6 +407,13 @@ impl Session {
         ("select-result", |s, w, args| {
             s.select_result(w, ordinal(args.first())?)
         }),
+        ("pin-original", Self::pin_original),
+        ("request-review-samples", |s, w, _| {
+            if let Some(result) = s.jobs.retained_id(w)? {
+                send(&s.host, &json!({"type":"review-samples","result":result}))?;
+            }
+            Ok(())
+        }),
         ("select-result-view", |s, w, args| {
             s.jobs.select_effect(w, &s.host, ordinal(args.first())?)
         }),
@@ -573,6 +587,11 @@ impl Session {
             Event::PreviewError { id, message } => {
                 self.receive_preview_error(window, id, &message)?;
             }
+            Event::ReviewSamples { result, samples } => {
+                if self.jobs.retained_id(window)? == Some(result) {
+                    crate::quality_review::samples(window, self.jobs.review(result), samples)?;
+                }
+            }
             Event::ShowSponsor => {
                 window.set_property("sponsor-available", true.into())?;
             }
@@ -600,6 +619,13 @@ impl Session {
             Some(Target::Selected) => {
                 window.set_property("source-preview-failed", true.into())?;
                 text(window, "error-message", message)?;
+            }
+            Some(Target::Compare) => {
+                let index = value(window, "pinned-frame")?;
+                window.set_property(
+                    "comparison-preview",
+                    photo(Image::default(), 0, 0, index, true),
+                )?;
             }
             Some(Target::Detail) | None => {}
         }
@@ -1252,6 +1278,12 @@ impl Session {
         if let Some(index) = anchor {
             self.warm(window, index, false)?;
         }
+        if let Ok(frame) = usize::try_from(value::<i32>(window, "pinned-frame")?)
+            && let Some(result) = self.jobs.retained_id(window)?
+            && let Some(source) = self.jobs.comparison_source(result, frame)
+        {
+            self.preview(window, Target::Compare, source.id)?;
+        }
         self.jobs.resize(window, &self.host)
     }
 
@@ -1310,9 +1342,34 @@ impl Session {
                 "hover-preview",
                 picture.into_value(value(window, "hovered-source")?),
             )?,
+            Target::Compare => {
+                let index: i32 = value(window, "pinned-frame")?;
+                if index >= 0_i32 {
+                    view::show_comparison(window, picture.into_value(index))?;
+                }
+            }
             Target::Detail => {}
         }
         Ok(())
+    }
+
+    /// Pin the original from the selected result generation.
+    /// # Errors
+    /// Returns stale result, unavailable source or preview binding errors.
+    fn pin_original(&mut self, window: &ComponentInstance, args: &[Value]) -> UiResult {
+        if value::<i32>(window, "selected-result")? != i32::try_from(ordinal(args.first())?)? {
+            return Err("Select the reviewed stack.".into());
+        }
+        let result = self.jobs.retained_id(window)?.ok_or("Select a result.")?;
+        let frame = ordinal(args.get(1))?;
+        let original = self
+            .jobs
+            .comparison_source(result, frame)
+            .ok_or("Original unavailable.")?;
+        let file = original.id;
+        let review = self.jobs.review(result).ok_or("Review unavailable.")?;
+        view::pin(window, review, frame, &original.name)?;
+        self.preview(window, Target::Compare, file)
     }
 
     /// Restore a retained result and any live inspection caption.

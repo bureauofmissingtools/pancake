@@ -24,7 +24,7 @@ const EDGE_RADIUS: usize = 4;
 /// Maximum number of separately navigable rectangles for one diagnosis.
 const MAX_PER_ISSUE: usize = 12;
 /// Finest sampling grid for the dominant-source summary of the delivered crop.
-const ATTRIBUTION_EDGE: usize = 128;
+pub(super) const ATTRIBUTION_EDGE: usize = 128;
 /// Largest low-pass footprint to inspect per point during an advisory preflight.
 const MAX_SOURCE_TAPS: usize = 128;
 
@@ -594,21 +594,12 @@ fn ranked(regions: impl Iterator<Item = (f32, QualityRegion)>) -> Vec<QualityReg
 fn tally_shares(frames: &mut [FrameQuality], canvas: Bounds, crop: Bounds, codes: &[u32]) {
     let mut counts = vec![0_u16; frames.len()];
     let mut total = 0_u16;
-    let right = crop.x().saturating_add(crop.width());
-    let bottom = crop.y().saturating_add(crop.height());
-    let dx = crop.width().div_ceil(ATTRIBUTION_EDGE);
-    let dy = crop.height().div_ceil(ATTRIBUTION_EDGE);
-    for y in (crop.y()..bottom).step_by(dy) {
-        for x in (crop.x()..right).step_by(dx) {
-            let offset = y.saturating_mul(canvas.width()).saturating_add(x);
-            if let Some(&record) = codes
-                .get(offset)
-                .filter(|&&value| value != NO_SOURCE_RECORD)
-                && let Some(count) = counts.get_mut(usize::from(unpack_source_record(record)[0]))
-            {
-                *count = count.saturating_add(1);
-                total = total.saturating_add(1);
-            }
+    for index in sampled_sources(canvas, crop, codes) {
+        if index != u16::MAX
+            && let Some(count) = counts.get_mut(usize::from(index))
+        {
+            *count = count.saturating_add(1);
+            total = total.saturating_add(1);
         }
     }
     if total > 0 {
@@ -616,6 +607,25 @@ fn tally_shares(frames: &mut [FrameQuality], canvas: Bounds, crop: Bounds, codes
             frame.dominant_share = Some(f32::from(count) / f32::from(total));
         }
     }
+}
+
+/// Keep the overlay and dominant shares on exactly the same crop-aligned sites.
+/// Uncovered sites stay in the grid to preserve their spatial positions.
+pub(super) fn sampled_sources(
+    canvas: Bounds,
+    crop: Bounds,
+    codes: &[u32],
+) -> impl Iterator<Item = u16> {
+    let right = crop.x().saturating_add(crop.width());
+    let bottom = crop.y().saturating_add(crop.height());
+    let dx = crop.width().div_ceil(ATTRIBUTION_EDGE);
+    let dy = crop.height().div_ceil(ATTRIBUTION_EDGE);
+    (crop.y()..bottom).step_by(dy).flat_map(move |y| {
+        (crop.x()..right).step_by(dx).map(move |x| {
+            let offset = y.saturating_mul(canvas.width()).saturating_add(x);
+            unpack_source_record(codes.get(offset).copied().unwrap_or(NO_SOURCE_RECORD))[0]
+        })
+    })
 }
 
 /// Sample interpolated source luminance for advisory review and registration witnesses.

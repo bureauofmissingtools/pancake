@@ -230,13 +230,31 @@ def verify_alignment_warning(desktop):
         raise RuntimeError("Stack again must accept accessibility focus")
     desktop.wait(lambda: desktop.focused("stack.start"), "focus on Stack again")
     desktop.key("Return")
-    warning = desktop.wait(lambda: desktop.control("alignment.warning"),
-                           "completed alignment warning", timeout=45)
-    if (warning.get_role() != role.LABEL or "unaligned" not in warning.get_name()
-            or warning.get_state_set().contains(Atspi.StateType.FOCUSABLE)):
-        raise RuntimeError("The alignment warning must be a readable status label")
-    if desktop.control("alignment.review-applied"):
-        raise RuntimeError("Completed stacks should not offer an applied alignment comparison")
+    warning = desktop.wait(lambda: desktop.control("stack.review-suggested"),
+                           "completed placement review", timeout=45)
+    if (warning.get_role() != role.PUSH_BUTTON or "unaligned" not in warning.get_name()
+            or not warning.grab_focus()):
+        raise RuntimeError("The alignment warning must open a keyboard-accessible review")
+    desktop.wait(lambda: desktop.focused("stack.review-suggested"), "placement action focus")
+    desktop.key("Return")
+    desktop.entry("quality.details", role.PANEL, "Stack quality")
+    desktop.entry("quality.show-placements", role.TOGGLE_BUTTON, "Placements")
+    compare = desktop.wait(lambda: desktop.control("quality.compare.2"), "compare flagged original")
+    if ("zz-low-detail" not in compare.get_name() or compare.get_role() != role.PUSH_BUTTON
+            or not compare.grab_focus()):
+        raise RuntimeError("Compare should name the retained original and accept focus")
+    desktop.wait(lambda: desktop.focused("quality.compare.2"), "focus on comparison")
+    desktop.key("Return")
+    source = desktop.wait(lambda: desktop.control("viewer.comparison"), "pinned original")
+    if "Pinned 3" not in source.get_name():
+        raise RuntimeError("Expected the third original in the comparison")
+    done = desktop.entry("quality.done", role.PUSH_BUTTON, "Finish comparison")
+    if not done.grab_focus():
+        raise RuntimeError("Cannot focus Done in the comparison")
+    desktop.wait(lambda: desktop.focused("quality.done"), "focus on Done")
+    desktop.key("Return")
+    desktop.wait(lambda: not desktop.control("quality.done") and desktop.focused("quality.open"),
+                 "dismiss comparison and restore focus")
     export = desktop.entry("export.start", role.PUSH_BUTTON, "Export")
     if not export.grab_focus():
         raise RuntimeError("Export must accept accessibility focus")

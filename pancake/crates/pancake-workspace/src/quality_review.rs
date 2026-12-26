@@ -1,10 +1,13 @@
 //! Presentation for the retained bracket and spatial quality evidence.
 
-use pancake::job::{FrameQuality, QualityIssue, QualityRegion, StackReview};
+use std::fmt::Write as _;
+use std::rc::Rc;
+
+use pancake::job::{QualityRegion, ReviewFrame, ReviewSamples, StackReview};
 use slint::{ModelRc, SharedString, VecModel};
 use slint_interpreter::{ComponentInstance, Struct, Value};
 
-use crate::presentation::UiResult;
+use crate::presentation::{UiResult, ordinal, text};
 
 /// Publish advisory rows for the exact stack result.
 ///
@@ -15,35 +18,139 @@ pub fn publish(
     review: Option<&StackReview>,
     original: impl Fn(usize) -> Option<String>,
 ) -> UiResult {
-    let quality = review.and_then(|review| {
-        review
-            .quality
-            .as_ref()
-            .filter(|quality| quality.frames.len() == review.frames.len())
-    });
+    let guide = review.map(|report| report.guide(&original, None));
     let mut frames = Vec::new();
+    let mut groups = Vec::new();
     let mut regions = Vec::new();
-    let mut warnings = 0_usize;
-    if let Some(quality) = quality {
-        for (index, metrics) in quality.frames.iter().enumerate() {
-            frames.push(frame_row(index, &title(&original, index), metrics)?);
-            warnings = warnings.saturating_add(usize::from(metrics.exposure_deviation.is_some()));
+    if let Some(guide) = &guide {
+        for frame in &guide.frames {
+            frames.push(frame_row(frame)?);
         }
-        for (index, region) in quality.regions.iter().enumerate() {
-            regions.push(region_row(index, region, &original)?);
+        for group in &guide.groups {
+            let start = group.first.saturating_sub(1);
+            let end = group.last;
+            let range = if group.first == end {
+                title(&original, start)
+            } else {
+                format!("Frames {}–{}", group.first, end)
+            };
+            let members = frames
+                .get(start..end)
+                .ok_or("Invalid placement group.")?
+                .to_vec();
+            groups.push(row([
+                ("first", i32::try_from(start)?.into()),
+                (
+                    "title",
+                    SharedString::from(format!("{range} · {}", group.placement)).into(),
+                ),
+                (
+                    "reason",
+                    SharedString::from(format!("{} {}", group.reason, group.advice)).into(),
+                ),
+                ("members", ModelRc::new(VecModel::from(members)).into()),
+            ]));
+        }
+        if let Some(quality) = review.and_then(|r| r.quality.as_ref()) {
+            for (index, (region, area)) in quality.regions.iter().zip(&guide.areas).enumerate() {
+                regions.push(region_row(index, region, area.observation, &original)?);
+            }
         }
     }
-    let count = i32::try_from(warnings.saturating_add(regions.len()))?;
-    window.set_property(
-        "quality-frames",
-        ModelRc::new(VecModel::from(frames)).into(),
+    let brightness = guide.as_ref().map_or(0, |g| g.brightness_count);
+    window.set_property("brightness-count", i32::try_from(brightness)?.into())?;
+    let count = guide.as_ref().map_or(0, |g| g.placement_count);
+    window.set_property("placement-count", i32::try_from(count)?.into())?;
+    text(
+        window,
+        "quality-summary",
+        guide.as_ref().map_or("", |g| g.summary.as_str()),
     )?;
-    window.set_property(
-        "quality-regions",
-        ModelRc::new(VecModel::from(regions)).into(),
+    text(
+        window,
+        "quality-guidance",
+        guide.as_ref().map_or("", |g| g.guidance),
     )?;
-    window.set_property("quality-count", count.into())?;
+    text(
+        window,
+        "quality-definitions",
+        guide.as_ref().map_or("", |g| g.definitions),
+    )?;
+    for (name, rows) in [
+        ("quality-frames", frames),
+        ("quality-groups", groups),
+        ("quality-regions", regions),
+    ] {
+        window.set_property(name, ModelRc::new(VecModel::from(rows)).into())?;
+    }
+    samples(window, None, None)
+}
+
+/// Keep a single bounded grid for the selected result. Discard it on every result switch.
+/// # Errors
+/// Returns a missing review binding or invalid saved ordinal.
+pub fn samples(
+    window: &ComponentInstance,
+    review: Option<&StackReview>,
+    grid: Option<ReviewSamples>,
+) -> UiResult {
+    let grid = grid.filter(|g| g.raster().is_some()).map(Rc::new);
+    let count = review.map_or(0, |r| r.frames.len());
+    let source = grid.clone();
+    window.set_callback("review-mask", move |args| {
+        let image = source
+            .as_deref()
+            .zip(ordinal(args.first()).ok())
+            .and_then(|(g, i)| mask(g, i))
+            .unwrap_or_default();
+        image.into()
+    })?;
+    let leaders: Vec<i32> = review
+        .and_then(|r| r.quality.as_ref())
+        .into_iter()
+        .flat_map(|q| &q.regions)
+        .map(|region| leader(grid.as_deref(), count, region.bounds))
+        .collect();
+    window.set_property(
+        "quality-leaders",
+        ModelRc::new(VecModel::from(leaders)).into(),
+    )?;
+    window.set_property("has-review-samples", grid.is_some().into())?;
+    window.set_callback("review-leader", move |args| {
+        let bounds = args
+            .iter()
+            .map(|v| ordinal(Some(v)))
+            .collect::<UiResult<Vec<_>>>();
+        let found = bounds
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .map_or(-1_i32, |b| leader(grid.as_deref(), count, b));
+        found.into()
+    })?;
     Ok(())
+}
+
+/// Zero-based index in the retained bracket, never an ordinal in today's filmstrip.
+fn leader(grid: Option<&ReviewSamples>, count: usize, bounds: [usize; 4]) -> i32 {
+    grid.and_then(|g| g.leader(bounds))
+        .filter(|&i| i < count)
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(-1)
+}
+
+/// Generate only the selected source's translucent, sample-resolution overlay.
+fn mask(grid: &ReviewSamples, index: usize) -> Option<slint::Image> {
+    let ([width, height], sources) = grid.raster()?;
+    let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(
+        u32::try_from(width).ok()?,
+        u32::try_from(height).ok()?,
+    );
+    for (pixel, &frame) in pixels.make_mut_slice().iter_mut().zip(sources) {
+        if frame != u16::MAX && usize::from(frame) == index {
+            *pixel = slint::Rgba8Pixel::new(255, 255, 255, 145);
+        }
+    }
+    Some(slint::Image::from_rgba8(pixels))
 }
 
 /// Resolve an action against the same report that created its row.
@@ -84,30 +191,28 @@ fn title(original: &impl Fn(usize) -> Option<String>, index: usize) -> String {
 ///
 /// # Errors
 /// Returns a frame ordinal which cannot be represented by Slint.
-fn frame_row(index: usize, title: &str, frame: &FrameQuality) -> UiResult<Value> {
-    let mut metrics = Vec::new();
-    if let Some(sharpness) = frame.sharpness {
-        metrics.push(format!("Sharpness {:.0}", sharpness * 100.0));
-    }
-    if let Some(share) = frame.dominant_share {
-        metrics.push(format!("{:.0}% dominant", share * 100.0));
-    }
-    if metrics.is_empty() {
-        metrics.push("Insufficient detail for a measurement.".into());
-    }
-    let exposure = frame
-        .exposure_deviation
-        .map_or_else(String::new, |deviation| {
-            format!(
-                "Brightness change ({:+.0}% against adjacent frames)",
-                deviation * 100.0
-            )
-        });
+fn frame_row(frame: &ReviewFrame) -> UiResult<Value> {
+    let title = frame.name.as_ref().map_or_else(
+        || format!("Frame {}", frame.number),
+        |name| format!("{} · {name}", frame.number),
+    );
+    let reference = frame
+        .reference
+        .map_or(Ok(-1_i32), |n| i32::try_from(n.saturating_sub(1)))?;
     Ok(row([
-        ("index", i32::try_from(index)?.into()),
+        (
+            "index",
+            i32::try_from(frame.number.saturating_sub(1))?.into(),
+        ),
         ("title", SharedString::from(title).into()),
-        ("metrics", SharedString::from(metrics.join(" · ")).into()),
-        ("advisory", SharedString::from(exposure).into()),
+        ("placement", SharedString::from(frame.placement).into()),
+        ("reason", SharedString::from(frame.reason).into()),
+        ("reference", reference.into()),
+        ("metrics", SharedString::from(frame.metrics.as_str()).into()),
+        (
+            "advisory",
+            SharedString::from(frame.advisory.as_str()).into(),
+        ),
     ]))
 }
 
@@ -118,13 +223,32 @@ fn frame_row(index: usize, title: &str, frame: &FrameQuality) -> UiResult<Value>
 fn region_row(
     index: usize,
     region: &QualityRegion,
+    evidence: &str,
     original: &impl Fn(usize) -> Option<String>,
 ) -> UiResult<Value> {
     let [x, y, width, height] = region.bounds;
-    let evidence = match region.issue {
-        QualityIssue::WeakFocus => "Fine detail was weak throughout the sweep.",
-        QualityIssue::PossibleMotion => "The sampled pattern changed between nearby frames.",
-        QualityIssue::LocalBrightnessChange => "The light changed while the sampled pattern held.",
+    let mut detail = evidence.to_owned();
+    if let [a, b] = region.related_frames.as_slice() {
+        write!(
+            detail,
+            " Compare {} and {}.",
+            title(original, *a),
+            title(original, *b)
+        )?;
+    }
+    write!(
+        detail,
+        " Strongest sampled detail in {}.",
+        title(original, region.donor)
+    )?;
+    let related = |position| -> UiResult<i32> {
+        Ok(region
+            .related_frames
+            .get(position)
+            .copied()
+            .map(i32::try_from)
+            .transpose()?
+            .unwrap_or(-1_i32))
     };
     Ok(row([
         ("index", i32::try_from(index)?.into()),
@@ -133,10 +257,10 @@ fn region_row(
             "place",
             SharedString::from(format!("Column {x}, row {y}, {width} × {height} px")).into(),
         ),
-        (
-            "detail",
-            SharedString::from(format!("{evidence} Try {}.", title(original, region.donor))).into(),
-        ),
+        ("detail", SharedString::from(detail).into()),
+        ("donor", i32::try_from(region.donor)?.into()),
+        ("earlier", related(0)?.into()),
+        ("later", related(1)?.into()),
         ("x", i32::try_from(x)?.into()),
         ("y", i32::try_from(y)?.into()),
         ("width", i32::try_from(width)?.into()),

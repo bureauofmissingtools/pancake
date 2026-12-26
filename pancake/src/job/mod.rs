@@ -6,6 +6,7 @@ mod cache;
 mod capacity;
 #[cfg(not(target_family = "wasm"))]
 mod events;
+mod guide;
 #[cfg(not(target_family = "wasm"))]
 mod inputs;
 mod lifecycle;
@@ -24,6 +25,8 @@ use std::path::PathBuf;
 
 use crate::config::JobSettings;
 mod review;
+#[cfg(test)]
+mod review_tests;
 use crate::image_io::RgbImage;
 use crate::registration::{Affine, Bounds, Transform};
 use crate::runtime::Backend;
@@ -33,6 +36,7 @@ use crate::{
     image_io::{decode_original, prepare_export},
     runtime::{RuntimeOverride, SelectedRuntime, select_runtime},
 };
+pub use guide::{PlacementGroup, ReviewArea, ReviewFrame, ReviewGuide, ReviewSamples};
 pub use quality::{FrameQuality, QualityIssue, QualityRegion, QualityReport};
 pub use review::{FrameReview, MemoryEstimate, RegistrationStatus, StackReview};
 

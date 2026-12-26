@@ -202,7 +202,7 @@ struct Arguments {
     /// Report the dominant source at a reference-canvas pixel for a Parfait stack.
     #[arg(long, num_args = 2, value_names = ["X", "Y"], help_heading = "Reporting")]
     inspect_pixel: Vec<usize>,
-    /// Include per-frame alignment and advisory quality evidence in structured results.
+    /// Include placement groups, frame names, quality measurements and areas to inspect in structured results.
     #[arg(long, requires = "machine_output", help_heading = "Reporting")]
     registration_report: bool,
 }

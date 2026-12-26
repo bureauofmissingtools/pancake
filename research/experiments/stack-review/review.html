@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pancake · Stack review study</title>
+<style>
+@font-face{font-family:Plex;src:url(../../../pancake/crates/pancake-gui/assets/fonts/IBMPlexMono-Regular.ttf)}
+@font-face{font-family:Space;src:url(../../../pancake/crates/pancake-gui/assets/fonts/SpaceGrotesk-Regular.ttf)}
+*{box-sizing:border-box}
+body{background:#191919;color:#f2f2f2;font:16px/1.4 Space,sans-serif;margin:0}
+header,.bar,.pair,main{display:flex;align-items:center;gap:12px}
+header,.bar,h1,h2,button,select,caption,figcaption,summary,.mono,th,td{font:14px/1.45 Plex,monospace}
+header{padding:12px 16px;background:#232323;border-bottom:1px solid #565656;flex-wrap:wrap}
+h1,h2,figure,p{margin:0}
+h1,h2{font-weight:bold}
+h1{margin-right:auto}
+h2{font-size:16px}
+main{align-items:stretch;gap:0}
+section{flex:1;min-width:0;padding:12px 16px}
+aside{width:min(450px,42%);background:#2b2b2b;border-left:1px solid #565656;padding:16px}
+button,select{color:inherit;background:#343434;border:1px solid #868686;padding:5px 10px;border-radius:4px;cursor:pointer}
+button:hover,select:hover{border-color:white}
+:focus-visible{outline:2px solid white;outline-offset:3px}
+.bar{justify-content:space-between;flex-wrap:wrap;gap:8px}
+#mat{position:relative;width:min(100%,74vh);margin:12px auto}
+#photo,#map{width:100%;display:block}
+#map{position:absolute;inset:0;height:100%;cursor:crosshair}
+.pair{align-items:flex-start;justify-content:center;margin-top:10px}
+figure{min-width:0;width:min(48%,340px)}
+figure canvas{width:100%;display:block;background:#101010}
+figcaption{padding:5px 0;font-size:13px}
+p{margin:6px 0 12px;color:#d2d2d2}
+summary{cursor:pointer}section>p{text-align:center;color:#c2c2c2;font-size:14px}
+label{cursor:pointer}
+input{accent-color:white;vertical-align:middle}
+details{margin-top:10px}
+#area{border-bottom:1px solid #565656;margin-bottom:14px}
+#list{max-height:34vh;overflow:auto;margin:10px 0;border-block:1px solid #656565}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:right;font-size:13px;padding:4px 5px}
+th{position:sticky;top:0;background:#232323;color:#dadada;z-index:1}
+th:first-child,td:first-child{text-align:left}
+td button{font-size:13px;background:transparent;border-color:transparent;padding:4px}
+td button:focus-visible{outline-offset:0}
+tr:has([aria-pressed=true]){background:#484848;box-shadow:inset 3px 0 white}
+tr:has([aria-pressed=true]) button{text-decoration:underline}
+#evidence{border-top:1px solid #565656;margin-top:12px;padding-top:12px}
+#evidence button,#compare button{margin:0 6px 6px 0}
+#help{padding-top:12px;border-top:1px solid #565656;margin-top:10px}
+#help strong{color:white}
+#foot,#coords{color:#c2c2c2;font-size:13px}
+@media(max-width:900px){main{display:block}aside{width:100%;border:0;border-top:1px solid #565656}#mat{width:min(100%,58vh)}}
+@media(max-width:480px){section,aside{padding:10px}th,td,td button{font-size:11px;padding:4px 2px}td button{min-height:32px}figcaption{font-size:11px}}
+</style>
+<header>
+  <h1>Pancake / Stack review study</h1>
+  <select id="sweep" aria-label="JPEG sequence"></select>
+  <span id="summary" aria-live="polite"></span>
+  <button id="warn">Review placements</button>
+</header>
+<main>
+<section aria-label="Inspect the stack">
+  <div class="bar">
+    <span id="coords"></span>
+    <label><input type="checkbox" id="dots"> Show where this frame had the most weight</label>
+  </div>
+  <div id="mat">
+    <img id="photo" alt="Cropped Parfait stack">
+    <canvas id="map" tabindex="0" aria-label="Pick a detail. Use arrows for one pixel or Shift and arrows for 25 pixels."></canvas>
+  </div>
+  <div class="bar"><span id="foot">Click a detail or use the arrow keys. Shift moves 25 px.</span><button id="nearest"></button></div>
+  <div class="pair">
+    <figure><figcaption>Stack · 320 × 172 px</figcaption><canvas id="stack" width="320" height="172"></canvas></figure>
+    <figure><figcaption id="sourceName"></figcaption><canvas id="source" width="320" height="172"></canvas></figure>
+  </div>
+  <p>Both views center on the same mapped point. The source keeps its original scale and angle.</p>
+</section>
+<aside>
+  <h2>Where to look</h2>
+  <p id="note"></p>
+  <div id="area" hidden>
+    <div class="bar"><h2>Inspect</h2><select id="areas" aria-label="Inspect reported area"></select></div>
+    <p id="areaText"></p>
+    <div id="compare"></div>
+  </div>
+  <div class="bar"><h2>Frames</h2><select id="filter" aria-label="Filter by placement"></select></div>
+  <p id="context"></p>
+  <div id="list">
+    <table aria-label="Originals in processing order">
+      <thead><tr><th>Frame</th><th>Placement</th><th>Leads</th><th>Detail</th></tr></thead>
+      <tbody id="frames"></tbody>
+    </table>
+  </div>
+  <details><summary>What do Leads and Detail mean?</summary>
+    <p>Leads is the share of covered sample points in the crop where this frame had the largest blend weight. The dots show those points. Several frames can contribute at once. Even a tiny share can matter on an antenna.</p>
+    <p>Detail is the average of sampled peak fine contrast across the frame, scaled to 0–100. Compare within this sweep. Smooth or blurred backgrounds lower it. Neither value measures alignment accuracy.</p>
+  </details>
+  <div id="evidence" aria-live="polite"></div>
+  <div id="help">
+    <h2>What to do next</h2>
+    <p><strong>Export</strong> if the edges you care about look clean at delivery size and the softness is intentional.</p>
+    <p><strong>Retouch</strong> a local double edge or halo when a source has a clean version. Check the original before painting.</p>
+    <p><strong>Restack</strong> if edges repeat across the subject. Try a reference with shared detail in the CLI or exclude a visibly displaced frame, then compare results. Keep frames that supply unique detail.</p>
+  </div>
+</aside>
+</main>
+<script>
+const reports = /*REPORTS*/;
+const el = id => document.getElementById(id);
+const source = new Image();
+const labels = {uncertain:"Original", provisional:"Provisional"};
+// Inspection notes for these specific renders, separate from measured findings.
+const notes = {
+  "hopper-4":"Check the upper yellow outline and the hairs above the eye. Compare the brightness change with frames 10 and 11.",
+  "hopper-5":"Follow both antennae across the face. Compare frame 21 with 12 to see why the whole image and face have different leading sources.",
+  "hopper-6":"Check the hairs above the yellow ridge. Leave the soft background alone if the outline looks clean. The second box covers part of a leg.",
+  "hopper-8":"Compare the broken wing pattern with a new stack using Previous as the reference. Watch the lower stripe as well as the center.",
+  "previous/hopper-8":"The wing pattern is more continuous. Check the repeated lower contours and the changed crop before exporting."
+};
+const reason = {
+  reference_conflict:"The nearby and fixed references disagreed on position.",
+  low_detail:"There was too little detail to match.",
+  ambiguous:"Several positions matched.",
+  weak_match:"The proposed movement did not explain enough of the difference.",
+  motion_limit:"The proposed movement exceeded the alignment limits."
+};
+const desc = {
+  provisional:"Pancake used an estimated placement it could not verify. Check fine outlines for doubles.",
+  uncertain:"Pancake kept the original position. Compare the subject with adjacent frames for a jump.",
+  aligned:"Pancake applied a measured alignment. Local movement can still affect fine features.",
+  reference:"This frame anchored the stack.",
+  stationary:"Pancake found matching structure without moving this frame."
+};
+const percent = n => n > 0 && n < .001 ? "<0.1%" : (n*100).toFixed(1)+"%";
+const title = i => (i+1)+" · "+job.frames[i].name;
+const label = s => labels[s] || s[0].toUpperCase()+s.slice(1);
+let job, selected, x, y, nearest, boxes;
+function fill(select, pairs) {
+  select.replaceChildren(...pairs.map(([text,value]) => new Option(text,value)));
+}
+function showJob() {
+  job = reports[Number(el("sweep").value)];
+  const {frames, crop:[,,w,h], areas} = job;
+  el("note").textContent=notes[job.name];
+  el("photo").src = job.name+".png";
+  el("map").width = w;
+  el("map").height = h;
+  x = Math.floor(w/2);
+  y = Math.floor(h/2);
+  const counts = ["provisional","uncertain"].map(s=>frames.filter(f=>f.status===s).length);
+  el("summary").textContent = counts[0]+" provisional · "+counts[1]+" kept in place · "+areas.length+(areas.length===1 ? " area" : " areas");
+  fill(el("filter"), [["Placement warnings","warnings"],["All "+frames.length+" frames","all"],
+    ...["provisional","uncertain"].filter((_,i)=>counts[i]).map(s=>[label(s),s])]);
+  el("warn").textContent = "Review "+(counts[0]+counts[1])+" placements";
+  el("warn").disabled=!counts.some(Boolean);
+  if (el("warn").disabled) el("filter").value="all";
+  boxes = job.face ? [job.face,...areas] : areas;
+  el("area").hidden = !boxes.length;
+  el("compare").replaceChildren();
+  fill(el("areas"), [["No outline",-1],...boxes.map((a,i)=>[(i+1)+" · "+a.issue.replaceAll("_"," "),i])]);
+  el("areaText").textContent = "";
+  showRows();
+  if (boxes.length) { el("areas").value=0; inspectArea(); }
+}
+function showRows(target) {
+  const filter = el("filter").value;
+  const rows = job.frames.map((f,i)=>[f,i]).filter(([f])=>
+    filter==="all" || (filter==="warnings" ? labels[f.status] : f.status===filter));
+  const share = rows.reduce((sum,[f])=>sum+f.dominant_share,0);
+  el("context").textContent = (filter==="all" ? "Select a frame to see where it had the most weight."
+    : rows.length+" of "+job.frames.length+" frames had the most weight at "+percent(share)+" of sampled points.")
+    +" Check the edges you care about, even for small shares.";
+  el("frames").replaceChildren();
+  for (const [f,i] of rows) {
+    const tr = el("frames").insertRow();
+    const button = document.createElement("button");
+    button.id = "row"+i;
+    button.textContent = title(i);
+    button.onclick = ()=>choose(i);
+    button.setAttribute("aria-pressed","false");
+    tr.insertCell().append(button);
+    tr.insertCell().textContent = label(f.status);
+    tr.insertCell().textContent = percent(f.dominant_share);
+    tr.insertCell().textContent = (f.sharpness*100).toFixed(1);
+  }
+  // Start with a widely used frame without reordering the sweep or rating its quality.
+  const mostUsed = rows.reduce((a,b)=>a[0].dominant_share>=b[0].dominant_share?a:b);
+  choose(target ?? mostUsed[1]);
+}
+function choose(i) {
+  const button = el("row"+i);
+  if (!button) { el("filter").value="all"; showRows(i); return; }
+  el("row"+selected)?.setAttribute("aria-pressed","false");
+  selected = i;
+  button.setAttribute("aria-pressed","true");
+  const list = el("list");
+  const dy = button.getBoundingClientRect().top-list.getBoundingClientRect().top;
+  if (dy<32 || dy>list.clientHeight-40) list.scrollTop+=dy-32;
+  const f = job.frames[i];
+  const heading = document.createElement("h2");
+  heading.textContent = title(i)+" · "+label(f.status);
+  const info = document.createElement("p");
+  const why = f.issue ? (reason[f.issue.replaceAll("-","_")] || f.issue)+" " : "";
+  info.textContent = why+desc[f.status];
+  el("evidence").replaceChildren(heading,info);
+  for (const [text,n] of [["Prior",i-1],["Next",i+1],["Reference",f.reference]]) {
+    if (!job.frames[n] || n===i) continue;
+    const jump = document.createElement("button");
+    jump.textContent = text+" · "+(n+1);
+    jump.setAttribute("aria-label",text+" frame "+title(n));
+    jump.onclick = ()=>{ choose(n); el("row"+n).focus({preventScroll:true}); };
+    el("evidence").append(jump);
+  }
+  el("sourceName").textContent = "Source "+(i+1)+" · "+f.name;
+  source.src = f.url;
+  draw();
+}
+function inspectArea() {
+  const a = boxes[el("areas").value];
+  el("compare").replaceChildren();
+  if (!a) { el("areaText").textContent=""; draw(); return; }
+  const [u,v,w,h] = a.bounds;
+  x = u+Math.floor(w/2)-job.crop[0];
+  y = v+Math.floor(h/2)-job.crop[1];
+  const options = new Map();
+  let detail;
+  if (a.issue==="manual_face_sample") {
+    detail="Manually chosen face sample. Frame "+(a.globalFrame+1)+" led at "
+      +percent(job.frames[a.globalFrame].dominant_share)+" of samples overall but only "
+      +percent(a.globalHere)+" of pixels here.";
+    options.set(a.globalFrame,"Whole stack · "+(a.globalFrame+1));
+  } else {
+    detail = a.issue==="weak_focus"
+      ? "Little fine detail across the sweep. "+percent(a.dark)+" of this box is dark (gray ≤ 20/255). Inspect subject edges. Intentional blur can look like this."
+      : (a.issue==="possible_motion" ? "The pattern changed" : "Brightness changed")
+        +" between frames "+a.related_frames.map(i=>i+1).join(" and ")+". Compare both at the outline.";
+    options.set(a.donor,"Strongest detail · "+(a.donor+1)+" ("+percent(a.donorShare)+" lead)");
+    for (const n of a.related_frames) if (!options.has(n)) options.set(n,"Frame "+(n+1));
+  }
+  el("areaText").textContent = detail+" Frames with placement warnings led at "
+    +percent(a.fallbackShare)+" of covered pixels here.";
+  options.set(a.leader,(a.leader===a.donor?"Detail and most pixels":"Most pixels here")
+    +" · "+(a.leader+1)+" ("+percent(a.leaderShare)+")");
+  for (const [n,caption] of options) {
+    const button = document.createElement("button");
+    button.textContent = caption;
+    button.onclick = ()=>choose(n);
+    el("compare").append(button);
+  }
+  choose(a.donor ?? a.leader);
+}
+function patch(id,image,u,v) {
+  const c = el(id), ctx = c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+  if (image.complete && image.naturalWidth)
+    ctx.drawImage(image,c.width/2-Math.round(u),c.height/2-Math.round(v));
+}
+function draw() {
+  const {grid, crop:[left,top,w,h]} = job;
+  x = Math.min(w-1,Math.max(0,x));
+  y = Math.min(h-1,Math.max(0,y));
+  const ctx = el("map").getContext("2d");
+  ctx.clearRect(0,0,w,h);
+  const unit = w / el("map").clientWidth;
+  if (el("dots").checked) {
+    ctx.fillStyle = "white";
+    ctx.strokeStyle = "black";
+    ctx.lineWidth = unit;
+    grid.rows.forEach((row,j)=>row.forEach((i,k)=>{
+      if (i!==selected) return;
+      ctx.beginPath();
+      ctx.arc(k*grid.dx,j*grid.dy,1.7*unit,0,2*Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }));
+  }
+  const a = boxes[el("areas").value];
+  for (const [color,width] of [["black",4],["white",2]]) {
+    ctx.strokeStyle=color;
+    ctx.lineWidth=width*unit;
+    if (a) ctx.strokeRect(a.bounds[0]-left,a.bounds[1]-top,a.bounds[2],a.bounds[3]);
+    ctx.beginPath();
+    ctx.arc(x,y,7*unit,0,2*Math.PI);
+    ctx.stroke();
+  }
+  const row=grid.rows[Math.min(grid.rows.length-1,Math.round(y/grid.dy))];
+  nearest=row[Math.min(row.length-1,Math.round(x/grid.dx))];
+  el("nearest").disabled=nearest<0;
+  el("nearest").textContent=nearest<0 ? "No nearby sample" : "Nearest sample · Frame "+(nearest+1);
+  const u=x+left,v=y+top;
+  el("coords").textContent="Column "+u+" · Row "+v;
+  patch("stack",el("photo"),x,y);
+  const f=job.frames[selected];
+  const [sx,sy,d=1]=(f.projective_transform || f.transform).map(([a,b,c])=>a*u+b*v+c);
+  patch("source",source,sx/d,sy/d);
+}
+el("map").onclick=e=>{
+  const box=el("map").getBoundingClientRect();
+  x=Math.floor((e.clientX-box.left)*job.crop[2]/box.width);
+  y=Math.floor((e.clientY-box.top)*job.crop[3]/box.height);
+  draw();
+};
+el("map").onkeydown=e=>{
+  const delta={ArrowUp:[0,-1],ArrowRight:[1,0],ArrowDown:[0,1],ArrowLeft:[-1,0]}[e.key];
+  if (!delta) return;
+  e.preventDefault();
+  x+=delta[0]*(e.shiftKey?25:1);
+  y+=delta[1]*(e.shiftKey?25:1);
+  draw();
+};
+el("warn").onclick=()=>{
+  el("filter").value="warnings";
+  showRows();
+  el("row"+selected).focus();
+};
+el("nearest").onclick=()=>choose(nearest);
+el("dots").onchange=draw;
+el("areas").onchange=inspectArea;
+el("filter").onchange=()=>showRows();
+el("sweep").onchange=showJob;
+source.onload=el("photo").onload=draw;
+source.onerror=()=>{ el("sourceName").textContent="Original unavailable"; };
+fill(el("sweep"),reports.map((r,i)=>[r.name.split("/").pop()+" · "+label(r.reference),i]));
+new ResizeObserver(draw).observe(el("mat"));
+showJob();
+</script>
+</html>

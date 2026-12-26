@@ -274,6 +274,36 @@ submission and its unpublished staging file.
 
 ## Review source quality
 
+Use `--registration-report` or `--quality-report` with structured output on a
+finished render. The `review` object groups consecutive frames with the same
+fallback placement and reason. Its frame numbers and inclusive group ranges
+start at **1**. For example, use `jq` to list the affected originals and
+compare one subject point across them.
+
+```sh
+pancake-cli --input "frames/*.tif" --output stack.tif --json --registration-report \
+  --inspect-pixel 320 180 > stack.json
+jq '.review | {summary, guidance, definitions, groups, areas}' stack.json
+jq -r '.review as $r | $r.groups[] as $g |
+  $r.frames[($g.first - 1):$g.last][] |
+  [.number, .name, .placement, .reason, (.reference // "-"), .metrics,
+   (.original_position // [] | join(","))] | @tsv' stack.json
+```
+
+For Parfait, the optional `--inspect-pixel` uses zero-based reference-canvas
+coordinates. Each review frame includes `original_position` when the requested
+point maps into that original. The separate `inspection.source` identifies
+the exact blend leader, using the original zero-based index. In each review
+area, `frames` identifies the sources behind the finding, `detail_frame` has
+the strongest sampled detail and `leader` led most often on the sampled grid
+within the rectangle. A null leader means no covered samples were available.
+Use the [visual review guide](desktop.md#review-bracket-and-stack-quality)
+to decide whether a placement needs attention.
+
+The raw `registration` data keeps zero-based indices. A `provisional` frame
+used an unverified placement. An `uncertain` frame stayed at its original
+position. Both can contribute.
+
 `--check-frames` includes a `quality` object in the bracket report.
 For a finished stack, use `--json --registration-report` to read the same
 object under `registration`. Its `frames` array follows the report's source
@@ -286,10 +316,14 @@ corroborate an isolated change. It is omitted for exposure-fusion jobs.
 the original has the largest Parfait weight. It is available on finished
 results when attribution fits the working budget.
 
-`regions` identifies `weak_focus` and `possible_motion` candidates with a
+`regions` identifies `weak_focus`, `possible_motion` and `local_brightness_change` candidates with a
 column, row, width, and height in the reference canvas. `related_frames` and
-`donor` refer to zero-based original indices. Measurements are advisory and
-remain attached to that exact bracket or result. Open the area in the graphical
+`donor` refer to zero-based original indices. For weak focus, `donor` is the
+frame with the strongest sampled fine contrast in the cell. The source with
+the highest blend weight at a particular point may differ. Subtract the
+top-level `crop` origin to locate a region in the exported image.
+Measurements are advisory and remain attached to that exact bracket or
+result. Open the area in the graphical
 [Retouch workspace](desktop.md#review-bracket-and-stack-quality).
 
 ## Render a Retouch project
