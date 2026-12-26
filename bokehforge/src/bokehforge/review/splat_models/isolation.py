@@ -45,35 +45,41 @@ def _filter(fd):
         lib.seccomp_release(ctx)
 
 
-def run(executable, script, inputs, outputs, *, timeout=300):
-    """Only named, pre-created regular files are writable outside private tmpfs."""
+def command(executable, script, timeout, policy):
+    """Common systemd limits, network policy and minimal Blender runtime mounts."""
     binary, version = runtime_files(executable)
     env = {k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HOME")
            if k in os.environ}
     env.update(PATH="/usr/bin:/bin", LC_ALL="C")
-    for name in ("bwrap", "prlimit", "systemd-run"):
+    for name in ("bwrap", "prlimit", "systemd-run", "systemctl"):
         if not shutil.which(name, path=env["PATH"]):
             raise RuntimeError(f"Stackroom requires Linux {name} for isolated Blender generation.")
+    _filter(policy.fileno())
+    cmd = [
+        "systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=6G",
+        "-p", "MemorySwapMax=0", "-p", "TasksMax=192", "-p", "CPUQuota=600%",
+        "-p", f"RuntimeMaxSec={timeout}s", "-p", "TimeoutStopSec=5s",
+        "prlimit", "--core=0", "--nofile=1024", "--fsize=402653184", f"--cpu={timeout*6}",
+        "bwrap", "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user",
+        "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--clearenv",
+        "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "OPENBLAS_NUM_THREADS", "1", "--setenv", "OMP_NUM_THREADS", "4",
+        "--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
+        "--symlink", "usr/lib", "/lib", "--ro-bind", "/usr/lib64", "/usr/lib64",
+        "--symlink", "usr/lib64", "/lib64",
+        "--ro-bind", binary, "/app/blender", "--ro-bind", binary.parent / "lib", "/app/lib",
+        "--ro-bind", version, f"/app/{version.name}",
+        "--tmpfs", f"/app/{version.name}/datafiles/assets",
+        "--proc", "/proc", "--dev", "/dev", "--size", "1073741824", "--tmpfs", "/tmp",
+        "--chdir", "/tmp", "--ro-bind", script.resolve(), "/run.py",
+    ]
+    return cmd, env, version
+
+
+def run(executable, script, inputs, outputs, *, timeout=300):
+    """Only named, pre-created regular files are writable outside private tmpfs."""
     with TemporaryDirectory() as tmp, TemporaryFile() as policy, TemporaryFile() as log:
-        _filter(policy.fileno())
-        cmd = [
-            "systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=6G",
-            "-p", "MemorySwapMax=0", "-p", "TasksMax=192", "-p", "CPUQuota=600%",
-            "-p", f"RuntimeMaxSec={timeout}s", "-p", "TimeoutStopSec=5s",
-            "prlimit", "--core=0", "--nofile=1024", "--fsize=402653184", f"--cpu={timeout*6}",
-            "bwrap", "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user",
-            "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--clearenv",
-            "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
-            "--setenv", "OPENBLAS_NUM_THREADS", "1", "--setenv", "OMP_NUM_THREADS", "4",
-            "--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
-            "--symlink", "usr/lib", "/lib", "--ro-bind", "/usr/lib64", "/usr/lib64",
-            "--symlink", "usr/lib64", "/lib64",
-            "--ro-bind", binary, "/app/blender", "--ro-bind", binary.parent / "lib", "/app/lib",
-            "--ro-bind", version, f"/app/{version.name}",
-            "--tmpfs", f"/app/{version.name}/datafiles/assets",
-            "--proc", "/proc", "--dev", "/dev", "--size", "1073741824", "--tmpfs", "/tmp",
-            "--chdir", "/tmp", "--ro-bind", script, "/run.py",
-        ]
+        cmd, env, _ = command(executable, script, timeout, policy)
         for name, path in inputs.items():
             if not re.fullmatch(r"[a-z0-9_.-]+", name) or not path.is_file() or path.is_symlink():
                 raise ValueError("Invalid sandbox input")

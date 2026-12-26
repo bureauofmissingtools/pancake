@@ -1,7 +1,8 @@
-"""Job-owned Blender checkpoints. Code runs only through isolation.run."""
+"""Launch a disposable studio or resume a legacy Blender checkpoint."""
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -9,6 +10,7 @@ from PIL import Image
 
 from . import isolation
 from .runtime import atomic_json, retry, sha256, stage
+from .studio_session import ARTIFACTS
 
 HERE = Path(__file__).parent
 METHOD = "native-studio-1"
@@ -59,6 +61,23 @@ def generate(runtime, request, payload, executable, api_env):
     checkpoint = folder / "studio-job.json"
     if checkpoint.exists() and json.loads(checkpoint.read_text()) != job:
         raise ValueError("Studio checkpoint mismatch")
+    artifacts = payload.get("artifacts", [])
+    if (not isinstance(artifacts, list) or any(not isinstance(k, str) or k not in ARTIFACTS for k in artifacts)
+            or len(set(artifacts)) != len(artifacts)):
+        raise ValueError("Unknown studio deliverables")
+    # Only old interrupted jobs have a fixed-pass checkpoint.
+    if not checkpoint.exists():
+        for stale in folder.glob(".studio-*"):
+            if stale.is_dir() and not stale.is_symlink():
+                shutil.rmtree(stale)
+        result = subprocess.run([runtime.client_python, HERE / "autonomous.py", executable],
+                                env=api_env, cwd=folder)
+        if result.returncode:
+            raise SystemExit(result.returncode)  # Preserve the last SDK error line.
+        report = json.loads((folder / "generation.json").read_text())
+        payload.update(completed_steps=2, studio_digest=report["blend_sha256"])
+        atomic_json(request, payload)
+        return
     atomic_json(checkpoint, job)
     stage("Checking the Blender isolation boundary")
     isolation.run(executable, HERE / "studio_probe.py", {}, {}, timeout=35)
@@ -122,6 +141,12 @@ def publish(folder, payload):
     receipt = folder / "generation.json"
     digest = payload["studio_digest"]
     if source.exists() and receipt.exists() and sha256(source) == digest:
+        report = json.loads(receipt.read_text())
+        if report.get("blend_sha256") != digest:
+            raise ValueError("Studio receipt changed after inspection")
+        for name in payload.get("artifacts", []):
+            if name not in ARTIFACTS or sha256(folder / name) != report.get("artifacts", {}).get(name):
+                raise ValueError("Studio artifact changed after inspection")
         return
     final = folder / "polished.blend"
     if not final.is_file() or sha256(final) != digest:

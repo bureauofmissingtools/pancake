@@ -303,8 +303,9 @@ const example = $("splat-example");
 const assetType = $("asset-type");
 assetType.addEventListener("change", () => {
   formMessage("");
+  $("blender-job-note").hidden = assetType.value !== "blender";
   $("splat-endpoint-note").textContent = assetType.value === "blender"
-    ? "The Stackroom host sends your prompt to this endpoint for one studio image. Blender runs on the host."
+    ? "Astra uses this endpoint for a reference sheet and multiple calls with your prompt and renders."
     : "The Stackroom host sends your prompt and generated views to this endpoint.";
 });
 const prompt = $("splat-prompt");

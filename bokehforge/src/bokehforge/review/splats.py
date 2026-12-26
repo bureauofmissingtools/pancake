@@ -105,6 +105,8 @@ class Splats:
                 job.update(status="interrupted", stage="Generation queue unavailable in this server")
             elif status == "stopping" and job.get("stage") != "Stackroom is stopping generation":
                 job.update(status="cancelled", stage="Generation stopped")
+                shutil.rmtree(self._output(job), ignore_errors=True)
+                self._save(job)
             elif resumable(job):
                 job.update(status="queued", stage="Resuming generation", error=None)
             else:
@@ -312,24 +314,39 @@ class Splats:
 
     def _run_one(self, job):
         try:
-            self._retry(job, "generation", lambda: self._batch(job), attempts=2)
+            if job.get("asset_type") == "blender":
+                # Never silently start another paid, full-length artist session.
+                self._batch(job)
+            else:
+                self._retry(job, "generation", lambda: self._batch(job), attempts=2)
         except Exception as exc:
             with self.lock:
                 if job["status"] == "running":
+                    if job["id"] in self.active:
+                        self._discard_studio(job)
                     with suppress(OSError):
-                        self._state(job, status="failed", stage="Generation stopped after retries", error=str(exc))
+                        self._state(job, status="failed", stage="Generation failed", error=str(exc))
         finally:
             with self.lock:
                 if job["status"] == "stopping":
+                    shutil.rmtree(self._output(job), ignore_errors=True)
                     with suppress(OSError):
                         self._state(job, status="cancelled", stage="Generation stopped")
-                    shutil.rmtree(self._output(job), ignore_errors=True)
                 if job["id"] in self.active:
+                    if job["status"] == "interrupted":
+                        self._discard_studio(job)
                     del self.active[job["id"]]
                     self.changed.notify_all()
                 else:
                     self.current = None
                     self.process = None
+
+    def _discard_studio(self, job):
+        output = self._output(job)
+        # Keep old fixed-pass and GPU checkpoints, and exports ready to publish.
+        request = read_object(output / "request.json")
+        if not (output / "studio-job.json").exists() and not request.get("completed_steps"):
+            shutil.rmtree(output, ignore_errors=True)
 
     def _retry(self, job, label, operation, *, attempts=3):
         def report(message):
