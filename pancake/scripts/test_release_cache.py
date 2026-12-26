@@ -120,3 +120,10 @@ class ReleaseCacheTests(unittest.TestCase):
 
         self.assertLess(marker.stat().st_mtime, previous_marker)
         self.assertEqual(library.stat().st_mtime, previous_library)
+
+    def test_updater_and_web_edges_invalidate_compiled_dependencies(self):
+        for package in ("pancake-updater", "pancake-web"):
+            before = dependency_keys(self.root, "HEAD")[0]
+            self.write(f"pancake/crates/{package}/Cargo.toml", '[dependencies]\nnew = "1"\n')
+            self.commit()
+            self.assertNotEqual(dependency_keys(self.root, "HEAD")[0], before)

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -147,9 +148,15 @@ def publish(distribution, candidate, prerelease):
     assets = json.loads(github("api", f"{endpoint}/assets?per_page=100")) if existing else release["assets"]
     missing = missing_assets(expected, assets)
     if release["draft"]:
-        for name in missing:
+        def upload(name):
             asset = upload_asset(release["upload_url"], distribution / name)
             missing_assets({name: expected[name]}, [asset])
+
+        # Keep the draft resumable. Only upload the manifest after its files verify.
+        with ThreadPoolExecutor(max_workers=4) as uploads:
+            list(uploads.map(upload, (name for name in missing if name != CHECKSUMS)))
+        if CHECKSUMS in missing:
+            upload(CHECKSUMS)
         release = json.loads(github("api", "--method", "PATCH", endpoint, payload={
             "draft": False, "body": notes, "make_latest": "false" if prerelease else "true",
         }))

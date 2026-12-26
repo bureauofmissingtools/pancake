@@ -12,12 +12,20 @@ on:
         description: Release candidate commit produced by the package workflow
         type: string
         required: true
+      reuse_source:
+        description: Publication also requires the dispatched push to pass source-only checks
+        type: boolean
+        default: false
+    outputs:
+      browser_artifact:
+        description: Immutable browser artifact tested by all Chromium jobs
+        value: ${{ jobs.web.outputs.artifact }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: pancake-${{ github.workflow }}-${{ github.ref }}
+  group: pancake-${{ github.workflow }}-${{ github.ref }}-${{ inputs.candidate_sha || github.event_name }}
   cancel-in-progress: true
 
 defaults:
@@ -41,59 +49,33 @@ jobs:
         if: inputs.candidate_sha != ''
         with:
           sha: ${{ inputs.candidate_sha }}
-      - name: Identify headless build inputs
-        id: build-inputs
-        run: |
-          rustc_info=$(rustc -vV)
-          host=$(printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$GITHUB_WORKSPACE" \
-            "${CARGO_HOME:-$HOME/.cargo}" "$rustc_info" | git hash-object --stdin)
-          printf 'host=%s\n' "$host" >> "$GITHUB_OUTPUT"
-          python3 -B scripts/release_cache.py keys --checks "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: Restore compiled headless checks
-        id: build-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ci-dependencies
+        id: dependencies
         with:
-          path: |
-            pancake/target/debug
-            ~/.cargo/registry
-            ~/.cache/tracel
-            ~/.local/share/tracel
-          key: pancake-checks-v1-${{ steps.build-inputs.outputs.host }}-${{ steps.build-inputs.outputs.graph }}-${{ steps.build-inputs.outputs.inputs }}
-          restore-keys: pancake-checks-v1-${{ steps.build-inputs.outputs.host }}-${{ steps.build-inputs.outputs.graph }}-
-      - name: Reuse unchanged Cargo inputs
-        if: steps.build-cache.outputs.cache-matched-key != ''
-        env:
-          EXACT: ${{ steps.build-cache.outputs.cache-hit }}
-        run: |
-          args=(--llvm-data "${XDG_DATA_HOME:-$HOME/.local/share}/tracel")
-          if [[ "$EXACT" == true ]]; then
-            args+=(--exact)
-          else
-            cargo clean --offline --locked --profile dev --workspace
-          fi
-          python3 -B scripts/release_cache.py restore-mtimes --checks "${args[@]}"
+          kind: headless
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
-          tool: cargo-nextest@0.9.154,shellcheck@0.12.0
+          tool: ${{ inputs.reuse_source && 'cargo-nextest@0.9.154' || 'cargo-nextest@0.9.154,shellcheck@0.12.0' }}
       - name: Install checksum-pinned actionlint release
+        if: '!inputs.reuse_source'
         run: bash scripts/install-actionlint.sh "$RUNNER_TEMP/pancake-lint-tools"
       - name: Install Fontconfig for the shared Slint workspace
         run: bash scripts/ci-linux-native-deps.sh --fontconfig-only
       - run: bash scripts/check.sh lint
+        if: '!inputs.reuse_source'
+      - run: bash scripts/check.sh candidate-lint
+        if: inputs.reuse_source
       - run: bash scripts/check.sh test
-      - name: Save compiled headless checks
-        if: (github.event_name == 'push' || inputs.candidate_sha != '') && steps.build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ci-dependencies
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.candidate_sha == '' && steps.dependencies.outputs.key != ''
         with:
-          path: |
-            pancake/target/debug
-            ~/.cargo/registry
-            ~/.cache/tracel
-            ~/.local/share/tracel
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          kind: headless
+          save-key: ${{ steps.dependencies.outputs.key }}
 
-  browser:
-    name: Pancake browser build
+  web:
+    name: Build browser distribution
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -104,6 +86,10 @@ jobs:
         if: inputs.candidate_sha != ''
         with:
           sha: ${{ inputs.candidate_sha }}
+      - uses: ./.github/actions/ci-dependencies
+        id: dependencies
+        with:
+          kind: web
       - name: Cache the pinned wasm-bindgen CLI
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -118,27 +104,75 @@ jobs:
       - run: bash scripts/check.sh web-lint
       - run: bash scripts/build-web.sh --release
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: '!inputs.reuse_source'
         with:
           node-version: "24"
-      - name: Verify browser workspace behavior in Chromium
-        env:
-          PANCAKE_CHROME_FLAGS: '["--enable-unsafe-swiftshader","--use-angle=swiftshader"]'
-        run: |
-          node --test scripts/test-browser-samples.mjs
-          node --test --test-skip-pattern='on a hardware WebGPU adapter' scripts/test-web.mjs
-      - name: Upload Chromium failure evidence
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pancake-browser-failures
-          path: pancake/target/browser-failures/
-          if-no-files-found: ignore
-          retention-days: 7
+      - run: node --test scripts/test-browser-shards.mjs scripts/test-browser-samples.mjs
+        if: '!inputs.reuse_source'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: bundle
         with:
           name: pancake-browser
           path: pancake/target/web/
           if-no-files-found: error
+          overwrite: true
+      - uses: ./.github/actions/ci-dependencies
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.candidate_sha == '' && steps.dependencies.outputs.key != ''
+        with:
+          kind: web
+          save-key: ${{ steps.dependencies.outputs.key }}
+
+  chromium:
+    name: Chromium (${{ matrix.shard }})
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-release-candidate
+        if: inputs.candidate_sha != ''
+        with:
+          sha: ${{ inputs.candidate_sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.web.outputs.artifact }}
+          merge-multiple: true
+          path: pancake/target/web
+      - name: Verify browser workspace behavior in Chromium
+        env:
+          PANCAKE_CHROME_FLAGS: '["--enable-unsafe-swiftshader","--use-angle=swiftshader"]'
+          PANCAKE_BROWSER_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: node --test --test-skip-pattern='on a hardware WebGPU adapter' scripts/test-web.mjs
+      - name: Upload Chromium failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pancake-browser-failures-${{ matrix.shard }}
+          path: pancake/target/browser-failures/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser:
+    name: Pancake browser build
+    needs: [web, chromium]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the build and every Chromium shard
+        working-directory: .
+        run: |
+          test "${{ needs.web.result }}" = success
+          test "${{ needs.chromium.result }}" = success
 
   desktop:
     if: inputs.candidate_sha == ''
@@ -157,6 +191,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Isolate the pinned toolchain from partial macOS runner installations
+        if: runner.os == 'macOS'
+        run: echo "RUSTUP_HOME=$RUNNER_TEMP/pancake-rustup" >> "$GITHUB_ENV"
       - name: Provision Linux native build dependencies
         if: runner.os == 'Linux'
         run: bash scripts/ci-linux-native-deps.sh xvfb xauth xdotool at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11
@@ -171,6 +208,10 @@ jobs:
           echo fixture > "$app/Contents/fixture"
           bash scripts/build-macos-dmg.sh "$app" "$RUNNER_TEMP/test.dmg" "$RUNNER_TEMP/copy.app"
           diff -qr "$app" "$RUNNER_TEMP/copy.app"
+      - uses: ./.github/actions/ci-dependencies
+        id: dependencies
+        with:
+          kind: desktop
       - name: Verify the desktop keyboard workflow and CLI
         run: |
           cargo build --locked --release --all-targets -p pancake-gui -p pancake-cli -p pancake-workspace
@@ -182,3 +223,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/test-windows-accessibility.ps1 -Binary target/release/pancake-gui.exe
+      - uses: ./.github/actions/ci-dependencies
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.candidate_sha == '' && steps.dependencies.outputs.key != ''
+        with:
+          kind: desktop
+          save-key: ${{ steps.dependencies.outputs.key }}

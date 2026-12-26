@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import shutil
@@ -195,7 +196,8 @@ def deltas(payload, pool, channel, tool_dir):
     if previous['version'] == payload['version']:
         return
     tools(tool_dir)
-    for target in TARGETS:
+
+    def prepare_delta(target):
         old = previous['packages'][target]['full']
         if old['name'] != full_name(previous['version'], target) or not re.fullmatch(VERSION_PATTERN, previous['version']):
             raise ValueError('Invalid previous package')
@@ -212,6 +214,10 @@ def deltas(payload, pool, channel, tool_dir):
                 package['delta'] = dict(base=old, patch=asset(patch))
             else:
                 patch.unlink()
+
+    # Each platform has a distinct package name and private reconstruction directory.
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        list(workers.map(prepare_delta, TARGETS))
 
 
 def apt_index(root, suite, secret, key=APT_KEY):

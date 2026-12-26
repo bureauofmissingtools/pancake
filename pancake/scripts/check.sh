@@ -95,36 +95,40 @@ case $gate in
         shift
         python3 -B scripts/release_ready.py "$@"
         ;;
-    lint | fast)
-        require_tool actionlint "$PANCAKE_ACTIONLINT_VERSION"
-        require_tool shellcheck "$PANCAKE_SHELLCHECK_VERSION"
-        python3 -m unittest scripts/test_dependency_policy.py scripts/test_guardrail_manifest.py \
-            scripts/test_assurance_targets.py scripts/test_assurance_coverage.py scripts/test_miri_host_policy.py scripts/test_pre_commit.py \
-            scripts/test_headless_dependencies.py scripts/test_ci_linux_native_deps.py
-        if [[ $(uname -s) == Linux && -x /usr/bin/apt-get && -x /usr/bin/dpkg-deb ]]; then
-            python3 -B scripts/test_ci_linux_native_deps.py
+    lint | fast | candidate-lint)
+        # Only version-only publish candidates also require a verified source push.
+        if [[ $gate != candidate-lint ]]; then
+            require_tool actionlint "$PANCAKE_ACTIONLINT_VERSION"
+            require_tool shellcheck "$PANCAKE_SHELLCHECK_VERSION"
+            python3 -m unittest scripts/test_dependency_policy.py scripts/test_assurance_targets.py \
+                scripts/test_assurance_coverage.py scripts/test_miri_host_policy.py scripts/test_pre_commit.py \
+                scripts/test_ci_linux_native_deps.py
+            if [[ $(uname -s) == Linux && -x /usr/bin/apt-get && -x /usr/bin/dpkg-deb ]]; then
+                python3 -B scripts/test_ci_linux_native_deps.py
+            fi
+            python3 -B -m unittest discover -s scripts -p 'test_release*.py'
+            python3 -B -m unittest discover -s scripts -p test_package_macos.py
+            shellcheck --source-path=SCRIPTDIR --external-sources \
+                scripts/bootstrap.sh scripts/build-web.sh scripts/check.sh scripts/test-guardrails.sh \
+                scripts/install-actionlint.sh scripts/ci-linux-native-deps.sh \
+                scripts/upload_updates.sh scripts/macos-release-linker.sh scripts/build-macos-dmg.sh .githooks/*
+            actionlint "$root/../.github/workflows/pancake.yml" "$root/../.github/workflows/pancake-assurance.yml" \
+                "$root/../.github/workflows/pancake-infrastructure.yml"
+            # GitHub supports this permission; actionlint 1.7.12 predates it.
+            actionlint -ignore '^unknown permission scope "copilot-requests"\.' \
+                "$root/../.github/workflows/pancake-release.yml"
         fi
-        python3 -B -m unittest discover -s scripts -p 'test_release*.py'
-        python3 -B -m unittest discover -s scripts -p test_package_macos.py
+        python3 -m unittest scripts/test_guardrail_manifest.py scripts/test_headless_dependencies.py
         bash scripts/check.sh release-ready
         dependency_policy
         cargo fmt --all -- --check
         lint_scope=(--workspace)
-        if [[ $gate == lint ]]; then lint_scope+=(--exclude pancake-gui); fi
+        if [[ $gate != fast ]]; then lint_scope+=(--exclude pancake-gui); fi
         CLIPPY_CONF_DIR="$root/target/dependency-policy/clippy" \
             cargo clippy --locked "${lint_scope[@]}" --all-targets --all-features -- -D warnings
         if [[ $gate == fast ]]; then
             cargo doc --locked --workspace --all-features --no-deps --document-private-items
         fi
-        shellcheck --source-path=SCRIPTDIR --external-sources \
-            scripts/bootstrap.sh scripts/build-web.sh scripts/check.sh scripts/test-guardrails.sh \
-            scripts/install-actionlint.sh scripts/ci-linux-native-deps.sh \
-            scripts/macos-release-linker.sh scripts/build-macos-dmg.sh .githooks/*
-        actionlint "$root/../.github/workflows/pancake.yml" "$root/../.github/workflows/pancake-assurance.yml" \
-            "$root/../.github/workflows/pancake-infrastructure.yml"
-        # GitHub supports this permission; actionlint 1.7.12 predates it.
-        actionlint -ignore '^unknown permission scope "copilot-requests"\.' \
-            "$root/../.github/workflows/pancake-release.yml"
         ;;
     web-lint)
         dependency_policy

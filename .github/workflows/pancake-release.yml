@@ -122,7 +122,7 @@ jobs:
           output="$RUNNER_TEMP/pancake-release-candidate"
           args=()
           if [[ "$MODE" != build-only ]]; then
-            args=(--source "$GH_REPO" "$GITHUB_SHA" "$GITHUB_REF_NAME")
+            args=(--preparing --source "$GH_REPO" "$GITHUB_SHA" "$GITHUB_REF_NAME")
           fi
           bash scripts/check.sh release-ready "${args[@]}"
           version=$(
@@ -140,6 +140,7 @@ jobs:
           GIT_AUTHOR_DATE="$timestamp" GIT_COMMITTER_DATE="$timestamp" \
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "Release Pancake v$version"
+          bash scripts/check.sh release-ready --candidate-parent "$GITHUB_SHA"
           git bundle create "$output/source.bundle" HEAD "^$GITHUB_SHA"
           sha=$(git rev-parse HEAD)
           printf 'ready=true\nversion=%s\nsha=%s\n' "$version" "$sha" >> "$GITHUB_OUTPUT"
@@ -157,6 +158,7 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/pancake.yml
     with:
+      reuse_source: ${{ inputs.mode != 'build-only' }}
       candidate_sha: ${{ needs.prepare.outputs.sha }}
 
   policy:
@@ -199,6 +201,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Isolate the pinned toolchain from partial macOS runner installations
+        if: runner.os == 'macOS'
+        run: echo "RUSTUP_HOME=$RUNNER_TEMP/pancake-rustup" >> "$GITHUB_ENV"
       - name: Install Ubuntu packaging and native build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -379,7 +384,8 @@ jobs:
           if-no-files-found: error
 
       - name: Save compiled release outputs
-        if: env.COLD_BUILD != 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        # One archive per graph. New versions reuse the dependencies after cargo clean.
+        if: env.COLD_BUILD != 'true' && steps.build-cache.outputs.cache-matched-key == ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -417,6 +423,26 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  source:
+    name: Confirm source checks before publication
+    needs: [prepare, package, required, policy]
+    if: >-
+      always() && !cancelled() && (inputs.mode == 'stable' || inputs.mode == 'prerelease') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' &&
+      needs.package.result == 'success' && needs.required.result == 'success' &&
+      (inputs.mode != 'stable' || needs.policy.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require successful source CI for this exact push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check.sh release-ready --source "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REF_NAME"
+
   publish:
     name: Publish the release
     environment: pancake-release
@@ -426,7 +452,8 @@ jobs:
       needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' &&
       needs.package.result == 'success' && needs.required.result == 'success' &&
       (inputs.mode != 'stable' || needs.policy.result == 'success')
-    needs: [prepare, package, required, policy]
+      && needs.source.result == 'success' && needs.required.outputs.browser_artifact != ''
+    needs: [prepare, package, required, policy, source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -477,7 +504,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.mode == 'stable'
         with:
-          name: pancake-browser
+          artifact-ids: ${{ needs.required.outputs.browser_artifact }}
+          merge-multiple: true
           path: ${{ runner.temp }}/pancake-browser
       - name: Advance the Pages production branch
         if: inputs.mode == 'stable'

@@ -173,7 +173,15 @@ the stroke, then export the edited revision. Confirm the saved path is
 announced and Escape restores focus to the invoking control. Verify that
 excluded frames and the pinned repair source have distinguishable states.
 
-GitHub Actions caches compiled dependencies by the dispatched source's Cargo
+Headless, desktop and browser CI each cache compiled dependencies by build
+profile, runner image, toolchain and Cargo graph. Source pushes and manual
+source checks write caches after removing workspace outputs. Pull requests
+and versioned candidates can read them. Cargo still rebuilds workspace targets
+and runs the tests. Bump the cache prefix in
+[ci-dependencies](../.github/actions/ci-dependencies/action.yml) when changing
+the profiles or cache layout.
+
+Package jobs keep one archive per platform for the dispatched source's Cargo
 graph and native toolchain. An exact candidate build-input match also reuses
 workspace outputs. A new candidate version can still reuse its dependencies.
 Cargo checks the lockfile and fingerprints on every run, and each package is
@@ -239,9 +247,21 @@ the [Miri host contract](assurance-platforms.json), and
 
 The main ruleset requires headless checks, Chromium and the three desktop jobs.
 Desktop CI omits cross-crate LTO for test linking. Packages retain release LTO.
-On Chromium failure, download `pancake-browser-failures` for the screenshot,
+The browser job builds one bundle. Four runners divide the registered tests
+by ordinal, including tests generated in loops. The required browser check
+fails if the build or any shard fails. Run the complete suite locally without
+`PANCAKE_BROWSER_SHARD` or set it to `0/4` through `3/4` to reproduce one shard.
+On Chromium failure, download `pancake-browser-failures-<number>` for the screenshot,
 accessibility tree and recent workspace events. Local runs use
 `target/browser-failures/`.
+
+Stable and prerelease builds share the verified source push's script fixtures,
+workflow lint, shell lint and browser sample tests. The candidate diff is
+restricted to versioned manifests, the lockfile and the review ledger. The
+candidate still runs the manifest and dependency checks, formatting, Clippy,
+all headless tests, WebAssembly lint, Chromium and each package smoke test.
+Stable releases also require the assurance policy. See the
+[release guide](docs/releases.md) for the source gate and recovery steps.
 
 For changes to platform selection or the dependency graph, run
 `python3 scripts/miri_host_policy.py . describe` and compare its output with

@@ -13,6 +13,7 @@ GRAPH = (
     "pancake/Cargo.toml", "pancake/.cargo", "pancake/rust-toolchain.toml",
     "pancake/crates/pancake-cli/Cargo.toml", "pancake/crates/pancake-gui/Cargo.toml",
     "pancake/crates/pancake-ui/Cargo.toml", "pancake/crates/pancake-workspace/Cargo.toml",
+    "pancake/crates/pancake-updater/Cargo.toml", "pancake/crates/pancake-web/Cargo.toml",
     "bokehforge/notices/llvm/manifest.json", "pancake/scripts/ci-linux-native-deps.sh",
     "pancake/scripts/macos-release-linker.sh", "pancake/scripts/package_macos.py",
 )
@@ -33,11 +34,15 @@ def tracked_tree(root, revision, paths):
     return subprocess.check_output(["git", "ls-tree", "-rz", revision, "--", *paths], cwd=root)
 
 
+def graph_key(root, dispatched):
+    """Identify dependencies independently of generated release numbering."""
+    return hashlib.sha256(tracked_tree(root, dispatched, GRAPH)).hexdigest()
+
+
 def dependency_keys(root, dispatched, *, checks=False):
     """Use the dispatched graph for shared dependencies and the candidate for workspace outputs."""
-    graph = tracked_tree(root, dispatched, GRAPH)
     candidate = tracked_tree(root, "HEAD", (*WORKSPACE, *CHECKS) if checks else WORKSPACE)
-    return hashlib.sha256(graph).hexdigest(), hashlib.sha256(candidate).hexdigest()
+    return graph_key(root, dispatched), hashlib.sha256(candidate).hexdigest()
 
 
 def restore_mtimes(root, *, exact, checks=False, llvm_data=None):
@@ -62,6 +67,7 @@ def main():
     """Print Actions outputs or restore mtimes for a verified key hit."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("graph").add_argument("dispatched")
     keys = commands.add_parser("keys")
     keys.add_argument("dispatched")
     keys.add_argument("--checks", action="store_true")
@@ -70,7 +76,9 @@ def main():
     restore.add_argument("--checks", action="store_true")
     restore.add_argument("--llvm-data", type=Path)
     args = parser.parse_args()
-    if args.command == "keys":
+    if args.command == "graph":
+        print(graph_key(ROOT, args.dispatched))
+    elif args.command == "keys":
         graph, inputs = dependency_keys(ROOT, args.dispatched, checks=args.checks)
         print(f"graph={graph}")
         print(f"inputs={inputs}")
