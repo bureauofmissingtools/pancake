@@ -976,6 +976,8 @@ fn register_workspace_actions(
         ("pause", pause),
         ("resume", resume),
         ("cancel", cancel),
+        ("pin-original", pin_original),
+        ("request-review-samples", review_samples),
         ("close-request", close),
         ("close-all-request", close_all),
         ("preview-sponsor", preview_sponsor),
@@ -1128,6 +1130,15 @@ fn resize_previews(session: &mut Session, window: &ComponentInstance) -> UiResul
         return Ok(());
     }
     let viewport = session.filmstrip.viewport();
+    if let Some(index) = session.selected
+        && let Ok(frame) = usize::try_from(value::<i32>(window, "pinned-frame")?)
+    {
+        pin_original(
+            session,
+            window,
+            &[i32::try_from(index)?.into(), i32::try_from(frame)?.into()],
+        )?;
+    }
     if let Some(index) = session.selected
         && !result_preview_covers(window, viewport)?
     {
@@ -1438,6 +1449,49 @@ fn resume(session: &mut Session, _: &ComponentInstance, _: &[Value]) -> UiResult
     {
         let _accepted = session.worker.resume(generation)?;
     }
+    Ok(())
+}
+
+/// Read the retained blend only when Quality opens.
+/// # Errors
+/// Returns unavailable cache data or an invalid binding.
+fn review_samples(session: &mut Session, window: &ComponentInstance, _: &[Value]) -> UiResult {
+    let result = session
+        .selected
+        .and_then(|i| session.results.get(i))
+        .ok_or("Select a result.")?;
+    let stack = result.stack.load()?;
+    pancake_workspace::quality_review::samples(
+        window,
+        Some(result.stack.frame_review()),
+        stack.review_samples(),
+    )
+}
+
+/// Compare the retained original even if the editable filmstrip has since changed.
+/// # Errors
+/// Returns an obsolete result, missing original or preview binding error.
+fn pin_original(session: &mut Session, window: &ComponentInstance, args: &[Value]) -> UiResult {
+    let index = ordinal(args.first())?;
+    let frame = ordinal(args.get(1))?;
+    let result = session
+        .results
+        .get(index)
+        .filter(|_| session.selected == Some(index))
+        .ok_or("Select the reviewed stack.")?;
+    let path = result
+        .stack
+        .sources()
+        .get(frame)
+        .ok_or("Original unavailable.")?;
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    view::pin(window, result.stack.frame_review(), frame, &name)?;
+    session
+        .filmstrip
+        .compare(i32::try_from(index)?, Some((i32::try_from(frame)?, path)))?;
     Ok(())
 }
 

@@ -520,7 +520,7 @@ test("Start stack and Batch report frame problems during ordinary renders", { ti
     assert.match(queue[0], /02-broken\.png/);
     assert.match(queue[1], /1 frame with warnings/);
     assert.deepEqual(queue[2], [[false, "auto"], [false, "auto"], [false, "off"], [false, "auto"]]);
-    await evaluate('activate("batch.review.2").then(() => until(() => control("alignment.warning")?.textContent === "1 frame with warnings"))');
+    await evaluate('activate("batch.review.2").then(() => until(() => control("quality.open")?.getAttribute("aria-label").includes("1 frame with warnings")))');
     await evaluate('activate("batch.stack_mode").then(() => until(() => control("advanced")))');
     assert.equal(await evaluate('Boolean(control("alignment.review-applied"))'), false);
     assert.equal(await evaluate('control("advanced").getAttribute("aria-expanded")'), "false");
@@ -1321,6 +1321,14 @@ test("the packaged worker qualifies software WebGPU, reports provenance, and exp
                     const computed = await result;
                     if (computed.type !== "result") throw new Error(computed.message);
                     attributionBytes.push(computed.geometry.inspectionBytes);
+                    const grid = wait("review-samples");
+                    worker.postMessage({ type: "review-samples", result: id });
+                    const review = await grid;
+                    if (review.result !== id || (id === 4
+                        ? review.samples !== null
+                        : review.samples.sources[8 * 32 + 16] !== (id === 1 ? 0 : 1))) {
+                        throw new Error("Incorrect retained comparison samples");
+                    }
                 }
                 const artifacts = [];
                 for (const [name, artifact, result = 2] of [
@@ -2945,19 +2953,26 @@ test("Alignment warnings stay on their result and allow export", { timeout: 40_0
                         reference: 0, issue: "low-detail", covered_pixels: 18432 },
                 ] } });
             await statusIs("Stack complete");
-            await until(() => control("alignment.warning"));
-            const status = control("alignment.warning");
-            return { result: id, warning: [status.tagName, status.textContent, status.tabIndex] };
+            await until(() => control("quality.open"));
+            const status = control("quality.open");
+            return { result: id, warning: [status.tagName, status.getAttribute("aria-label").includes("1 frame unaligned"), status.tabIndex] };
         })()
     `);
-    assert.deepEqual(warning, ["SPAN", "1 frame unaligned", -1]);
+    assert.deepEqual(warning, ["BUTTON", true, 0]);
     const tree = await page("Accessibility.getFullAXTree");
-    assert.ok(tree.nodes.some(node => node.role?.value === "StaticText" && node.name?.value === "1 frame unaligned"));
-    assert.ok(!tree.nodes.some(node => node.role?.value === "button" && node.name?.value?.includes("Show alignment details")));
-    assert.equal(await evaluate('Boolean(control("alignment.review-applied"))'), false);
+    assert.ok(tree.nodes.some(node => node.role?.value === "button" && node.name?.value?.includes("1 frame unaligned")));
+    assert.equal(await evaluate('control("stack.review-suggested").tagName'), "BUTTON");
+    await evaluate('activate("stack.review-suggested").then(() => until(() => control("quality.compare.1")))');
+    assert.match(await evaluate('control("quality.frame.1").getAttribute("aria-label")'),
+        /Kept in place.*Too little visible detail.*Sharpness unavailable/);
+    await evaluate('control("quality.compare.1").focus()');
+    await pressKey(page, "Enter", "Enter", 13);
+    await evaluate('until(() => control("quality.done"))');
+    await evaluate('activate("quality.reference").then(() => until(() => control("quality.next") && control("quality.next").getAttribute("aria-disabled") !== "true"))');
+    await evaluate('activate("quality.done").then(() => until(() => !control("quality.done")))');
     await evaluate("stack().then(id => complete(id))");
-    await evaluate('until(() => !control("alignment.warning"))');
-    await evaluate('activate("result.0").then(() => until(() => control("alignment.warning")?.textContent === "1 frame unaligned"))');
+    await evaluate('until(() => !control("quality.open"))');
+    await evaluate('activate("result.0").then(() => until(() => control("quality.open")?.getAttribute("aria-label").includes("1 frame unaligned")))');
     await evaluate('activate("advanced").then(() => until(() => control("advanced")?.getAttribute("aria-expanded") === "true"))');
     assert.equal(await evaluate('Boolean(control("delivery.require_review"))'), false);
     await evaluate('activate("export.start").then(() => until(() => control("export.confirm")))');
@@ -2967,6 +2982,59 @@ test("Alignment warnings stay on their result and allow export", { timeout: 40_0
     await pressKey(page, "Enter", "Enter", 13);
     const exported = await evaluate('until(() => last("export")).then(() => last("export").result)');
     assert.equal(exported, result);
+    assert.deepEqual(failures, []);
+});
+
+test("pinned placement comparison follows retained samples and ignores stale responses", { timeout: 40_000 }, async t => {
+    const { evaluate, page, failures, bounds } = await phone(t, 390, 780);
+    const result = await evaluate(`
+        (async () => {
+            await loadFixtureFrames();
+            const id = await stack();
+            const frame = { size: [192, 128], status: "provisional", confidence: 0, issue: "low-detail",
+                transform: [[1, 0, 3], [0, 1, 0]], error: null };
+            reply({ type: "result", id, ...await samplePixels(), geometry: { ...geometry, inspectionBytes: 98304 },
+                review: { canvas: [192, 128], crop: [0, 0, 192, 128], frames: [frame, frame],
+                    quality: { frames: [{ sharpness: 0.2, dominant_share: 0.0005 },
+                        { sharpness: 0.25, dominant_share: 0.9995 }],
+                        regions: [{ bounds: [32, 48, 24, 20], issue: "weak_focus", related_frames: [0], donor: 0 }] } } });
+            await statusIs("Stack complete");
+            await activate("layout.inspector");
+            await until(() => !control("stack.start"));
+            await activate("quality.open");
+            await until(() => control("quality.guide"));
+            await until(() => last("review-samples"));
+            await activate("quality.group.0");
+            await until(() => control("quality.frame.0"));
+            return last("review-samples").result;
+        })()
+    `);
+    assert.equal(result, await evaluate('last("stack").id'));
+    assert.match(await evaluate('control("quality.frame.0").getAttribute("aria-label")'), /1 · focus-.*Provisional fit.*<0.1% dominant/);
+    await bounds("quality.guide");
+    await bounds("quality.close");
+    await bounds("quality.show-areas");
+    await evaluate('activate("quality.show-areas").then(() => until(() => control("quality.detail.0")))');
+    const send = id => evaluate(`reply({ type: "review-samples", result: ${id},
+        samples: { crop: [0, 0, 192, 128], sources: Array(96 * 128).fill(1).fill(0, 0, 6) } })`);
+    await send(result + 1);
+    assert.equal(await evaluate('Boolean(control("quality.leader.0"))'), false);
+    await send(result);
+    await evaluate('until(() => control("quality.leader.0"))');
+    assert.match(await evaluate('control("quality.leader.0").getAttribute("aria-label")'), /leader 2 · focus-/);
+    await evaluate('activate("quality.detail.0").then(() => until(() => control("quality.map")))');
+    const region = await bounds("quality.highlight");
+    const pane = await bounds("viewer");
+    assert.ok(region.left >= pane.left && region.right <= pane.right, "area overlay must stay on the stack");
+    await bounds("quality.done");
+    await bounds("quality.map");
+    await evaluate('activate("quality.map").then(() => until(() => control("quality.map").getAttribute("aria-pressed") === "true"))');
+    await evaluate('until(() => control("viewer.comparison")?.getAttribute("aria-label").includes("Pinned 1"))');
+    const box = await evaluate('control("viewer").getBoundingClientRect().toJSON()');
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await evaluate('activate("quality.here").then(() => until(() => control("viewer.comparison")?.getAttribute("aria-label").includes("Pinned 2")))');
+    assert.equal(await evaluate('Boolean(last("inspect-pixel"))'), false);
+    await evaluate('activate("quality.done").then(() => until(() => control("quality.open")))');
     assert.deepEqual(failures, []);
 });
 

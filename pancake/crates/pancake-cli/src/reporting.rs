@@ -166,17 +166,37 @@ pub fn completion(
         .iter()
         .map(|path| path.display().to_string())
         .collect();
-    json!({
-        "version": 1, "event": "finished",
+    let review = (registration || result.settings().quality_report).then(|| result.frame_review());
+    let mut report = json!({
+        "version": 1_u8, "event": "finished",
         "status": "completed",
         "backend": result.backend().as_str(),
         "inputs": inputs, "settings": result.settings(), "warnings": result.warnings(),
         "crop": [crop.x(), crop.y(), crop.width(), crop.height()],
         "sharpness": result.sharpness(), "artifacts": receipts,
         "inspection": inspect.map(|sample| point(result, sample)),
-        "registration": (registration || result.settings().quality_report)
-            .then(|| result.frame_review()),
-    })
+        "registration": review,
+    });
+    if let (Some(review), Some(fields)) = (review, report.as_object_mut()) {
+        let mut guide = review.guide(
+            |index| {
+                Some(
+                    result
+                        .sources()
+                        .get(index)?
+                        .file_name()?
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+            },
+            result.review_samples().as_ref(),
+        );
+        if let Some(point) = inspect {
+            guide.map_point(&review, point);
+        }
+        let _prior = fields.insert("review".into(), json!(guide));
+    }
+    report
 }
 
 /// Use the same reference-space geometry and attribution as the source inspector.

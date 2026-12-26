@@ -1022,6 +1022,25 @@ impl Jobs {
             .flat_map(|entry| entry.generation.originals.iter().map(|source| source.id))
     }
 
+    /// Resolve a review by immutable worker generation, independent of the editable bracket.
+    pub(super) fn review(&self, result: u32) -> Option<&StackReview> {
+        self.results
+            .iter()
+            .find(|entry| entry.generation.id == result)?
+            .review
+            .as_ref()
+    }
+
+    /// Resolve a pinned original using the original order of the completed run.
+    pub(super) fn comparison_source(&self, result: u32, frame: usize) -> Option<&Source> {
+        self.results
+            .iter()
+            .find(|entry| entry.generation.id == result)?
+            .generation
+            .originals
+            .get(frame)
+    }
+
     /// Enable a depth diagnostic only for results with a retained depth map.
     /// # Errors
     /// Returns a Slint binding or browser operation error.

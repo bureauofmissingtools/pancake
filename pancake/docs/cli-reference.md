@@ -150,7 +150,7 @@ Reporting:
           Report the dominant source at a reference-canvas pixel for a Parfait stack
 
       --registration-report
-          Include per-frame alignment and advisory quality evidence in structured results
+          Include placement groups, frame names, quality measurements and areas to inspect in structured results
 
 To stack two images, run
   pancake-cli --input near.tif far.tif --output stacked.tif

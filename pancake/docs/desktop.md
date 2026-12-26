@@ -289,20 +289,60 @@ default accent is white.
 
 ## Review bracket and stack quality
 
-Open **Quality…** below the viewer on a finished stack. The frame rows show
-sampled sharpness and isolated brightness changes within a focus sweep. For a
-Parfait stack with source attribution, they also show each frame's sampled
-share of the pixels where it has the highest blend weight. A frame with a
-small share can still supply an important detail.
+Start with the finished stack. Zoom in on edges that matter in the final
+photo, such as an eye, an antenna or a wing vein.
 
-**Areas to inspect** lists places with weak fine detail, possible movement, or
-a local brightness change between nearby frames. Select **Inspect** to highlight and
-center an area. The entry names an original worth comparing. From a finished
-result, select **Retouch area** to open the same coordinates as a selection,
-ready for a brush repair.
+| What you see | What to do |
+| --- | --- |
+| Clean subject edges and the blur you intended | Check the crop at delivery size and export. A warning alone needs no repair. |
+| A stray edge or halo in one spot | Compare nearby originals. If one has clean detail there, use [Retouch](#retouch-a-finished-stack) on that spot. |
+| Repeated or shifted edges across the subject | Keep the result for comparison. Try another stack without a visibly displaced frame if other frames cover its focus plane, or try a [different alignment reference](cli.md#choose-settings). |
+| No original has the detail you need | A different alignment cannot recover an uncaptured focus plane. Consider a new sweep. |
 
-The checks sample visible detail in the common canvas. Flat areas can have
-too little evidence to assess, and a flagged area calls for visual review.
+Select the warning by **Export result…** or open **Review** or **Quality…**
+under the viewer. They describe the selected result, even if you later change
+the filmstrip. **Guide** explains the measurements and how to act on them.
+
+**Placements** opens first when there are alignment warnings. A **provisional
+fit** means Pancake used a placement it could not verify. **Kept in place**
+means the frame stayed at its original position. Both can contribute. The
+count tells you how many frames to check. Open **Show frames** on a group to
+see the original numbers, filenames, reasons and available references.
+A crop or coverage warning concerns the edges of the canvas.
+
+**Compare** pins that original next to the stack. Zoom and pan to a detail
+you care about. Step through nearby originals with the arrows or use **Ref**
+to compare the listed reference. **Source** opens just the original.
+**Done** ends the comparison. You can compare placements even when Pancake
+could not retain the blend weights.
+
+**Frames** lists the entire sweep. **Sharpness** measures sampled fine
+contrast from 0 to 100. Compare frames within the sweep. Background blur and
+texture affect the reading. For Parfait, **% dominant** is the share of
+covered sample points in the crop where that frame had the largest blend
+weight. A small share can cover a fine hair. Other frames can contribute
+at the same point. When weights are available, try these checks.
+
+- In **Compare**, **Show share** (**Map** on a phone) highlights where the
+  pinned original led the blend. The blocks show approximate coverage on a
+  grid of up to 128 × 128 samples. **Leads here** (**Here** on a phone)
+  switches to the frame that led most often in the visible part of the crop.
+- For an exact pixel, use [CLI pixel inspection](cli.md#review-source-quality)
+  or export the source attribution map.
+
+**Areas** lists weak detail, possible movement and local brightness changes.
+**Inspect** centers and outlines a finding. **Detail** compares the original
+with the strongest sampled fine detail there. **Leads** compares the local
+blend leader when known. For a change between frames, compare the named pair
+as well. If a defect is visible and a usable source exists, **Retouch area**
+opens the same rectangle as a selection. The review never excludes frames
+or requires a repair before export.
+
+**Weak focus** means the samples picked up a broad transition but little
+fine detail throughout the sweep. A soft background next to a sharp
+outline can trigger this check. Look along the outline before painting.
+The suggested frame had the strongest sampled fine detail in that cell.
+It may still be blurry or have little influence on the result.
 A brightness change is measured against the adjacent frames. Exposure fusion
 brackets can have intentional differences in brightness.
 

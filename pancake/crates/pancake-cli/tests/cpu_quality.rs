@@ -161,6 +161,9 @@ fn retained_result_reports_source_shares_and_motion() -> Result<(), Box<dyn Erro
                 "off",
                 "--json",
                 "--registration-report",
+                "--inspect-pixel",
+                "18",
+                "12",
                 "--input",
             ])
             .args(&paths)
@@ -168,7 +171,7 @@ fn retained_result_reports_source_shares_and_motion() -> Result<(), Box<dyn Erro
             .arg(&destination)
             .output()?,
     )?;
-    let _receipt = report(
+    let receipt = report(
         &cli()
             .args(["--cpu", "--alignment-mode", "off", "--json", "--input"])
             .args(&paths)
@@ -178,6 +181,27 @@ fn retained_result_reports_source_shares_and_motion() -> Result<(), Box<dyn Erro
     )?;
     if std::fs::read(plain)? != std::fs::read(destination)? {
         return Err("Advisory reporting changed the delivered image bytes.".into());
+    }
+    if result
+        .pointer("/review/frames/1/name")
+        .and_then(Value::as_str)
+        != Some("2.png")
+        || result
+            .pointer("/review/placement_count")
+            .and_then(Value::as_u64)
+            != Some(0)
+        || result
+            .pointer("/review/areas/0/leader")
+            .and_then(Value::as_u64)
+            .is_none()
+        || result.pointer("/review/areas/0/frames") != Some(&serde_json::json!([1_usize, 2_usize]))
+        || result.pointer("/review/frames/1/original_position")
+            != Some(&serde_json::json!([18_f32, 12_f32]))
+        || receipt.get("review").is_some()
+    {
+        return Err(
+            "Review must join names, one-based frames and local weights only on request.".into(),
+        );
     }
     let quality = result
         .get("registration")

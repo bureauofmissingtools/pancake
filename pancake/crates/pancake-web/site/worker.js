@@ -148,6 +148,13 @@ self.addEventListener("message", ({ data }) => {
         case "retouch-result-thumbnail":
             enqueueResult(() => deliver(data));
             break;
+        case "review-samples":
+            enqueueResult(async () => {
+                const { result } = data;
+                const samples = JSON.parse((await cachedResult(result))?.review_samples() ?? "null");
+                postMessage({ type: "review-samples", result, samples });
+            });
+            break;
         case "restore-result":
             resultBackings.set(data.result, { key: data.backing, size: data.size, names: data.names });
             retainedFiles.set(data.result, data.files);
@@ -353,7 +360,7 @@ function decodeNextPreview() {
         }
     }
     if (previewing) return;
-    const request = previews.get("source") || previews.get("hover")
+    const request = previews.get("source") || previews.get("compare") || previews.get("hover")
         || previews.get("detail") || previews.get("neighbor")
         || (decodeLocally && [...thumbnails.values()].find(tile => !paired(tile.sourceId)))
         || nearby.values().next().value;

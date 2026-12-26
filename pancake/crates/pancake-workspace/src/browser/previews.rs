@@ -18,6 +18,8 @@ pub(super) enum Target {
     Selected,
     /// Temporary thumbnail hover.
     Hover,
+    /// The original pinned in the result comparison.
+    Compare,
     /// Independently replaceable source crop for the current pan and zoom.
     Detail,
 }
@@ -27,6 +29,7 @@ impl Target {
     const fn queue(self) -> &'static str {
         match self {
             Self::Hover => "hover",
+            Self::Compare => "compare",
             Self::Selected => "source",
             Self::Detail => "detail",
         }

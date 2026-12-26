@@ -1333,3 +1333,37 @@ fn lightroom_exports_open_independent_tabs_without_interrupting_work() -> Result
         })
     })
 }
+
+/// Legacy placement review remains actionable without quality metrics or attribution.
+/// # Errors
+/// Returns a missing shared binding or an incorrect pin after selection changes.
+#[test]
+fn pinned_review_without_source_attribution() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        exercise_viewer(|window, adapter| {
+            let review = serde_json::from_str(
+                r#"{"canvas":[40,640],"frames":[{"status":"uncertain","size":[40,640],
+            "confidence":0,"transform":[[1,0,0],[0,1,0]]}]}"#,
+            )?;
+            window.set_property("selected-result", 0_i32.into())?;
+            pancake_workspace::presentation::alignment(window, Some(&review), |_| {
+                Some("plane.png".into())
+            })?;
+            let _pixels = render(adapter)?;
+            if window.get_property("placement-count")? != 1_i32.into() {
+                return Err("Placement was lost without optional metrics.".into());
+            }
+            let _called = window.invoke("compare-frame", &[0_i32.into()])?;
+            let _pixels = render(adapter)?;
+            if window.get_property("pinned-frame")? != 0_i32.into() {
+                return Err("Comparison required optional weight data.".into());
+            }
+            pancake_workspace::presentation::original(window)?;
+            let _pixels = render(adapter)?;
+            if window.get_property("pinned-frame")? != (-1_i32).into() {
+                return Err("The pin followed a different selection.".into());
+            }
+            Ok(())
+        })
+    })
+}

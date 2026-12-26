@@ -355,6 +355,44 @@ pub fn preview_for_source(window: &ComponentInstance, index: i32) -> UiResult<Va
     }
 }
 
+/// Pair a pinned original with its saved projective transform.
+/// # Errors
+/// Returns stale selection, missing geometry or binding errors.
+pub fn pin(window: &ComponentInstance, review: &StackReview, frame: usize, name: &str) -> UiResult {
+    let transform = review
+        .frames
+        .get(frame)
+        .ok_or("Source is outside the selected result.")?
+        .source_mapping()?;
+    text(
+        window,
+        "comparison-caption",
+        &format!("Pinned {} · {name}", frame.saturating_add(1)),
+    )?;
+    let [[xx, xy, tx], [yx, yy, ty], [wx, wy, _]] = transform.rows();
+    let fields = [
+        ("a", xx),
+        ("b", xy),
+        ("tx", tx),
+        ("c", yx),
+        ("d", yy),
+        ("ty", ty),
+        ("p", wx),
+        ("q", wy),
+    ];
+    let transform = Struct::from_iter(fields.map(|(name, value)| (name.to_owned(), value.into())));
+    window.set_property("comparison-transform", transform.into())?;
+    Ok(())
+}
+
+/// Publish a confirmed raster only after the requester has checked its identity.
+/// # Errors
+/// Returns a workspace binding error.
+pub fn show_comparison(window: &ComponentInstance, raster: Value) -> UiResult {
+    window.set_property("comparison-preview", raster)?;
+    Ok(())
+}
+
 /// Geometry shared by stacked, cropped, and original preview layers.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -383,6 +421,11 @@ pub struct Geometry {
 /// # Errors
 /// Returns a geometry or Slint binding error.
 pub fn result(window: &ComponentInstance, index: usize, geometry: Geometry) -> UiResult {
+    window.set_property("pinned-frame", (-1_i32).into())?;
+    window.set_property(
+        "has-review-attribution",
+        (geometry.inspection_bytes > 0).into(),
+    )?;
     window.set_property("preview-width", geometry.width.into())?;
     window.set_property("preview-height", geometry.height.into())?;
     window.set_property("preview-x", geometry.x.into())?;
@@ -402,6 +445,8 @@ pub fn result(window: &ComponentInstance, index: usize, geometry: Geometry) -> U
 /// # Errors
 /// Returns an invalid binding.
 pub fn original(window: &ComponentInstance) -> UiResult {
+    window.set_property("pinned-frame", (-1_i32).into())?;
+    window.set_property("has-review-attribution", false.into())?;
     window.set_property("selected-result", (-1_i32).into())?;
     window.set_property("result-cropped", false.into())?;
     result_view(window, false)

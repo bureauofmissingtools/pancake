@@ -10,7 +10,7 @@ use std::thread;
 
 use pancake::preview::{Quality, Source};
 use slint::winit_030::WinitWindowAccessor as _;
-use slint::{ComponentHandle as _, Model as _, Weak};
+use slint::{ComponentHandle as _, Image, Model as _, Weak};
 use slint_interpreter::{ComponentInstance, Value};
 
 use crate::preview::{ImageKey, Prepared, Preview, PreviewDevice, PreviewRaster, Recent, viewport};
@@ -310,6 +310,18 @@ impl SourceViewer {
         Ok(())
     }
 
+    /// Request an original from a retained result's immutable source list.
+    /// # Errors
+    /// Returns a preview queue error.
+    pub(super) fn compare(
+        &self,
+        result: i32,
+        frame: Option<(i32, &Path)>,
+        size: [u32; 2],
+    ) -> Result<(), &'static str> {
+        self.0.submit(Target::Compare(result), frame, size)
+    }
+
     /// Requeue both active previews at the new size without changing selection.
     /// # Errors
     /// Returns a workspace binding or preview queue error.
@@ -363,6 +375,7 @@ impl SourceViewer {
     pub(super) fn clear(&self, window: &ComponentInstance) -> Result<(), Box<dyn Error>> {
         self.hover(window, -1, &[], [0; 2])?;
         self.0.submit(Target::Selected, None, [0; 2])?;
+        self.0.submit(Target::Compare(-1), None, [0; 2])?;
         self.0.warm(&[], 0, [0; 2], false)?;
         window.set_property("selected-source", (-1_i32).into())?;
         window.set_property("source-preview", Preview::default().into_source())?;
@@ -422,6 +435,8 @@ enum Target {
     Selected,
     /// The most recent mouse preview.
     Hover,
+    /// Original used by the current retained result, identified by result ordinal.
+    Compare(i32),
     /// Speculative fitted photograph, published only through a later request.
     Warm,
     /// Standalone visible tile outside the nearby preview window.
@@ -459,6 +474,8 @@ struct Pending {
     selected: Option<Request>,
     /// Newest transient preview, if any.
     hover: Option<Request>,
+    /// Latest comparison preview, if any.
+    compare: Option<Request>,
     /// Speculative fitted rasters in the direction of travel.
     neighbors: VecDeque<(PathBuf, [u32; 2])>,
     /// Small subset offered once to the additional compact readers. The original
@@ -550,7 +567,7 @@ impl Pending {
                         .cache
                         .prepared(&request.path, |raster| request.usable(raster)))
         };
-        for slot in [&mut self.selected, &mut self.hover] {
+        for slot in [&mut self.selected, &mut self.compare, &mut self.hover] {
             if slot.as_ref().is_some_and(can_take) {
                 return slot.take();
             }
@@ -601,9 +618,13 @@ impl Pending {
 }
 
 impl Request {
-    /// Tiles have no viewer raster. All other originals use fitted coverage.
+    /// Retain full pane coverage for linked inspection, and fitted coverage on originals.
     fn usable(&self, raster: &Prepared) -> bool {
-        !matches!(self.target, Target::Tile) && raster.fits(self.viewport)
+        match self.target {
+            Target::Compare(_) => raster.covers(self.viewport),
+            Target::Tile => false,
+            _ => raster.fits(self.viewport),
+        }
     }
 }
 
@@ -636,6 +657,7 @@ impl Mailbox {
                 state.selected = request;
             }
             Target::Hover => state.hover = request,
+            Target::Compare(_) => state.compare = request,
             Target::Warm | Target::Tile => return Err("Only visible frames can be requested."),
         }
         drop(state);
@@ -714,7 +736,7 @@ impl Mailbox {
             return false;
         }
         let state = &mut *state;
-        for slot in [&mut state.selected, &mut state.hover] {
+        for slot in [&mut state.selected, &mut state.compare, &mut state.hover] {
             if let Some(demand) = slot.take_if(|pending| pending.path == request.path) {
                 *request = demand;
                 return true;
@@ -981,6 +1003,7 @@ fn load(
     });
     let quality = match request.target {
         Target::Tile => None,
+        Target::Compare(_) => Some(Quality::Viewport(request.viewport)),
         _ => Some(Quality::Fit(request.viewport)),
     };
     let raster = quality
@@ -1052,6 +1075,24 @@ fn publish(
     preview: Result<Prepared, String>,
 ) -> Result<bool, Box<dyn Error>> {
     let index = request.index;
+    if let Target::Compare(result) = request.target {
+        if showing(window, "selected-result", result) && showing(window, "pinned-frame", index) {
+            match preview {
+                Ok(raster) if raster.covers(viewport(window)?) => {
+                    pancake_workspace::presentation::show_comparison(
+                        window,
+                        raster.into_preview()?.with_index(index),
+                    )?;
+                }
+                Ok(_) => {}
+                Err(_) => window.set_property(
+                    "comparison-preview",
+                    pancake_workspace::presentation::photo(Image::default(), 0, 0, index, true),
+                )?,
+            }
+        }
+        return Ok(false);
+    }
     let (property, raster) = if showing(window, "selected-source", index) {
         window.set_property("source-preview-failed", preview.is_err().into())?;
         ("source-preview", preview?)
