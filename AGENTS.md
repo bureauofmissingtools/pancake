@@ -39,6 +39,8 @@ https://github.com/bureauofmissingtools/.github/blob/main/README.md
 
 # Repository instructions
 
+Track work in the [Pancake initiative](https://linear.app/missing-tools/initiative/pancake-183a6ca7fbf8) in Linear.
+
 Pancake Stacker is the primary product in this repository. It is a desktop app
 and CLI for focus stacking and exposure fusion. The [root README](README.md)
 serves photographers and starts with downloads and a first stack. Put user
