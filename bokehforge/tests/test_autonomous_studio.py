@@ -1,5 +1,6 @@
-"""Exercise the Responses tool loop without making API calls."""
+"""Exercise the OpenAI Agents SDK studio without making external API calls."""
 
+import asyncio
 import base64
 import json
 import os
@@ -7,10 +8,12 @@ from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Barrier, Event
 from time import monotonic
 from types import SimpleNamespace
 
+import httpx2
+from openai import AsyncOpenAI
 from PIL import Image
 import pytest
 
@@ -21,24 +24,51 @@ from bokehforge.review.splat_models.studio_session import deadline, studio
 from bokehforge.review.splats import Splats
 
 
+def run_artist(actions, exchange):
+    """Exercise the actual SDK and Responses wire format without a network request."""
+    actions = iter(actions)
+    requests = []
+
+    def respond(request):
+        assert str(request.url) == "https://proxy.invalid/v1/responses"
+        requests.append(json.loads(request.content))
+        batch = next(actions)
+        output = []
+        for name, args in batch if isinstance(batch, list) else [batch]:
+            key = f"{len(requests)}_{len(output)}"
+            if name == "report":
+                output.append(dict(type="message", id="msg_"+key, role="assistant", status="completed",
+                                   content=[dict(type="output_text", text="adjust the claws", annotations=[])]))
+            else:
+                output.append(dict(type="function_call", id="fc_"+key, name=name,
+                                   arguments=json.dumps(args), call_id="call_"+key, status="completed"))
+        return httpx2.Response(200, json=dict(id=f"resp_{len(requests)}", object="response",
+                               created_at=1, model=studio_loop.MODEL, output=output, status="completed",
+                               parallel_tool_calls=True, tools=[], tool_choice="auto"))
+
+    async def run():
+        http = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+        async with AsyncOpenAI(api_key="stub", base_url="https://proxy.invalid/v1", http_client=http) as client:
+            reference = dict(type="input_image", image_url="data:image/png;base64,iVBORw0KGgo=")
+            artist = studio_loop.Artist(client, exchange, dict(prompt="beetle", seed=21),
+                                        reference, monotonic()+60)
+            assert await artist.run() == {"objects": 1}
+            assert len(requests) == artist.turns
+            artist.end = monotonic()-1
+            with pytest.raises(TimeoutError):
+                await artist.run()
+            return artist, requests
+
+    return asyncio.run(run())
+
+
 def test_lead_reviews_renders_and_recovers_with_a_helper(monkeypatch):
-    actions = iter([
+    actions = [
         ("python", {"code": "edit()"}), ("view", {"path": "proof.png"}),
         ("delegate", {"task": "critique"}), ("search_references", {"query": "beetle"}),
         ("submit", {}), ("report", {}), ("submit", {}), ("python", {"code": "fix()"}),
         ("submit", {}),
-    ])
-    requests = []
-
-    def respond(**options):
-        requests.append(options)
-        name, args = next(actions)
-        if name == "report":
-            return SimpleNamespace(status="completed", output=[], output_text="adjust the claws")
-        fields = dict(type="function_call", name=name, arguments=json.dumps(args), call_id=str(len(requests)))
-        call = SimpleNamespace(**fields, model_dump=lambda **kw: fields)
-        return SimpleNamespace(status="completed", usage=None, output=[call])
-
+    ]
     edits = []
     png = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
 
@@ -52,26 +82,82 @@ def test_lead_reviews_renders_and_recovers_with_a_helper(monkeypatch):
         return {"inventory": {"objects": 1}} if len(edits) == 2 else {"error": "broken mesh"}
 
     monkeypatch.setattr(studio_loop, "search", lambda query: "found " + query)
-    client = SimpleNamespace(responses=SimpleNamespace(create=respond))
-    reference = studio_loop.preview(png)[0]
-    artist = studio_loop.Artist(client, exchange, dict(prompt="beetle", seed=21), reference, monotonic()+60)
-    assert artist.run() == {"objects": 1}
+    artist, requests = run_artist(actions, exchange)
     assert edits == ["edit()", "fix()"]
     assert artist.calls["submit"] == 2
+    assert requests[0]["tool_choice"] == requests[-1]["tool_choice"] == "required"
+    assert requests[3]["tool_choice"] == "auto"
     for options in requests:
         assert options["model"] == "gpt-6.3-astra" and options["reasoning"] == {"effort": "high"}
-        assert not options["store"] and not options["parallel_tool_calls"]
-        assert 0 < options["timeout"] <= 60
-    assert requests[2]["input"][-1]["output"] == [reference]
+        assert not options["store"] and options["parallel_tool_calls"]
+        assert "reasoning.encrypted_content" in options["include"]
+        assert 0 < int(options["instructions"].split("Remaining wall time: ")[1].split()[0]) <= 60
+    assert requests[2]["input"][-1]["output"] == [requests[0]["input"][0]["content"][1]]
     assert len(requests[3]["input"]) == 1
     assert not {"delegate", "submit"}.intersection(tool["name"] for tool in requests[3]["tools"])
     assert requests[4]["input"][-1]["output"] == "found beetle"
-    assert "Unavailable tool" in requests[5]["input"][-1]["output"]
+    assert "Tool 'submit' not found" in requests[5]["input"][-1]["output"]
     assert requests[6]["input"][-1]["output"] == "adjust the claws"
     assert requests[7]["input"][-1]["output"] == "broken mesh"
-    artist.end = monotonic()-1
-    with pytest.raises(TimeoutError):
-        artist.run()
+
+
+def test_job_deadline_cancels_an_inflight_model_call():
+    async def stalled(request):
+        await asyncio.Event().wait()
+
+    async def run():
+        http = httpx2.AsyncClient(transport=httpx2.MockTransport(stalled))
+        async with AsyncOpenAI(api_key="stub", http_client=http) as client:
+            artist = studio_loop.Artist(client, None, dict(prompt="beetle", seed=21),
+                                        dict(type="input_text", text="reference"), monotonic()+0.25)
+            with pytest.raises(TimeoutError):
+                await artist.run()
+
+    asyncio.run(run())
+
+
+def test_parallel_tools_overlap_without_racing_export(monkeypatch):
+    overlap = Barrier(2, timeout=5)
+    sent = []
+
+    def search(query):
+        overlap.wait()
+        return [dict(type="text", text=query), dict(type="image", image_url="data:image/jpeg;base64,/9j/")]
+
+    def exchange(name, **args):
+        sent.append(name)
+        if name == "checkpoint":
+            overlap.wait()
+            return {"text": "saved"}
+        return {"inventory": {"objects": 1}}
+
+    monkeypatch.setattr(studio_loop, "search", search)
+    artist, requests = run_artist([
+        [("checkpoint", {}), ("search_references", {"query": "wings"}), ("submit", {})],
+        ("submit", {}),
+    ], exchange)
+    assert sent == ["checkpoint", "submit"]
+    assert artist.calls == {"checkpoint": 1, "search_references": 1, "submit": 2}
+    outputs = {item["call_id"]: item["output"] for item in requests[-1]["input"]
+               if item.get("type") == "function_call_output"}
+    assert outputs["call_1_0"] == "saved"
+    assert outputs["call_1_1"] == [dict(type="input_text", text="wings"),
+                                    dict(type="input_image", image_url="data:image/jpeg;base64,/9j/")]
+    assert "submit alone" in outputs["call_1_2"]
+
+
+def test_long_session_keeps_complete_parallel_turns_and_reference():
+    def exchange(name, **args):
+        return {"inventory": {"objects": 1}} if name == "submit" else {"text": args["code"]}
+
+    batch = [("python", {"code": "one"}), ("python", {"code": "two"})]
+    _, requests = run_artist([batch] * 35 + [("submit", {})], exchange)
+    history = requests[-1]["input"]
+    assert history[0] == requests[0]["input"][0]
+    calls = [i["call_id"] for i in history if i.get("type") == "function_call"]
+    replies = [i["call_id"] for i in history if i.get("type") == "function_call_output"]
+    assert calls == replies and len(calls) == 64
+    assert calls[0] == "call_4_0" and calls[-1] == "call_35_1"
 
 
 def test_no_arbitrary_paths_or_urls(tmp_path):

@@ -224,13 +224,16 @@ isolated API client on demand. Use an endpoint with Images and the
 Responses API that supports function calls, image inputs and encrypted
 reasoning. New Blender jobs need no local CUDA models.
 
-Stackroom sends the prompt, seed and a four-view reference sheet to
-`gpt-6.3-astra` with reasoning effort set to `high`. The artist can write
-and run Blender Python, measure the model, inspect renders at any scale,
-revise it or start over. It can ask another Astra agent for help. Helpers
-work one at a time in the same scene with their own conversation history.
-Only the lead can submit. All calls, including the reference sheet and
-helpers, share a **40-minute** budget. The artist can finish early.
+Stackroom uses the OpenAI Agents SDK to send the prompt, seed and a
+four-view reference sheet to `gpt-6.3-astra` with reasoning effort set to
+`high`. The artist can write and run Blender Python, measure the model,
+inspect renders at any scale, revise it or start over.
+Independent tools can run in parallel. For example,
+Astra can search for references while Blender renders. Helpers have their
+own conversations and share the same scene. Blender processes commands
+one at a time. Only the lead can submit, after the other tools finish.
+All calls, including the reference sheet and helpers, share a
+**40-minute** budget. The artist can finish early.
 The number and cost of requests vary. Tool results, including scripts,
 renders and diagnostics, go back to the selected endpoint. For extra
 references, Stackroom can send the artist’s search terms to Wikipedia

@@ -40,7 +40,7 @@ def thumbnail(url):
         image.thumbnail((896, 896))
         out = BytesIO()
         image.convert("RGB").save(out, "JPEG", quality=90)
-    return dict(type="input_image", image_url="data:image/jpeg;base64," +
+    return dict(type="image", image_url="data:image/jpeg;base64," +
                 base64.b64encode(out.getvalue()).decode("ascii"))
 
 
@@ -56,7 +56,7 @@ def search(query):
     except (HTTPException, OSError, ValueError):
         return "Reference search unavailable. Continue from the studio sheet."
     for page in sorted(pages.values(), key=lambda p: p["index"]):
-        pieces.append(dict(type="input_text", text=(
+        pieces.append(dict(type="text", text=(
             f"Wikipedia: {page['title']} https://en.wikipedia.org/?curid={page['pageid']}\n"
             f"{page.get('extract', '')[:500]}")))
         if url := page.get("thumbnail", {}).get("source"):

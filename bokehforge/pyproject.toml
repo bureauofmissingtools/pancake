@@ -67,6 +67,8 @@ macos-deployment-target = "15.0"
 
 [dependency-groups]
 dev = [
+    "openai==3.68.0",
+    "openai-agents==0.30.0",
     "pytest>=8.3,<10",
     "watchfiles>=1.0,<2",
 ]

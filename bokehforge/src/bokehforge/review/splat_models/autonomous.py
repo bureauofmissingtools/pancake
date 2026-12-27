@@ -1,5 +1,6 @@
 """Job entry point in the isolated Images/Responses SDK environment."""
 
+import asyncio
 import json
 from pathlib import Path
 import signal
@@ -7,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from openai import OpenAI, OpenAIError
+from openai import AsyncOpenAI, OpenAI, OpenAIError
 
 from runtime import atomic_json, sha256, stage
 from studio_agent import image, request
@@ -15,7 +16,7 @@ from studio_loop import Artist, BUDGET, MODEL, EFFORT
 from studio_session import deadline, studio
 
 
-def generate(client, folder, executable):
+async def generate(folder, executable):
     settings = json.loads((folder / "request.json").read_text())
     job = dict(settings["job"], artifacts=settings.get("artifacts", []))
     start = monotonic()
@@ -30,10 +31,12 @@ def generate(client, folder, executable):
         with studio(executable, inputs, out, ["source.blend", *job["artifacts"]], BUDGET + 10) as exchange:
             with deadline(BUDGET - (monotonic() - start)):
                 stage("Generating the studio reference sheet")
-                request(client, folder, "observe", photo)
-                artist = Artist(client, exchange, job, image(photo), start + BUDGET)
+                with OpenAI(max_retries=2, timeout=1200) as images:
+                    request(images, folder, "observe", photo)
                 stage("Designing the asset with GPT-6.3 Astra")
-                inventory = artist.run()
+                async with AsyncOpenAI(max_retries=2, timeout=1200) as client:
+                    artist = Artist(client, exchange, job, image(photo), start + BUDGET)
+                    inventory = await artist.run()
         # No guest is running when we hash or promote staged files.
         source = out / "source.blend"
         if (not isinstance(inventory, dict) or not inventory.get("objects")
@@ -63,7 +66,6 @@ def stop(*_):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, stop)
     try:
-        with OpenAI(max_retries=2, timeout=1200) as api:
-            generate(api, Path.cwd(), sys.argv[1])
+        asyncio.run(generate(Path.cwd(), sys.argv[1]))
     except OpenAIError as exc:
         raise SystemExit(f"Studio API failed ({getattr(exc, 'status_code', None) or type(exc).__name__})") from None
