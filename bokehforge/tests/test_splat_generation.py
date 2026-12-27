@@ -399,7 +399,7 @@ def test_cache_detects_interrupted_setup_and_missing_weights(tmp_path, monkeypat
     runtime.client_python.parent.mkdir(parents=True)
     runtime.client_python.touch()
     runtime.client_stamp.write_text(" ".join(IMAGE_PACKAGES))
-    for name in ("openai", "PIL"):
+    for name in ("openai", "agents", "PIL"):
         path = runtime.client / "lib/python3.12/site-packages" / name / "__init__.py"
         path.parent.mkdir(parents=True)
         path.touch()

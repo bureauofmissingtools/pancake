@@ -46,7 +46,7 @@ TRIPO_COMPONENTS = {
     "vae/triposplat_vae_decoder_fp16.safetensors": "ed0d0c3d43b599e326845d0ec70f3cf77be9a55e2d97627ac3b34d2830763cc8",
 }
 WEIGHTS = {NORMAL_REPO: NORMAL_REVISION, TRIPO_REPO: TRIPO_REVISION}
-IMAGE_PACKAGES = ("openai==3.68.0", "pillow==13.0.0")
+IMAGE_PACKAGES = ("openai==3.68.0", "openai-agents==0.30.0", "pillow==13.0.0")
 VIEW_COUNT = 8
 MAX_GAUSSIANS = 2_200_000
 EXPORT_SETTINGS = {
@@ -184,7 +184,7 @@ class ModelRuntime:
                 any(
                     self.client.glob(f"lib/python*/site-packages/{package}/__init__.py")
                 )
-                for package in ("openai", "PIL")
+                for package in ("openai", "agents", "PIL")
             )
         )
 

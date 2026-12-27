@@ -290,7 +290,7 @@ def install_client(runtime):
         if code := process.wait():
             raise subprocess.CalledProcessError(code, command)
     subprocess.run(
-        [runtime.client_python, "-c", "import openai; from PIL import Image"],
+        [runtime.client_python, "-c", "import agents, openai; from PIL import Image"],
         env=installer_env(),
         check=True,
     )

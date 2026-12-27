@@ -1,9 +1,17 @@
-"""Responses API artist. The network client never executes generated Python."""
+"""OpenAI Agents SDK artist. The network client never executes generated Python."""
 
+import asyncio
 import base64
 from collections import Counter, deque
 import json
 from time import monotonic
+
+from agents import (
+    Agent, ModelSettings, OpenAIResponsesModel, RunConfig, RunHooks, Runner,
+    ToolOutputImage, function_tool,
+)
+from agents.agent import ToolsToFinalOutputResult
+from openai.types.shared import Reasoning
 
 if __package__:
     from .runtime import stage
@@ -41,27 +49,10 @@ Only recent turns are kept in the conversation. Keep notes and scripts in /work.
 Track remaining seconds and allow enough time for export. Use submit when satisfied.
 If extra deliverables are requested, write each file in /work before submission (8 MiB each).
 build.py should reproduce the asset and trial.json should record the trial.
+Run independent tools in parallel. Submit by itself after all edits and helpers finish.
 Only submission delivers an asset. Do not merely describe what you would do."""
 
 
-def tool(name, description, argument=None):
-    properties = {argument: {"type": "string"}} if argument else {}
-    return dict(type="function", name=name, description=description, strict=True,
-                parameters=dict(type="object", properties=properties, required=list(properties),
-                                additionalProperties=False))
-
-
-COMMON = [
-    tool("python", "Run Blender Python in the persistent scene. State survives errors. Returns print output.", "code"),
-    tool("view", "Inspect an image saved in /work (PNG or JPEG up to 7 MiB).", "path"),
-    tool("checkpoint", "Save the current Blender scene to /work/checkpoint.blend for crash recovery."),
-    tool("search_references", "Find Wikipedia article excerpts and images. Send only short subject keywords.", "query"),
-]
-LEAD = [
-    tool("delegate", "Ask a fresh Astra helper to research, inspect, critique or prototype. Shares this "
-         "workspace and deadline. The lead waits for its report.", "task"),
-    tool("submit", "Finish the job. Pack and validate the current scene and requested artifacts."),
-]
 LABELS = dict(python="Working in Blender", view="Inspecting a render", checkpoint="Saving a local checkpoint",
               search_references="Studying references", delegate="Consulting another artist",
               submit="Packing the Blender asset")
@@ -75,18 +66,20 @@ def preview(encoded):
         mime = "image/jpeg"
     else:
         raise ValueError("Invalid image")
-    return [dict(type="input_image", image_url=f"data:{mime};base64,{encoded}")]
+    return ToolOutputImage(image_url=f"data:{mime};base64,{encoded}")
 
 
-class Artist:
+class Artist(RunHooks):
     def __init__(self, client, exchange, job, reference, end):
-        self.client = client
+        self.model = OpenAIResponsesModel(MODEL, openai_client=client)
         self.exchange = exchange
+        self.pipe = asyncio.Lock()
         self.job = job
         self.reference = reference
         self.end = end
         self.calls = Counter()
         self.turns = 0
+        self.inventory = None
 
     def remaining(self):
         left = self.end - monotonic()
@@ -94,74 +87,107 @@ class Artist:
             raise TimeoutError("Blender generation time budget exhausted")
         return left
 
-    def execute(self, call, helper):
-        tools = COMMON if helper else COMMON + LEAD
-        spec = next((t for t in tools if t["name"] == call.name), None)
-        if not spec:
-            raise ValueError("Unavailable tool")
-        args = json.loads(call.arguments)
-        if (not isinstance(args, dict) or args.keys() != spec["parameters"]["properties"].keys()
-                or any(not isinstance(v, str) or len(v) > 180000 for v in args.values())):
-            raise ValueError("Invalid tool arguments")
-        self.calls[call.name] += 1
-        stage(f"{LABELS[call.name]} · turn {self.turns} · {int(self.remaining())}s left")
-        if call.name == "search_references":
-            return search(args["query"]), None
-        if call.name == "delegate":
-            return self.run(task=args["task"]), None
-        result = self.exchange(call.name, **args)
-        if "error" in result:
-            return result["error"][:3000], None
-        if call.name == "submit":
-            return None, result["inventory"]
-        if call.name == "view":
-            return preview(result["image"]), None
-        return result["text"][:10000], None
+    async def on_llm_end(self, context, agent, response):
+        self.turns += 1
+        context.context["tokens"] = response.usage.total_tokens
+        context.context["batch"] = sum(item.type == "function_call" for item in response.output)
 
-    def run(self, task=None):
+    async def on_tool_start(self, context, agent, tool):
+        self.calls[tool.name] += 1
+        stage(f"{LABELS[tool.name]} · turn {self.turns} · {int(self.remaining())}s left")
+
+    async def run(self, task=None):
         helper = task is not None
-        role = ("You are the helper. Work on the delegated task, preserving the lead's live scene "
-                "unless asked to change it. Conclude with a concise text report. You cannot submit or delegate."
+        role = ("You are the helper. Preserve the lead's scene unless asked to change it. "
+                "Conclude with a concise report. You cannot submit or delegate."
                 if helper else "You are the lead. Use tools until submission succeeds.")
+        state = {}
+        history = deque()
+
+        def prepare(call):
+            # The SDK retains the full transcript. Window whole turns, including parallel
+            # results and encrypted reasoning, while keeping the initial reference.
+            data = call.model_data
+            items = data.input
+            start = history[-1][1] if history else 1
+            if len(items) > start:
+                history.append((start, len(items), len(json.dumps(items[start:]))))
+            limit = max(1, len(history) // 2) if state.get("tokens", 0) > 90000 else 32
+            while len(history) > 1 and (len(history) > limit or sum(h[2] for h in history) > 24 * 1024**2):
+                history.popleft()
+            if history:
+                data.input = items[:1] + items[history[0][0]:]
+            data.instructions = f"{BRIEF}\n{role}\nRemaining wall time: {int(self.remaining())} seconds."
+            return data
+
+        async def command(action, **args):
+            # Only the request/reply pair on Blender's single pipe is exclusive.
+            async with self.pipe:
+                result = await asyncio.to_thread(self.exchange, action, **args)
+            if "error" in result:
+                return result["error"][:3000]
+            if action == "view":
+                return preview(result["image"])
+            if action == "submit":
+                self.inventory = result["inventory"]
+                return "Submitted"
+            return result["text"][:10000]
+
+        @function_tool
+        async def python(code: str):
+            """Run persistent Blender Python. Returns print output."""
+            if len(code) > 180000:
+                raise ValueError("Split this program into smaller steps")
+            return await command("python", code=code)
+
+        @function_tool
+        async def view(path: str):
+            """Inspect a PNG or JPEG saved in /work (up to 7 MiB)."""
+            return await command("view", path=path)
+
+        @function_tool
+        async def checkpoint():
+            """Save the Blender scene to /work/checkpoint.blend for crash recovery."""
+            return await command("checkpoint")
+
+        @function_tool
+        async def search_references(query: str):
+            """Find Wikipedia excerpts and images using short subject keywords."""
+            return await asyncio.to_thread(search, query)
+
+        @function_tool
+        async def delegate(task: str):
+            """Ask a fresh Astra helper to research, critique or prototype in the shared studio."""
+            return await self.run(task)
+
+        @function_tool
+        async def submit():
+            """Pack and validate the asset. Call alone after all other work finishes."""
+            if state["batch"] != 1:
+                return "Finish the other tools first, then submit alone."
+            return await command("submit")
+
+        def finish(context, results):
+            return ToolsToFinalOutputResult(is_final_output=self.inventory is not None,
+                                            final_output=self.inventory)
+
+        settings = ModelSettings(reasoning=Reasoning(effort=EFFORT), store=False,
+                                 response_include=["reasoning.encrypted_content"],
+                                 parallel_tool_calls=True, tool_choice="auto" if helper else "required")
+        tools = [python, view, checkpoint, search_references]
+        agent = Agent(name="Helper" if helper else "Artist", model=self.model, model_settings=settings,
+                      tools=tools if helper else [*tools, delegate, submit],
+                      reset_tool_choice=False, tool_use_behavior=finish)
         prompt = json.dumps(dict(subject=self.job["prompt"], seed=self.job["seed"],
                                  deliverables=self.job.get("artifacts", []), delegated_task=task))
         initial = dict(role="user", content=[dict(type="input_text", text=prompt), self.reference])
-        # Retain complete call/result groups, including encrypted reasoning for stateless requests.
-        # The working files and Blender state remain available beyond this conversational window.
-        history = deque()
-        size = 0
-        while True:
-            seconds = self.remaining()
-            self.turns += 1
-            response = self.client.responses.create(
-                model=MODEL, reasoning={"effort": EFFORT}, store=False, parallel_tool_calls=False,
-                tool_choice="auto" if helper else "required",
-                include=["reasoning.encrypted_content"], tools=COMMON if helper else COMMON + LEAD,
-                instructions=f"{BRIEF}\n{role}\nRemaining wall time: {int(seconds)} seconds.",
-                input=[initial, *(item for group, _ in history for item in group)], timeout=seconds,
-            )
-            if response.status != "completed":
-                raise RuntimeError(f"Artist response was {response.status}")
-            calls = [item for item in response.output if item.type == "function_call"]
-            if not calls:
-                if helper:
-                    return response.output_text[:10000] or "No report"
-                raise RuntimeError("Artist stopped before submitting a Blender asset")
-            group = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
-            for call in calls:
-                try:
-                    output, inventory = self.execute(call, helper)
-                except ValueError as exc:
-                    output, inventory = f"Tool error: {str(exc)[:500]}", None
-                if inventory is not None:
-                    return inventory
-                group.append(dict(type="function_call_output", call_id=call.call_id, output=output))
-            length = len(json.dumps(group))
-            history.append((group, length))
-            size += length
-            # Image bytes and text tokens need separate limits. Drop the oldest
-            # half when a long sequence of programs approaches a large context.
-            usage = response.usage
-            limit = max(1, len(history) // 2) if usage and (usage.total_tokens or 0) > 90000 else 32
-            while len(history) > 1 and (size > 24 * 1024**2 or len(history) > limit):
-                size -= history.popleft()[1]
+        config = RunConfig(tracing_disabled=True, call_model_input_filter=prepare,
+                           tool_not_found_behavior="return_error_to_model")
+        async with asyncio.timeout(self.remaining()):
+            result = await Runner.run(agent, [initial], hooks=self, context=state,
+                                      max_turns=None, run_config=config)
+        if helper:
+            return result.final_output[:10000] or "No report"
+        if self.inventory is None:
+            raise RuntimeError("Artist stopped before submitting a Blender asset")
+        return self.inventory
