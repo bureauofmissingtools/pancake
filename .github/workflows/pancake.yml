@@ -53,7 +53,7 @@ jobs:
         id: dependencies
         with:
           kind: headless
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: ${{ inputs.reuse_source && 'cargo-nextest@0.9.154' || 'cargo-nextest@0.9.154,shellcheck@0.12.0' }}
       - name: Install checksum-pinned actionlint release
