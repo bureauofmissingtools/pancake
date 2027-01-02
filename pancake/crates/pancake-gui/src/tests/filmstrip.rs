@@ -452,6 +452,48 @@ fn batch_stacks_open_tabs_without_switching_projects() -> Result<(), Box<dyn Err
     })
 }
 
+/// Held navigation keys follow the strip, even when the last two visits suggest a different order.
+/// # Errors
+/// Returns a workspace failure or a missed step in either direction.
+#[test]
+fn held_shortcuts_cycle_project_tabs_in_strip_order() -> Result<(), Box<dyn Error>> {
+    run_offscreen_test(|| {
+        use pancake_workspace::shortcuts::{Modifiers, pressed};
+
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let _events = preview_events(Offscreen(Rc::downgrade(&adapter), None))?;
+        let profile = tempfile::tempdir()?;
+        let workspace = open(&adapter, profile.path())?;
+        let step = |modifiers, repeat, expected: i32| -> Result<(), Box<dyn Error>> {
+            if !pressed(&workspace, "Tab", modifiers, repeat, Some(true))
+                || workspace.get_property("selected-project-tab")? != expected.into()
+            {
+                return Err(
+                    format!("Expected tab {expected} for {modifiers:?}, repeat={repeat}").into(),
+                );
+            }
+            Ok(())
+        };
+        let forward = Modifiers::CONTROL;
+        let backward = forward | Modifiers::SHIFT;
+        step(forward, false, 0)?;
+        for _ in 0..2 {
+            drop(workspace.invoke(
+                "project-command",
+                &[Value::String("new".into()), 0_i32.into()],
+            )?);
+        }
+        step(forward, false, 0)?;
+        step(forward, true, 1)?;
+        step(forward, true, 2)?;
+        step(backward, false, 1)?;
+        step(backward, true, 0)?;
+        step(backward, true, 2)?;
+        workspace.hide()?;
+        Ok(())
+    })
+}
+
 /// Close one tab directly, then confirm closing the window without losing queued work.
 /// # Errors
 /// Returns a shortcut, project persistence, or window routing regression.

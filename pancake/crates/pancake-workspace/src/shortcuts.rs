@@ -81,6 +81,8 @@ struct Shortcut {
     chord: Chord,
     /// Equivalent keys, in display order.
     keys: &'static [Trigger],
+    /// Whether holding the key invokes the action again on each OS repeat.
+    repeatable: bool,
 }
 
 impl Shortcut {
@@ -98,7 +100,14 @@ impl Shortcut {
             scope,
             chord,
             keys,
+            repeatable: false,
         }
+    }
+
+    /// Opt navigation into key repeat while keeping commands like Close single-shot.
+    const fn repeatable(mut self) -> Self {
+        self.repeatable = true;
+        self
     }
 
     /// Register every alternative with the standard shortcut matcher.
@@ -235,14 +244,16 @@ const SHORTCUTS: &[Shortcut] = {
             ProjectTab,
             Chord::Control,
             &[Named(NamedKey::Tab)],
-        ),
+        )
+        .repeatable(),
         Shortcut::new(
             "previous-project-tab",
             "Previous project tab",
             ProjectTab,
             Chord::ControlShift,
             &[Named(NamedKey::Tab)],
-        ),
+        )
+        .repeatable(),
         Shortcut::new(
             "close-project-tab",
             "Close project tab",
@@ -401,7 +412,7 @@ pub fn pressed(
         Scope::CloseWindow => true,
         Scope::Viewer => false,
     };
-    if !available || repeat {
+    if !available || (repeat && !shortcut.repeatable) {
         return available;
     }
     let invoked = window.invoke(shortcut.action, &[]).is_ok();
