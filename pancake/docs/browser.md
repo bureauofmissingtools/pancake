@@ -17,8 +17,9 @@ browser window. Keep the page open until all waiting stacks finish.
 
 Use **File → Close project tab** or the close button on a project tab.
 With a project tab focused, use the left and right arrows to switch tabs.
-**Ctrl+Tab** and **Ctrl+Shift+Tab** also move between projects when the
-browser passes them to Pancake. Chromium normally reserves these keys,
+If the browser passes **Ctrl+Tab** and **Ctrl+Shift+Tab** to Pancake,
+press or hold them to move right or left through the project tabs.
+Navigation wraps at either end. Chromium normally reserves these keys,
 as well as Ctrl+W and Ctrl+Shift+W (Cmd+W and Cmd+Shift+W on macOS), for
 its own tabs and windows.
 

@@ -136,8 +136,8 @@ Hover over a button to see its name. Screen readers announce the same names
 in the desktop and browser workspaces, including for icon-only buttons.
 
 Press **Ctrl+Tab** for the project tab to the right or **Ctrl+Shift+Tab** for
-the tab to the left. At either end, navigation wraps around. Use Control
-on macOS too.
+the tab to the left. Hold either shortcut to keep moving in tab order.
+At either end, navigation wraps around. Use Control on macOS too.
 
 In the desktop app, press **Ctrl+W** (**Cmd+W** on macOS) to close the selected
 project tab. Press **Ctrl+Shift+W** (**Cmd+Shift+W** on macOS) to close the

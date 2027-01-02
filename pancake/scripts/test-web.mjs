@@ -32,6 +32,14 @@ test("Ctrl+Tab cycles projects in strip order in both directions", { timeout: 40
         await pressKey(page, "Tab", "Tab", 9, modifiers);
         await selected(target);
     }
+    for (const [modifiers, targets] of [[2, [1, 2, 3]], [10, [2, 1, 3]]]) {
+        const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers };
+        for (const [index, target] of targets.entries()) {
+            await page("Input.dispatchKeyEvent", { ...tab, type: "keyDown", autoRepeat: index > 0 });
+            await selected(target);
+        }
+        await page("Input.dispatchKeyEvent", { ...tab, type: "keyUp" });
+    }
     assert.deepEqual(failures, []);
 });
 
