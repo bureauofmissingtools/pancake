@@ -464,9 +464,9 @@ fn held_shortcuts_cycle_project_tabs_in_strip_order() -> Result<(), Box<dyn Erro
         let _events = preview_events(Offscreen(Rc::downgrade(&adapter), None))?;
         let profile = tempfile::tempdir()?;
         let workspace = open(&adapter, profile.path())?;
-        let step = |modifiers, repeat, expected: i32| -> Result<(), Box<dyn Error>> {
+        let step = |modifiers, repeat, expected: u8| -> Result<(), Box<dyn Error>> {
             if !pressed(&workspace, "Tab", modifiers, repeat, Some(true))
-                || workspace.get_property("selected-project-tab")? != expected.into()
+                || workspace.get_property("selected-project-tab")? != i32::from(expected).into()
             {
                 return Err(
                     format!("Expected tab {expected} for {modifiers:?}, repeat={repeat}").into(),
@@ -477,7 +477,7 @@ fn held_shortcuts_cycle_project_tabs_in_strip_order() -> Result<(), Box<dyn Erro
         let forward = Modifiers::CONTROL;
         let backward = forward | Modifiers::SHIFT;
         step(forward, false, 0)?;
-        for _ in 0..2 {
+        for _ in 0_u8..2 {
             drop(workspace.invoke(
                 "project-command",
                 &[Value::String("new".into()), 0_i32.into()],
